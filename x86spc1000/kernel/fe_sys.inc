@@ -355,12 +355,6 @@ static void open_diag(int tab)
 }
 
 /* 마우스 탭에서 받은 움직임 (mouse_frame이 부름) */
-static void dg_feed(int dx, int dy, int dz, int b)
-{
-    if (dx || dy || dz || b != dg_btn) { dg_events++; dg_last_ev = P.ms(); menu_dirty = 1; }
-    dg_mx += dx; dg_my += dy; dg_wheel += dz; dg_btn = b;
-}
-static int dg_mouse_test(void) { return dialog == 2 && diag_tab == 3; }
 static int diag_kbd_tab(void) { return diag_tab == 1; }
 static int dg_joy_tab(void) { return dialog == 2 && diag_tab == 4; }
 /* 조이스틱 탭: 한 프레임마다 보고를 읽어 바뀌면 다시 그림 (3.8.1) */

@@ -41,15 +41,6 @@ static UiHit *hit_add(HitFn fn, intptr_t a, int b, int c, int k, uint32_t x, uin
     q->x = x; q->y = y; q->w = w; q->h = h; q->stamp = ++hit_stamp;
     return q;
 }
-static const UiHit *hit_at(uint32_t x, uint32_t y)
-{
-    const UiHit *best = 0;
-    for (int i = 0; i < hit_n; i++) {
-        const UiHit *q = &hits[i];
-        if (x >= q->x && x < q->x + q->w && y >= q->y && y < q->y + q->h && (!best || q->stamp > best->stamp)) best = q;
-    }
-    return best;
-}
 static void ui_press(int key, int shift);               /* fe.c: 키를 누른 것처럼 */
 static uint32_t ptr_x, ptr_y;                           /* 포인터 위치 */
 static int menu_dirty;

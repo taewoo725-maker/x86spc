@@ -22,9 +22,6 @@
 typedef struct {                        /* FEHD 덩이 — 뒤에 필드를 붙이면 옛 파일은 모자란 부분을 0 으로 읽음 */
     char build[16];
     char machine[128];
-    char cart_path[MSX_CART_SLOTS][FE_PATH_MAX];
-    char cart_name[MSX_CART_SLOTS][64];
-    int32_t cart_special[MSX_CART_SLOTS], cart_mapper[MSX_CART_SLOTS];
     char disk_path[2][FE_PATH_MAX], disk_name[2][64];
     int32_t disk_wp[2];
     char tape_path[FE_PATH_MAX], tape_name[64];

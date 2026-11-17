@@ -65,9 +65,6 @@ static const UiFont *SF;            /* 작은 글씨 (2.9): 기종 이름, 슬�
 static uint32_t SLH;                /* 작은 글씨 줄 높이 */
 static int force_redraw = 1, margin_bd = -1;
 /* 3.5.0 떠 있는 막대 (fe_ov.inc): 비트 0 위 도구 막대, 비트 1 오른쪽 미디어 판 */
-static int ov_on, ov_dirty, rp_fixed;
-static uint32_t rp_x, rp_y, rp_w, rp_h;
-static uint32_t tb_h(void);
 static int pop_mode, pop_ralign;                   /* 막대에서 연 팝업 메뉴 (메뉴 막대 없이) */
 static uint32_t pop_x, pop_y;
 static uint8_t shadow_bd[VDP_H];            /* 줄 테두리 색 (MSX 화면 옆 띠) */
@@ -1651,7 +1648,6 @@ static void draw_margins(uint8_t bd)
         fill_msx(x0, row_y[voff + disp_lines], out_w, row_y[FRAME_LINES] - row_y[voff + disp_lines], bd);
     }
     margin_bd = bd;
-    if (ov_on) ov_dirty = 1;                            /* 3.5.0: 여백의 미디어 판도 다시 */
    
 }
 
@@ -1747,7 +1743,7 @@ int log_area[LA_N] = { 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0 };
 int mp_present = 1; int mp_mwait_ini = 1; extern int msx_mp_midi;                                     /* 8.0.23: ini MpPresent (0 = 메인 혼자 그림) */
 static uint32_t pres_par_n;                             /* 일꾼과 나눠 그린 프레임 수 (DIAG) */
 typedef struct { uint32_t line32[4096]; uint8_t adj_e[VDP_W], adj_o[VDP_W], adj_b[VDP_W]; int emu_on, plany, adj_on, adj_v; uint8_t bd; uint32_t y0, y1; } PresCtx;
-static uint32_t pd_y[VDP_H][2], pd_h[VDP_H][2]; static uint8_t pd_ov[VDP_H];
+static uint32_t pd_y[VDP_H][2], pd_h[VDP_H][2];
 static void pres_line(uint32_t y, PresCtx *c)
 {
         int emu_on = c->emu_on, plany = c->plany, adj_on = c->adj_on, adj_v = c->adj_v; uint8_t bd = c->bd;
@@ -1850,7 +1846,6 @@ static void pres_line(uint32_t y, PresCtx *c)
                 } else memcpy(dr, line32, bytes);
             }
             { int hh = half; pd_y[y][hh] = ry + r0; pd_h[y][hh] = r_end > r0 ? r_end - r0 : 0; }   /* 8.0.23: 다 그린 뒤 메인이 줄 순서대로 mark_dirty_rect */
-            if (ov_on && (((ov_on & 1) && ry < tb_h()) || ((ov_on & 2) && !rp_fixed && ry + rh_ > rp_y && ry < rp_y + rp_h))) pd_ov[y] = 1;   /* 3.5.0: 막대 밑 줄을 다시 그림 (8.0.23: 메인이 모아서) */
         }
     }
 static void pres_chunk(void *arg) { PresCtx *c = (PresCtx *)arg; for (uint32_t y = c->y0; y < c->y1; y++) pres_line(y, c); }
@@ -1917,13 +1912,12 @@ static void present_impl(void)
             pc[i].emu_on = emu_on; pc[i].plany = plany; pc[i].adj_on = adj_on; pc[i].adj_v = adj_v; pc[i].bd = bd;
             pc[i].y0 = (uint32_t)i * per; pc[i].y1 = pc[i].y0 + per > disp_lines ? disp_lines : pc[i].y0 + per; if (pc[i].y0 > pc[i].y1) pc[i].y0 = pc[i].y1;
         }
-        for (uint32_t y = 0; y < disp_lines; y++) { pd_h[y][0] = pd_h[y][1] = 0; pd_y[y][0] = pd_y[y][1] = 0; pd_ov[y] = 0; }
+        for (uint32_t y = 0; y < disp_lines; y++) { pd_h[y][0] = pd_h[y][1] = 0; pd_y[y][0] = pd_y[y][1] = 0; }
         if (nch > 1) { uint8_t r_ = 0, g_ = 0, b_ = 0; video_adjust(&r_, &g_, &b_); }   /* 감마 표를 메인이 먼저 만들어 둠 (일꾼들이 동시에 만들지 않게) */
         if (nch > 1) { void *args[PRES_NCHUNK]; for (int i = 0; i < nch; i++) args[i] = &pc[i]; pres_par_n += P.par_run(pres_chunk, args, nch) > 0; }
         else pres_chunk(&pc[0]);
         for (uint32_t y = 0; y < disp_lines; y++) {
             for (int h = 0; h < 2; h++) if (pd_h[y][h]) mark_dirty_rect(x0, pd_y[y][h], out_w, pd_h[y][h]);
-            if (pd_ov[y]) ov_dirty = 1;
         }
     }
    
@@ -1931,7 +1925,7 @@ static void present_impl(void)
         if (0 ? msx_vsrc[VSRC_V9990].active(M) : msx_vsrc[VSRC_V9968].active(M)) { if (0) (void)0; else (void)0; }
         else if (vcomp == 2 && force_redraw) { fill_msx(v9x, v9y, v9w, v9h, 1); mark_dirty_rect(v9x, v9y, v9w, v9h); }
     }
-    if (emu_on) { emu_render(); if (ov_on) ov_dirty = 1; }
+    if (emu_on) { emu_render(); }
     force_redraw = 0;
     draw_toast_center();
     draw_vol_osd();
@@ -1960,8 +1954,6 @@ enum {
     A_RUN_PAUSE, A_HARD_RESET, A_SOFT_RESET, A_FULL_RESET,
     A_VOL_UP, A_VOL_DOWN, A_MUTE, A_VHD_C, A_VHD_D, A_VHD_E, A_VHD_F, A_VHD_G, A_VHD_H,
     A_SPEED_NORMAL, A_SPEED_UP, A_SPEED_DOWN, A_SPEED_MAX, A_TURBO_HOLD,
-    A_CART1_INSERT, A_CART2_INSERT, A_CART1_EJECT, A_CART2_EJECT,
-    A_CART3_INSERT, A_CART4_INSERT, A_CART3_EJECT, A_CART4_EJECT, A_INFO_CART3, A_INFO_CART4,
     A_EXIT, A_REBOOT, A_EXIT_NOW, A_REBOOT_NOW, A_DIAG, A_ABOUT, A_SOUND_DIAG,
     A_LANG_KO, A_LANG_EN, A_LANG_JA, A_LANG_DE, A_LANG_FR, A_LANG_ES, A_LANG_SV, A_LANG_RU, A_LANG_PT, A_LANG_ET, A_LANG_AR, A_SCALE_AUTO, A_USB_GROW, A_SYSVIEW, A_EJECT_ALL,
     A_RESET_AFTER_INSERT, A_HD_RESET_EJECT, A_HD_RESET_INS, A_VHD_RESET_INS, A_DISK_RESET_AFTER, A_PANA_FRONT, A_PANA_PAUSE, A_PANA_AUDIO,
@@ -1986,7 +1978,6 @@ enum {
     A_MEDIA,                                /* 3.5.0: 미디어 팝업 (RCtrl+RShift+D) */
     A_SPEED_2X, A_SPEED_4X, A_MON_COLOR, A_MON_BW, A_MON_GREEN, A_MON_AMBER, A_SCANLINE_TOGGLE,  /* 3.6.0: F11 메뉴 (도구 막대와 같은 일) */
     A_DISKA_DIR, A_DISKB_DIR,               /* 3.6.1: 디렉토리 삽입 (blueMSX Insert Directory) */
-    A_CART5_INSERT, A_CART5_EJECT, A_INFO_CART5,   /* 3.6.7: 카트리지 슬롯 5 */
     A_PROPS_OUTPUT                          /* 4.0.134: 옵션 > 출력 장치 (속성 창 출력 장치 탭) */
 };
 static int reset_after_insert = 1;
@@ -2059,7 +2050,6 @@ static int mouse_on = 1, mouse_invx, mouse_invy, mouse_lock, mouse_ptr, mouse_wh
 static int mouse_own;                                /* 3.0.4: 1 = USB 마우스를 x86spc1000가 직접 (0 = 펌웨어 드라이버 먼저) */
 static int mouse_offmask, mouse_ndev = -1, touchpad_pref = -1;   /* touchpad_pref: -1 처음(다른 마우스가 있으면 끔), 0 끔, 1 켬 */
 static int mouse_is_ps2(const char *n) { return (n[0] == 'P' && n[1] == 'S' && n[2] == '/') || (n[0] == 'F' && n[1] == 'i' && n[2] == 'r') || (n[0] == 'I' && n[1] == '2' && n[2] == 'C'); }   /* PS/2 · 펌웨어 터치패드: 처음엔 다른 마우스가 있을 때만 끔 */
-static int mouse_wanted_off(int k, const char *n, int nd) { return mouse_is_ps2(n) ? (touchpad_pref < 0 ? nd > 1 : !touchpad_pref) : (mouse_offmask >> k) & 1; }                 /* 3.8.2: 마우스별 사용 안 함 (비트 n), 지난번 연결 수 */
 static int mouse_count;                             /* 연결된 마우스 수 */
 static char mouse_name[40];
 static int env_changed;
@@ -2368,7 +2358,6 @@ static int action_state(int a)
     case A_DISKB_EJECT: return disk_ok() && disk_size[1] ? 1 : 0;
     case A_DISKA_WP: return disk_ro(0) ? 2 : 1;
     case A_DISKB_WP: return disk_ro(1) ? 2 : 1;
-    case A_INFO_CART3: case A_INFO_CART4: case A_INFO_CART5: return 3;
     default: return 1;
     }
 }
@@ -2513,7 +2502,7 @@ static const char *item_text(const MenuItem *it, char *buf, int max)
         copy_str(buf, max, rc_name[recent_kind_of(k)][i]);
         return buf;
     }
-    if (it->action != A_INFO_CART1 && it->action != A_INFO_CART2 && it->action != A_INFO_CART3 && it->action != A_INFO_CART4 && it->action != A_INFO_CART5 &&
+    if (it->action != A_INFO_CART1 && it->action != A_INFO_CART2 &&
         it->action != A_INFO_VOLUME && it->action != A_INFO_MACHINE &&
         it->action != A_INFO_DISKA && it->action != A_INFO_DISKB && it->action != A_INFO_TAPE && it->action != A_INFO_HD && it->action != A_INFO_HD2) return T(it->label);
     buf[0] = 0;
@@ -2583,8 +2572,6 @@ static int item_state(const MenuItem *it)
         return 1;
     }
     if (it->label == S_NET_NONE) return 0;               /* 흐리게 (안내만) */
-    if (it->label == S_CART5) return 0 ? 1 : -1;   /* 3.6.7 */
-    if (it->label == S_CART3 || it->label == S_CART4) return -1;   /* 3.3.1: 기종의 C·D */
     if (it->label == S_CASSETTE) return tape_slot() ? 1 : 0;   /* 없는 자리는 흐리게 */
     if (it->label == S_DISK_A) return disk_drives() >= 1 ? 1 : 0;
     if (it->label == S_DISK_B) return disk_drives() >= 2 ? 1 : 0;
@@ -2831,12 +2818,10 @@ static void props_fix_sel(void);                      /* 0 확인, 1 진행 중,
 static int grow_pct;
 static char grow_msg[160];
 
-static void ov_draw_fwd(void);
 static void draw_menus(void)
 {
     if (dialog) { draw_dialog(); }
     else hit_clear();
-    if (pop_mode && !dialog && ov_on) ov_draw_fwd();   /* 3.5.0: 팝업 밑은 떠 있는 막대 그대로 */
     if (bar_visible) draw_bar();
     if (depth > 0 && bar_visible && !dialog) {          /* 4.0.134: 열려 있는 메뉴 단계를 기억 */
         mem_bar = bar_sel; mem_depth = depth;
@@ -2872,7 +2857,6 @@ static void menu_open_tpos(void) { const Menu *c[4] = { &m_file_spc, &m_media_sp
 
 static void menu_show(void)
 {
-    if (ov_on & 3) { ov_on &= ~3; full_redraw(); }      /* 3.5.0: F11 메뉴를 열면 떠 있는 막대는 닫음 */
     pop_mode = 0;
     snap_valid = 0;
     bar_visible = 1;
@@ -5199,28 +5183,6 @@ static int props_items(int tab, PropItem *it)
         }
         ADD(4, 0, T(S_JOY_NOTE), "", 0, 0);
         break;
-    case 9:                                             /* 3.0 PC 마우스 */
-        ADD(0, 0, T(S_MOUSE_LIST), "", 0, 1);
-        {   /* 3.8.2: 연결된 마우스·터치패드를 모두 보이고, 앞의 단추로 사용/비사용 */
-            char dn[40]; int on, nd = 0;
-            for (int k = 0; k < 6 && P.mouse_dev && P.mouse_dev(k, dn, sizeof dn, &on); k++, nd++) ADD(2, 200 + k, dn, "", on, 1);
-            if (!nd) ADD(1, 0, T(S_MOUSE_DEV), T(S_JOY_NONE), 0, 0);
-        }
-        ADD(0, 0, T(S_TAB_MOUSE), "", 0, 1);
-        { char st[24] = ""; if (mouse_count) { num_append(st, sizeof st, (uint32_t)mouse_count, 0, ' '); str_append(st, sizeof st, " "); str_append(st, sizeof st, T(S_MOUSE_CONNECTED)); } else copy_str(st, sizeof st, T(S_JOY_NONE));
-          ADD(1, 0, T(S_MOUSE_STATE), st, 0, 0); }
-        ADDO(94, 1);                                    /* 3.4.3 MOUSE-05 */
-        ADDO(92, mouse_on);
-        ADDO(93, mouse_on);
-        ADDSEL(98, mouse_on);
-        ADDO(99, mouse_on && mouse_menu);
-        { char h[96]; copy_str(h, sizeof h, T(S_MOUSE_MSXGRP)); str_append(h, sizeof h, machine_name); ADD(0, 0, h, "", 0, 1); }   /* 3.4.4: 아래 넷은 기종별 */
-        ADDSEL(90, mouse_on);
-        ADDO(95, mouse_on && mouse_port);
-        ADDO(96, mouse_on && mouse_port);
-        ADDSEL(97, mouse_on && mouse_port);
-        ADD(4, 0, T(S_MOUSE_NOTE), "", 0, 0);
-        break;
     }
 #undef ADD
     return n;
@@ -5865,16 +5827,6 @@ static void props_change(int id, int dir)
     if (opt_prop_change(id, dir)) return;               /* 설정 표에 있는 항목 */
     switch (id) {
     case 1: if (dir == 0) { mach_from_props = 1; open_machines(); } else mach_step(dir); break;
-    case 200: case 201: case 202: case 203: case 204: case 205:   /* 3.8.2 마우스별 사용/비사용 */
-        if (dir == 0 && P.mouse_dev && P.mouse_set) {
-            char dn[40]; int on = 0, k = id - 200;
-            if (P.mouse_dev(k, dn, sizeof dn, &on)) {
-                P.mouse_set(k, !on);
-                if (mouse_is_ps2(dn)) touchpad_pref = !on; else mouse_offmask = on ? (mouse_offmask | 1 << k) : (mouse_offmask & ~(1 << k));
-                settings_changed();
-            }
-        }
-        break;
     case 41: if (dir == 0) { dd_open(41); break; } if (D.bpp != 1) { mon_emu = (mon_emu + (dir < 0 ? MON_EMU_N - 1 : 1)) % MON_EMU_N; full_redraw(); settings_changed(); } break;
     case 140: case 141: case 142: case 143: case 144: case 145: case 146: case 147: case 148: case 149: case 150: case 151: case 152: case 153: case 154: case 155: case 156:   /* 3.7.0: 사운드 탭 음원 켜기/끄기 (= 믹서 채널 음소거) */
         if (dir == 0) { int c = id - 140; if (c == 16) c = MIX_SCC; if (snd_present(c)) { mix_mute[c] = !mix_mute[c]; mix_apply(); settings_changed(); } }
@@ -6678,8 +6630,6 @@ typedef struct {
     int has_cmos; uint8_t rtc[3][13], s1985[16];        /* 배터리 백업 내용 (RP5C01 블록 1~3, S1985 RAM) */
     char hd[FE_PATH_MAX];                               /* 하드 디스크 이미지 경로 (2.8) */
     char hd2[FE_PATH_MAX];                                     /* 3.4.3: 슬레이브 */
-    int mport;                                          /* 3.4.3 MOUSE-05: MSX 마우스 포트 + 1 (0 = 정하지 않음). ini에는 expand + 10 × mport */
-    int mflags;                                         /* 3.4.4: MSX 마우스 X 반전(1)·Y 반전(2)·수동 잠금(4), 8 = 저장됨. ini에는 + 100 × mflags */
 } Env;
 static Env envs[8];
 static int env_changed;                                 /* 8.0.104: 이번 env_apply 가 다른 기종으로 바꾼 것인지 (같은 기종 다시 켜기는 0) */
@@ -6699,8 +6649,6 @@ static Env *env_find(const char *name, int create)
 static void env_save_current(void)
 {
     Env *e = env_find(machine_name, 1);
-    e->mport = mouse_port + 1;
-    e->mflags = 8 | (mouse_invx ? 1 : 0) | (mouse_invy ? 2 : 0) | (mouse_lock ? 4 : 0);   /* 3.4.4 */
     if (!resume_any()) return;                             /* 8.0.104: 기종 상태 저장이 꺼져 있으면 특수 카트리지·하드 디스크는 기종별로 저장하지 않음 (켜 둔 때 값 그대로 보관) */
     copy_str(e->hd, sizeof e->hd, hd_secs ? hd_path : "");
     copy_str(e->hd2, sizeof e->hd2, hd2_secs ? hd2_path : "");
@@ -6712,9 +6660,6 @@ static void env_apply(void)
     Env *e = env_find(machine_name, 0);
     if (e && e->has_cmos) {                             /* 배터리 백업 내용 되살림 (아이큐2000 SET SYSTEM 등) */
     }
-    if (e && e->mport) mouse_port = e->mport - 1;      /* 3.4.3: 기종별 마우스 포트 */
-    else if (!e && msx_dev(M, MDEV_TRPAUSE)) mouse_port = 1;    /* 4.0: turbo R은 MSX-View가 마우스를 쓰므로 처음엔 포트 1 (바꾼 적 있으면 저장한 값) */
-    if (e && (e->mflags & 8)) { mouse_invx = e->mflags & 1; mouse_invy = (e->mflags >> 1) & 1; mouse_lock = (e->mflags >> 2) & 1; }   /* 3.4.4 */
 
     /* 8.0.63: 가상 하드(폴더)를 연결해 둔 채 기종을 바꾸면, 새 기종 환경에 가상 하드 카트리지(Nextor)가 없어도 꽂아 둠.
        가상 하드 연결은 기종과 무관한 설정이라 카트리지만 기종마다 빠져 있었음 (연결은 그대로인데 드라이브가 안 보임) */
@@ -6740,7 +6685,7 @@ static void env_parse(const char *v)
         else if (f == 7 && k < (int)sizeof e->hd2 - 1) { e->hd2[k++] = *p; e->hd2[k] = 0; }   /* 3.4.3 슬레이브 */
         else if (f == 8) e->special[4] = e->special[4] * 10 + (*p - '0');   /* 3.6.7: 카트리지 5 (맨 뒤) */
     }
-    e->mport = e->expand / 10 % 10; e->mflags = e->expand / 100 % 16; e->expand %= 10;   /* 3.4.3, 3.4.4 */
+    e->expand %= 10;   /* 3.4.3, 3.4.4 */
     if (e->machine[0]) nenv++;
 }
 
@@ -6877,15 +6822,6 @@ static const FeOpt fe_opts[] = {
     { "TapeTop", &tape_top, OPT_INT, 0, 0, 0, 0, 0, 0, 0 },
     { "Joy1", &joy_mode[0], OPT_RANGE, 0, 3, 0, 1, 0, 0, 0 },
     { "Joy2", &joy_mode[1], OPT_RANGE, 0, 3, 0, 1, 0, 0, 0 },
-    { "MousePort", &mouse_port, OPT_RANGE, 0, 2, 0, 0, 0, 0, 0 },
-    { "MouseSens", &mouse_sens, OPT_RANGE, 25, 400, 100, 0, 92, 25, 0, S_MOUSE_SENS, OF_PCT },
-    { "MouseMenu", &mouse_menu, OPT_BOOL, 0, 0, 0, 0, 93, 0, 0, S_MOUSE_MENUUSE, OF_NONE },
-    { "MouseUse", &mouse_on, OPT_BOOL, 0, 0, 0, 0, 94, 0, 0, S_MOUSE_USE, OF_NONE },
-    { "MouseInvX", &mouse_invx, OPT_BOOL, 0, 0, 0, 0, 95, 0, 0, S_MOUSE_INVX, OF_NONE },
-    { "MouseInvY", &mouse_invy, OPT_BOOL, 0, 0, 0, 0, 96, 0, 0, S_MOUSE_INVY, OF_NONE },
-    { "MouseLock", &mouse_lock, OPT_BOOL, 0, 0, 0, 0, 97, 0, OU_ANYDIR },
-    { "MousePointer", &mouse_ptr, OPT_MASK, 0, 3, 0, 0, 0, 0, 0 },
-    { "MouseWheel", &mouse_wheel, OPT_RANGE, 1, 5, 1, 0, 99, 1, 0, S_MOUSE_WHEEL, OF_NUM },
     { "Resume", &resume_on, OPT_BOOL, 0, 0, 0, 0, 15, 0, 0, S_RESUME, OF_NONE },
     { "Resume2", &resume2_on, OPT_BOOL, 0, 0, 0, 0, 267, 0, 0, S_RESUME2, OF_NONE },     /* 8.0.117 */
     { "BootCtrl", &boot_ctrl, OPT_BOOL, 0, 0, 0, 1, 170, 0, 0, S_BOOT_CTRL, OF_NONE },
@@ -7015,8 +6951,6 @@ static void settings_flush(void)
     ini_num(b, "KeyLayout", key_layout);
     
     
-    ini_num(b, "MouseDriver", mouse_own);
-    ini_num(b, "MouseOff", mouse_offmask); if (touchpad_pref >= 0) ini_num(b, "TouchpadUse", touchpad_pref);   /* 3.4.3 */
     
     ini_num(b, "Vsync", 0);
     joy_save(b);
@@ -7042,7 +6976,7 @@ static void settings_flush(void)
         copy_str(v, sizeof v, envs[e].machine);
         for (int q = 0; q < 1 + 4; q++) {
             str_append(v, sizeof v, "|");
-            int x = q ? envs[e].special[q - 1] : envs[e].expand + 10 * envs[e].mport + 100 * envs[e].mflags;
+            int x = q ? envs[e].special[q - 1] : envs[e].expand;
             num_append(v, sizeof v, (uint32_t)x, 0, ' ');
         }
         int s5 = envs[e].special[4];                    /* 3.6.7: 카트리지 5는 하드 디스크 두 칸 뒤 (옛 ini와 자리 맞춤) */
@@ -7177,9 +7111,6 @@ static void ini_parse_lines(char *line)                /* 4.0.34: ini 본문(또
             else if (!strcmp(k, "TapeSel")) copy_str(tape_sel, sizeof tape_sel, v);
             else if (!strcmp(k, "DiskSel")) copy_str(disk_sel, sizeof disk_sel, v);
             else if (!strcmp(k, "KeyLayout")) { key_layout = (int)ini_long(v); if (key_layout < 0 || key_layout >= KL_COUNT) key_layout = 0; keymap_layout(key_layout); input_init(&in); }
-            else if (!strcmp(k, "TouchpadUse")) { touchpad_pref = ini_long(v) != 0; mouse_ndev = -1; }
-            else if (!strcmp(k, "MouseOff")) { mouse_offmask = (int)ini_long(v) & 0xFF; mouse_ndev = -1; }
-            else if (!strcmp(k, "MouseDriver")) { mouse_own = (int)ini_long(v); if (mouse_own < 0 || mouse_own > 2) mouse_own = 0; if (P.mouse_driver) mouse_own = P.mouse_driver(mouse_own); }
             else if (!strcmp(k, "Joy1Keys")) joy_load(0, v);
             else if (!strncmp(k, "Recent", 6)) recent_load(k + 6, v);
             else if (!strcmp(k, "Joy2Keys")) joy_load(1, v);
@@ -7505,194 +7436,15 @@ static void ui_press(int key, int shift)
 /* 포인터 = Icons\POINTER.png (끝 = 왼쪽 위, 없으면 본체 그림). 화면 위에 실제 화소와 섞어 그리고,
  * 그리기 전 아래 화소를 저장해 다음 프레임 처음에 되돌린다 */
 #define PTR_MAX 72
-static uint8_t ptr_save[PTR_MAX * PTR_MAX * 4];
-static uint32_t ptr_sx, ptr_sy, ptr_sw, ptr_sh;         /* 저장한 자리 */
-static int ptr_drawn, ptr_used, ptr_btn_prev, ptr_init;
-static int ptr_shown, ptr_margin;                /* 3.2.2: PC 포인터 보임(왼쪽 단추로), MSX 마우스 중 포인터가 좌우 여백에 있음 */
-static uint32_t ptr_moved_ms;
-static uint8_t ptr_builtin[48 * 48 * 4];
-static int ptr_built;
 
-static void ptr_restore(void)
-{
-    if (!ptr_drawn || !D.fb) return;
-    uint32_t bpp = D.bpp == 1 ? 1 : 4;
-    for (uint32_t r = 0; r < ptr_sh; r++) memcpy(D.fb + (uintptr_t)(ptr_sy + r) * D.pitch + ptr_sx * bpp, ptr_save + r * ptr_sw * bpp, ptr_sw * bpp);
-    mark_dirty_rect(ptr_sx, ptr_sy, ptr_sw, ptr_sh);
-    ptr_drawn = 0;
-}
-static void ptr_draw(void)
-{
-    if (!D.fb) return;
-    const uint8_t *px;
-    uint32_t sw, sh;
-    if (icon_kind[ICON_POINTER] == 2 || icon_kind[ICON_POINTER] == 1) { px = icon_px[ICON_POINTER]; sw = icon_w[ICON_POINTER]; sh = icon_h[ICON_POINTER]; }
-    else {
-        if (!ptr_built) {                               /* 본체 그림: 바탕 = 테두리(어두움), 강조 = 안(흰색) */
-            for (int i = 0; i < 48 * 48; i++) {
-                uint32_t am = ((icon_hd[ICON_POINTER][0][i >> 1] >> ((i & 1) * 4)) & 15) * 17, aa = ((icon_hd[ICON_POINTER][1][i >> 1] >> ((i & 1) * 4)) & 15) * 17;
-                uint32_t oa = aa + am * (255 - aa) / 255;
-                uint8_t *d = &ptr_builtin[i * 4];
-                uint32_t c = oa ? (255 * aa) / oa : 0;      /* 흰색 비율 */
-                d[0] = d[1] = d[2] = (uint8_t)(c > 255 ? 255 : c); d[3] = (uint8_t)oa;
-            }
-            ptr_built = 1;
-        }
-        px = ptr_builtin; sw = sh = 48;
-    }
-    int mono = icon_kind[ICON_POINTER] == 1;
-    uint32_t sz = 22 * (S > 3 ? 3 : S), bpp = D.bpp == 1 ? 1 : 4;
-    if (sz > PTR_MAX) sz = PTR_MAX;
-    if (ptr_x >= D.w || ptr_y >= D.h) return;
-    uint32_t w = sz, h = sz;
-    if (ptr_x + w > D.w) w = D.w - ptr_x;
-    if (ptr_y + h > D.h) h = D.h - ptr_y;
-    ptr_sx = ptr_x; ptr_sy = ptr_y; ptr_sw = w; ptr_sh = h;
-    for (uint32_t r = 0; r < h; r++) memcpy(ptr_save + r * w * bpp, D.fb + (uintptr_t)(ptr_y + r) * D.pitch + ptr_x * bpp, w * bpp);
-    for (uint32_t oy = 0; oy < h; oy++) {
-        uint32_t sy0 = oy * sh / sz, sy1 = (oy + 1) * sh / sz;
-        if (sy1 <= sy0) sy1 = sy0 + 1;
-        uint8_t *row = D.fb + (uintptr_t)(ptr_y + oy) * D.pitch;
-        for (uint32_t ox = 0; ox < w; ox++) {
-            uint32_t sx0 = ox * sw / sz, sx1 = (ox + 1) * sw / sz, t[4] = { 0, 0, 0, 0 }, n = 0;
-            if (sx1 <= sx0) sx1 = sx0 + 1;
-            for (uint32_t sy = sy0; sy < sy1; sy++)
-                for (uint32_t sx = sx0; sx < sx1; sx++, n++) {
-                    const uint8_t *q = &px[(sy * sw + sx) * 4];
-                    uint32_t a = q[3];
-                    if (mono) { t[0] += 255 * a; t[1] += 255 * a; t[2] += 255 * a; }
-                    else { t[0] += q[0] * a; t[1] += q[1] * a; t[2] += q[2] * a; }
-                    t[3] += a;
-                }
-            uint32_t a = t[3] / n;
-            if (!a) continue;
-            uint32_t c[3] = { t[0] / t[3], t[1] / t[3], t[2] / t[3] };
-            if (D.bpp == 1) {                           /* 8비트 화면: 반 넘게 덮인 점만 */
-                if (a >= 128) row[ptr_x + ox] = (uint8_t)(16 + ((c[0] * 5 + 127) / 255) * 35 + ((c[1] * 6 + 127) / 255) * 5 + (c[2] * 4 + 127) / 255);
-                continue;
-            }
-            uint32_t *pp = (uint32_t *)row + ptr_x + ox, old = *pp, o[3];
-            if (D.bgr) { o[0] = (old >> 16) & 255; o[1] = (old >> 8) & 255; o[2] = old & 255; }
-            else { o[2] = (old >> 16) & 255; o[1] = (old >> 8) & 255; o[0] = old & 255; }
-            for (int k = 0; k < 3; k++) o[k] = (o[k] * (255 - a) + c[k] * a) / 255;
-            *pp = D.bgr ? (o[0] << 16) | (o[1] << 8) | o[2] : (o[2] << 16) | (o[1] << 8) | o[0];
-        }
-    }
-    mark_dirty_rect(ptr_x, ptr_y, w, h);
-    ptr_drawn = 1;
-}
 
 /* 이번 프레임에 포인터를 보일지 */
-static int ov_contains(uint32_t x, uint32_t y);
-static int ptr_wanted(void)
-{
-    if (!mouse_count || !ptr_used || !mouse_on || mouse_ptr == 3) return 0;   /* 3.4.3: 끔·숨김 */
-    if (ui_active()) return mouse_menu;
-    if ((ov_on & 3) && ov_contains(ptr_x, ptr_y)) return 1;   /* 3.5.0: 떠 있는 막대 위에서는 늘 보임 */
-    if (mouse_ptr == 1) return 0;                       /* 메뉴만 */
-    if (mouse_ptr == 2 && !(mouse_port && !ptr_margin)) return 1;   /* 항상 (MSX 마우스로 쓰는 동안은 빼고) */
-    if (mouse_port) return ptr_margin && P.ms() - ptr_moved_ms < 1000;                  /* MSX 마우스로 쓰는 중: 포인터가 MSX 화면 밖(좌우 여백)으로 나갔을 때만 */
-    return ptr_shown && P.ms() - ptr_moved_ms < 1000;   /* 3.2.2: 왼쪽 단추를 누르면 나타나고, 3초 움직이지 않으면 숨김 */
-}
 
 /* 3.5.0 믹서 계기 (도구 막대 음원 계기): 0 PSG, 1 SCC, 2 MSX-MUSIC, 3 PCM */
-static int mix_meter_of(int c) { static const int ch[4] = { MIX_PSG, MIX_SCC, MIX_MM, MIX_PCM }; return c >= 0 && c < 4 ? mix_meter[ch[c]] : 0; }
 #include "fe_ov.inc"
 #include "fe_sysperf.inc"                              /* 8.0.34 시스템 보기 > 성능 (CPU·메모리·디스크) */
 #include "fe_sysview.inc"                              /* 5.3.19 시스템 보기 (md_* 는 fe_ov.inc 것) */
-static void ov_draw_fwd(void) { ov_draw(); }
 
-static int drag_on;                                  /* 3.4.4: 끄는 중인 막대 (누른 자리의 hit 복사본) */
-static UiHit drag_h;
-static void mouse_frame(void)
-{
-    if (!P.mouse_read) { ; return; }
-    int dx = 0, dy = 0, dz = 0, b = 0;
-    {   /* 3.8.2: 마우스가 꽂히거나 뽑히면 기억한 사용/비사용을 다시 적용 */
-        char dn[40]; int on, nd = 0;
-        while (nd < 8 && P.mouse_dev && P.mouse_dev(nd, dn, sizeof dn, &on)) nd++;
-        if (nd != mouse_ndev) { mouse_ndev = nd; if (P.mouse_set) for (int k = 0; k < nd; k++) { P.mouse_dev(k, dn, sizeof dn, &on); P.mouse_set(k, !mouse_wanted_off(k, dn, nd)); } }
-    }
-    mouse_count = P.mouse_read(&dx, &dy, &dz, &b, mouse_name, sizeof mouse_name);
-    if (!mouse_on) { ; ; return; }   /* 3.4.3 MOUSE-05: 마우스 사용 끔 */
-    if (!ptr_init) { ptr_init = 1; ptr_x = D.w / 2; ptr_y = D.h / 2; }
-    int ui = ui_active(), now = (int)P.ms();
-    int msx_mode = mouse_port && !ui;                   /* 3.2.4: 저절로 — MSX 화면 안 = MSX 마우스, 밖·메뉴·창 = PC 포인터 */
-    ;
-    static int btn_hold;                                /* 메뉴·창에서 누른 단추는 뗄 때까지 MSX로 보내지 않음 */
-    if (ui || !msx_mode) btn_hold = b != 0; else if (!b) btn_hold = 0;
-    int press = b & ~ptr_btn_prev;
-    ptr_btn_prev = b;
-    if (dg_mouse_test()) { dg_feed(dx, dy, dz, b); press &= 1; dz = 0; }   /* 3.0.2 진단 마우스 탭: 오른쪽 단추·휠은 시험에만 */
-    if (msx_mode) {                                     /* MSX 마우스: 이동량을 MSX 쪽으로 (왼쪽·위가 +) */
-        /* 3.2.2: 보이지 않는 포인터도 같이 움직여, MSX 화면 좌우 바깥(여백)으로 나가면 PC 포인터로 — 거기서 왼쪽 단추 = 메뉴 */
-        int nx = (int)ptr_x + dx * mouse_sens * (int)S / 100, ny = (int)ptr_y + dy * mouse_sens * (int)S / 100;
-        int xmax = (int)D.w - 14 * (int)S;                 /* 여백에서 포인터가 화면 밖으로 숨지 않게 */
-        ptr_x = (uint32_t)(nx < 0 ? 0 : nx >= xmax ? xmax : nx);
-        ptr_y = (uint32_t)(ny < 0 ? 0 : ny >= (int)D.h ? (int)D.h - 1 : ny);
-        int margin = !mouse_lock && (ptr_x < x0 || ptr_x >= x0 + out_w || ((ov_on & 3) && ov_contains(ptr_x, ptr_y)) || (ov_vdrag && (b & 1)));   /* 3.4.3: 수동 잠금이면 여백으로 나가지 않음. 3.5.0: 막대 위 = PC 포인터 */
-        if (margin != ptr_margin) { ptr_margin = margin; ptr_used = 1; ptr_moved_ms = (uint32_t)now; }
-        if (margin && (dx || dy)) ptr_moved_ms = (uint32_t)now;
-        if (margin) {
-            ;
-            if (ov_mouse(dx || dy, press, dz, b)) return;                     /* 3.5.0: 막대·판 */
-            if (press & 1) { input_init(&in); mq_head = mq_tail = 0; menu_show(); }   /* 3.2.5: 여백에서 왼쪽 단추 = 메뉴 (맨 위끝은 3.5.0부터 도구 막대) */
-            return;
-        }
-        if (run_state == RUN_ON) {
-            /* 4.0.4: 가로 비율(정사각·TV·화면 가득)이 달라도 MSX 포인터가 마우스를 따라 가로·세로로 같은 길이만큼 움직이게
-             * 가로 이동량을 점 모양(가로폭/세로폭)으로 나눔. 소수는 버리지 않고 모아 두어 느린 움직임(1~2 카운트)도 빠짐없이 */
-            static int64_t acc_x, acc_y;
-            int64_t kx = out_w ? ((int64_t)out_h * (int64_t)vdp_hres(&M->vdp) * 65536) / ((int64_t)FRAME_LINES * out_w) : 65536;   /* 4.0.4: SCREEN 6·7은 점이 반 폭이라 가로로 두 배 */
-            if (kx < 8192) kx = 8192; else if (kx > 524288) kx = 524288;
-            acc_x += (int64_t)(mouse_invx ? -dx : dx) * mouse_sens * kx / 100;
-            acc_y += (int64_t)(mouse_invy ? -dy : dy) * mouse_sens * 65536 / 100;
-            int64_t wx = acc_x >> 16, wy = acc_y >> 16;
-            acc_x -= wx * 65536; acc_y -= wy * 65536;
-            ; ;
-            ;
-        }
-        return;
-    }
-    ptr_margin = 0;
-    ;
-    if (ui && !mouse_menu) return;
-    if (dx || dy) {                                     /* PC 포인터 움직이기 (UI 배율만큼 빠르게) */
-        int nx = (int)ptr_x + dx * mouse_sens * (int)S / 100, ny = (int)ptr_y + dy * mouse_sens * (int)S / 100;
-        ptr_x = (uint32_t)(nx < 0 ? 0 : nx >= (int)D.w ? (int)D.w - 1 : nx);
-        ptr_y = (uint32_t)(ny < 0 ? 0 : ny >= (int)D.h ? (int)D.h - 1 : ny);
-        ptr_used = 1; ptr_moved_ms = (uint32_t)now;
-        if (ui && !(drag_on && (b & 1))) {                /* 끄는 동안은 가리키는 줄을 바꾸지 않음 */
-            if (bar_visible) last_menu_key = (uint32_t)now;
-            const UiHit *h = hit_at(ptr_x, ptr_y);      /* 가리키면 그 줄을 고름 */
-            if (h) h->fn(h, 0);
-        }
-    }
-    if (press) { ptr_used = 1; ptr_moved_ms = (uint32_t)now; }
-    if (ui && bar_visible && (dx || dy || press)) menu_mouse = 1;   /* 3.4.6 */
-    if (!ui) {                                          /* MSX 화면 위 (3.2.2): 왼쪽 단추 = 포인터 보이기, 오른쪽 단추 = 메뉴. 3.5.0: 맨 위끝 = 도구 막대 */
-        if (ov_mouse(dx || dy, press, dz, b)) { ptr_shown = 1; return; }
-        if ((press & 1) || dx || dy) ptr_shown = 1;      /* 4.0.29: 움직이면 보이고 1초 멈추면 숨김 */
-        if (now - (int)ptr_moved_ms >= 1000) ptr_shown = 0;
-        if (press & 2) { ptr_shown = 1; input_init(&in); mq_head = mq_tail = 0; menu_show(); }   /* 3.8.1: 포인터를 숨기지 않음 (메뉴가 닫힌 뒤 마우스가 사라지던 것) */
-        return;
-    }
-    if (press & 1) {
-        const UiHit *h = hit_at(ptr_x, ptr_y);
-        drag_on = h && (h->fn == hc_sbar || h->fn == hc_slide || (h->fn == hc_mix && ptr_y >= (uint32_t)h->b && ptr_y < (uint32_t)(h->b + h->c)));   /* 3.4.4: 스크롤 막대·믹서 막대는 누른 채 끌기 */
-        if (drag_on) drag_h = *h;
-        if (h) h->fn(h, 1);
-        else if (!dialog) menu_close_all();             /* 메뉴 밖을 누르면 닫기 */
-    } else if (drag_on && (b & 1)) {
-        if (dx || dy) drag_h.fn(&drag_h, 2);
-    } else drag_on = 0;
-    if ((press & 2) && (dialog || depth)) ui_press(0x01, 0);   /* 오른쪽 단추 = Esc (뒤로). 3.8.1: 맨 위 메뉴 막대에서는 눌러도 닫지 않음 (누를 때마다 열렸다 닫히던 것) */
-    if (dz) {                                           /* 휠 = ↑/↓ */
-        int n = (dz > 0 ? dz : -dz) * mouse_wheel;     /* 3.4.3: 휠 한 칸 = mouse_wheel줄 */
-        if (n > 15) n = 15;
-        for (int i = 0; i < n; i++) ui_press(dz > 0 ? 0xC8 : 0xD0, 0);
-    }
-}
 
 void fe_hot_addrs(uintptr_t a[4]) { a[0] = (uintptr_t)D.fb; a[1] = (uintptr_t)pres_line32; a[2] = (uintptr_t)M; a[3] = M ? (uintptr_t)M->vdp.fb : 0; }   /* 메모리 종류 확인할 자리 */   /* 플랫폼·hda 가 진단 추적에 줄을 보탬 */
 static void fe_frame_body(void);
@@ -7741,10 +7493,7 @@ static void fe_frame_core(void)
         }
     }
     { static int ok_n; if (ok_n < 300 && ++ok_n == 300 && P.boot_ok) P.boot_ok(); }   /* 4.0.34: 5초쯤 잘 돌면 켜기 성공 */
-    ptr_restore();                                      /* 지난 프레임의 포인터 자리를 되돌리고 */
-    mouse_frame();
     fe_frame_body();
-    if (ptr_wanted()) ptr_draw();                       /* 이번 프레임 그림 위에 다시 그림 */
 }
 
 static void auto_ctrl_check(void)
@@ -7917,7 +7666,6 @@ static void fe_frame_body(void)
     int sp = fe_speed_pct();
     int need = force_redraw || margin_bd < 0 || (running && (sp == 100 || now - last_present >= 16));
     if (need) present();
-    ov_tick(0);                                        /* 3.5.0: 떠 있는 막대 (밑 줄을 다시 그렸으면 다시) */
     if ((bar_visible || depth) && (need || menu_dirty)) draw_menus();
     if ((bar_visible || depth) && toast_msg[0]) draw_toast_center();   /* 메뉴 위에도 알림 */
     draw_state_osd();                                   /* 2.12: 일시 정지·중지는 가운데에 */

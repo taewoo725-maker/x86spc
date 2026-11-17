@@ -36,9 +36,6 @@ typedef struct FeSel {
 static const FeSel fe_sel[] = {
     FESEL(40,  &monitor_kind,  S_MONITOR,    4, sel_after_mon, S_MON_COLOR, S_MON_BW, S_MON_GREEN, S_MON_AMBER),
     { .id = 57, .get = sel_get_asp, .set = sel_set_asp, .name = S_ASPECT, .n = 2, .label = sel_lab_asp },                    /* 가로 비율: 4:3 / 전체화면 */
-    FESEL(98,  &mouse_ptr,     S_MOUSE_PTR,  4, 0,             S_MOUSE_PTR_AUTO, S_MOUSE_PTR_MENU, S_MOUSE_PTR_ALWAYS, S_MOUSE_PTR_HIDE),
-    FESEL(90,  &mouse_port,    S_MOUSE_PORT, 3, 0,             S_JOY_NONE, S_PORT1, S_PORT2),
-    FESEL(97,  &mouse_lock,    S_MOUSE_LOCK, 2, 0,             S_MOUSE_LOCK_AUTO, S_MOUSE_LOCK_MANUAL),
     FESEL(20,  &joy_mode[0],   S_PORT1,      4, 0,             S_JOY_NONE, S_JOY_KEYS, S_JOY_PAD1, S_JOY_PAD2),
     FESEL(21,  &joy_mode[1],   S_PORT2,      4, 0,             S_JOY_NONE, S_JOY_KEYS, S_JOY_PAD1, S_JOY_PAD2),
     { .id = 160, .get = sel_get_vsrc, .set = sel_set_vsrc, .name = S_VSRC, .n = VSRC_N + 3, .count = sel_n_vsrc, .label = sel_lab_vsrc },               /* 화면 소스 (vsrc_pref, -1 = 자동). 줄은 V9990 이 꽂혀야 켜짐 */

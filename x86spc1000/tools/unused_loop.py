@@ -86,7 +86,7 @@ def delete_def(lines, i, name):
 
 
 def build_ok():
-    r = wsl('cd %s && make build/fehost_asan 2>&1 | grep -E " error |undefined reference" | head -3' % WSL_ROOT)
+    r = wsl('cd %s && make build/fehost_asan 2>&1 | grep -E "error|undefined reference" | head -3' % WSL_ROOT)
     return not r.stdout.strip(), r.stdout
 
 
