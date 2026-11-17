@@ -13,7 +13,7 @@
 static uint8_t bas_buf[BAS_MAX];
 static char bas_name[64];
 
-static uint16_t bas_rd16(uint16_t a) { return (uint16_t)(msx_peek(M, a) | msx_peek(M, (uint16_t)(a + 1)) << 8); }
+static uint16_t bas_rd16(uint16_t a) { return (uint16_t)(spc_peek(M, a) | spc_peek(M, (uint16_t)(a + 1)) << 8); }
 static int bas_ram(uint16_t a) { return M->rd[a >> 13] == M->wr[a >> 13]; }          /* 그 자리가 RAM */
 static void bas_wr(uint16_t a, uint8_t v) { if (bas_ram(a)) M->wr[a >> 13][a & 0x1FFF] = v; }
 
@@ -103,7 +103,7 @@ static void bas_feed(void)
     }
 }
 
-static uint8_t bas_peek_cb(void *ctx, uint16_t a) { (void)ctx; return msx_peek(M, a); }
+static uint8_t bas_peek_cb(void *ctx, uint16_t a) { (void)ctx; return spc_peek(M, a); }
 
 /* 3.2.9 BASIC TXT변환 창 열기 (넣기·저장 한 창, 마지막 탭으로) */
 static void bas_open(void)

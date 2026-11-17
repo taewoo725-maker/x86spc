@@ -6,7 +6,7 @@
  *
  * 장치(카트리지 매퍼·본체 펌웨어)가 "무엇을, 어떤 꼴로, 어떤 이름으로" 남길지 여기서 선언한다.
  * 프런트엔드는 이 선언만 보고 USB SRAM\ 폴더에 읽고 쓴다 (언제 쓸지 = 바뀐 뒤 2초·끝낼 때, 공용).
- * 새 장치 = msx_cart_persist() 의 표에 한 줄. 파일 이름·꼴은 예전 판과 같다 (사용자 저장 파일이 그대로 읽힘).
+ * 새 장치 = spc_cart_persist() 의 표에 한 줄. 파일 이름·꼴은 예전 판과 같다 (사용자 저장 파일이 그대로 읽힘).
  */
 #ifndef PERSIST_H
 #define PERSIST_H
@@ -30,9 +30,9 @@ typedef struct {
 
 /* 카트 자리 n 의 영속 데이터. has_rom = 일반 카트 자리(0~4)에 롬 파일을 넣었음, special = 특수 카트리지 메뉴로 넣음.
  * 돌려줌: 1 있음, 0 없음 */
-int msx_cart_persist(MSX *m, int n, int has_rom, int special, MsxPersist *p);
+int spc_cart_persist(MSX *m, int n, int has_rom, int special, MsxPersist *p);
 
 /* 본체 펌웨어 SRAM (+ Matsushita 2 KiB): 파일 하나에 둘을 이어서. 돌려줌: 전체 길이 (0 = 없음) */
 typedef struct { uint8_t *data[2]; uint32_t size[2]; uint8_t *dirty[2]; } MsxFwPersist;
-uint32_t msx_fw_persist(MSX *m, MsxFwPersist *p);
+uint32_t spc_fw_persist(MSX *m, MsxFwPersist *p);
 #endif

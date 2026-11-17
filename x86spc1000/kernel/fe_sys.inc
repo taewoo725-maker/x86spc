@@ -94,7 +94,7 @@ static void draw_help(void)
 {
     UiRect o;
     char sub[64] = "x86spc1000 ";
-    str_append(sub, sizeof sub, MSXEMU_VERSION);
+    str_append(sub, sizeof sub, SPCEMU_VERSION);
     UiRect b = ui_full_card(T(S_HELP_TITLE), sub, 0, &o);
     uint32_t pad = 14 * S, top = b.y + 12 * S, bottom = dlg_cmd_y() - 8 * S;
     uint32_t lw = b.w * 26 / 100, LX = b.x + pad, rh = list_rh();
@@ -260,7 +260,7 @@ static void stall_flush(void)
     stall_due = 0;
     if (!log_stall) return;
     static char ob[4 * 2600 + 200]; int q = 0;
-    const char *h = "#LOG 1\r\n#prog=x86spc1000 ver=" MSXEMU_VERSION "\r\n#what=frames stopped >1 s then resumed (how long)\r\n";
+    const char *h = "#LOG 1\r\n#prog=x86spc1000 ver=" SPCEMU_VERSION "\r\n#what=frames stopped >1 s then resumed (how long)\r\n";
     while (*h) ob[q++] = *h++;
     for (int i = 0; i < stall_n; i++) for (const char *c = stall_buf[i]; *c && q < (int)sizeof ob - 1; c++) ob[q++] = *c;
     if (P.create) { P.create("0:\\LOG", 1); P.create("0:\\LOG\\STALL.TXT", 0); }
@@ -274,7 +274,7 @@ static void diag_save_now(void)                      /* 4.0.37 → 5.2.26: LOG\D
     if (!P.diag_save || !log_diag) return;
     dg_refresh(1);
     DiagCtx c = { snd_status, wc_status, vs_status, usb_status, machine_name, measured_speed, measured_busy, (int)gap_show };
-    int q = diag_format(hb, sizeof hb - 9000, MSXEMU_VERSION_FULL " (" MSXEMU_BUILD ")", &c, dg_sl, dg_sn, dg_sum, diag_pc(dg_pc_i), dg_pc_isauto);
+    int q = diag_format(hb, sizeof hb - 9000, SPCEMU_VERSION_FULL " (" SPCEMU_BUILD ")", &c, dg_sl, dg_sn, dg_sum, diag_pc(dg_pc_i), dg_pc_isauto);
     hb[q] = 0;
     str_append(hb, sizeof hb, "== PERF ==\r\nspeed ");
     num_append(hb, sizeof hb, (uint32_t)measured_speed, 0, ' ');
@@ -325,7 +325,7 @@ static void diag_save_now(void)                      /* 4.0.37 → 5.2.26: LOG\D
         else {
             const VDP *v = 0;
             str_append(hb, sizeof hb, "inserted  ports 88h-8Bh VDP, 8Ch lock  mem "); num_append(hb, sizeof hb, (uint32_t)(sizeof(VDP) >> 10), 0, ' ');
-            str_append(hb, sizeof hb, " KiB\r\nshown "); str_append(hb, sizeof hb, msx_vsrc[vsrc_cur].key);
+            str_append(hb, sizeof hb, " KiB\r\nshown "); str_append(hb, sizeof hb, spc_vsrc[vsrc_cur].key);
             str_append(hb, sizeof hb, "  display "); str_append(hb, sizeof hb, (v->reg[1] & 0x40) ? "on" : "off");
             str_append(hb, sizeof hb, "  lines "); num_append(hb, sizeof hb, (uint32_t)v->lines, 0, ' ');
             str_append(hb, sizeof hb, "  R0 "); hex_append(hb, sizeof hb, v->reg[0], 2);
@@ -569,7 +569,7 @@ static void dg_pc_apply(int i)
         dg_refresh(1);
         DiagSum raw[DA_N]; DiagCtx c = { snd_status, wc_status, vs_status, usb_status, machine_name, measured_speed, measured_busy, (int)gap_show_pub() };
         diag_judge(&c, dg_sl, dg_sn, raw);                /* 예상을 반영하기 전 판정 */
-        int k = diag_pc_user_add(dg_sl, dg_sn, raw, MSXEMU_VERSION);
+        int k = diag_pc_user_add(dg_sl, dg_sn, raw, SPCEMU_VERSION);
         static char tb[8192]; int tl = k >= 0 ? diag_pc_user_save(tb, sizeof tb) : 0;
         int bad = k < 0 || !P.write_file;
         if (!bad) { if (P.create) P.create(DIAG_TESTPC_PATH, 0); bad = P.write_file(DIAG_TESTPC_PATH, (const uint8_t *)tb, (uint32_t)tl) != 0; }
@@ -620,7 +620,7 @@ static void draw_diag(void)
     }
     if (diag_tab != 8) dg_color_restore();
     UiRect o;
-    UiRect b = ui_full_card(T(S_DIAG_TITLE), "x86spc1000 " MSXEMU_VERSION_FULL " (" MSXEMU_BUILD ")", machine_name, &o);
+    UiRect b = ui_full_card(T(S_DIAG_TITLE), "x86spc1000 " SPCEMU_VERSION_FULL " (" SPCEMU_BUILD ")", machine_name, &o);
     const char *tn[DG_TABS] = { T(S_DG_TAB_USB), T(S_DG_TAB_KBD), T(S_DG_TAB_SND), T(S_DG_TAB_MOUSE), T(S_DG_TAB_JOY), T(S_DG_TAB_TP), "Video", "WiFi", "Color", lang == 1 ? "Summary" : lang == 2 ? "要約" : "요약", lang == 1 ? "Switch" : lang == 2 ? "スイッチ" : "스위치", "LAN" };
     const char *tl[DG_TABS]; for (int i = 0; i < DG_TABS; i++) tl[i] = tn[dg_order[i]];
     ui_tabs(b.x, b.y + 4 * S, b.w, tl, DG_TABS, dg_pos(diag_tab), 1);

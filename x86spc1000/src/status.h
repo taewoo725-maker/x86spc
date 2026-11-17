@@ -7,7 +7,7 @@
  * 장치가 "어떤 상태 표시가 있고(아이콘 이름·글), 지금 켜졌나" 를 여기서 선언한다.
  * 프런트엔드는 이 표만 보고 그린다. 보이는 규칙(3초 뒤 사라짐·F6 숨김·메뉴를 열면 다 보임·롬 게임 중 숨김)은 fe.c 공용.
  * 미디어를 넣었나(디스크 이미지·하드 이미지)는 프런트엔드가 아는 것이라 fe.c 가 더함.
- * 새 장치 = 표에 한 줄 + msx_status() 에 상태 한 줄. 아이콘은 이름(icons.c 의 icon_name, USB Icons\이름.png).
+ * 새 장치 = 표에 한 줄 + spc_status() 에 상태 한 줄. 아이콘은 이름(icons.c 의 icon_name, USB Icons\이름.png).
  */
 #ifndef STATUS_H
 #define STATUS_H
@@ -24,8 +24,8 @@ typedef struct {
     const char *icon_alt;   /* 다른 아이콘 (KANA → 일본 기종이 아니면 HANGUL, CPU → R800), 없으면 0 */
     const char *label;      /* 글 */
 } MsxStatusDecl;
-extern const MsxStatusDecl msx_status_decl[MS_N];
+extern const MsxStatusDecl spc_status_decl[MS_N];
 
 /* 본체(장치) 쪽 상태. alt[i] = 1 이면 icon_alt 를 씀 (CPU 가 R800 일 때). KANA/한글은 기종 이름으로 프런트엔드가 고름 */
-void msx_status(MSX *m, uint8_t st[MS_N], uint8_t alt[MS_N]);
+void spc_status(MSX *m, uint8_t st[MS_N], uint8_t alt[MS_N]);
 #endif

@@ -1,8 +1,8 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - 기종 만들기(msx_setup) 동등성 시험 (5.2.89, tests/fuzz/fuzzcmp.sh 가 이전 판과 비교)
+/* x86spc1000 - 기종 만들기(spc_setup) 동등성 시험 (5.2.89, tests/fuzz/fuzzcmp.sh 가 이전 판과 비교)
  * usage: setupcmp <config.ini 들이 있는 폴더 …>
- * 실제 기종 파일 + 형식 번호 × 블록 수 × 파일 있음/없음 × 슬롯 합성 줄을 해석하고, 파일이 있는 영역에 가짜 롬(고정 시드)을 넣어 msx_setup 을 돌린 뒤
+ * 실제 기종 파일 + 형식 번호 × 블록 수 × 파일 있음/없음 × 슬롯 합성 줄을 해석하고, 파일이 있는 영역에 가짜 롬(고정 시드)을 넣어 spc_setup 을 돌린 뒤
  * 결과(돌려준 값, 슬롯 표 칸마다 읽기 내용·쓰기 자리, 카트 자리, FDC·DOS2·펌웨어·한자·매퍼 RAM·영역 롬)를 해시로 찍는다. */
 #define _DEFAULT_SOURCE
 #include "msx.h"
@@ -54,12 +54,12 @@ static void one(const char *name, const char *text)
         for (uint32_t k = 0; k < s; k++) { x ^= x << 13; x ^= x >> 17; x ^= x << 5; rbuf[i][k] = (uint8_t)x; }
         roms[i].data = rbuf[i]; roms[i].size = s;
     }
-    int r = msx_setup(&m, &mp, roms);
+    int r = spc_setup(&m, &mp, roms);
     h = 1469598103934665603ull;
     hv((uint64_t)(int64_t)r);
     if (!r) {
         for (int s = 0; s < 4; s++) for (int ss = 0; ss < 4; ss++) for (int b = 0; b < 8; b++) { hp(m.slot_rd[s][ss][b], 8192); hp(m.slot_wr[s][ss][b], 0); }
-        for (int n = 0; n < MSX_CART_ALL; n++) {
+        for (int n = 0; n < SPC_CART_ALL; n++) {
             const Cartridge *c = &m.cart[n];
             hv(c->present); hv(c->mapper); hv(c->size); hv(c->banks8); hv(c->plain_base); hv((uint64_t)m.cart_slot[n]); hv((uint64_t)m.cart_ss[n]);
             if (c->present) hp(c->data, c->size < 8192 ? c->size : 8192);

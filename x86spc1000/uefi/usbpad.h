@@ -2,8 +2,8 @@
 /* 도와준이: Lee.J.H */
 /* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* usbpad.h - USB 게임패드 (2.13, UEFI USB I/O 위) */
-#ifndef MSX_USBPAD_H
-#define MSX_USBPAD_H
+#ifndef X86SPC_USBPAD_H
+#define X86SPC_USBPAD_H
 #include "efi.h"
 int  pad_usb_init(EFI_BOOT_SERVICES *bs);
 int  pad_usb_count(void);

@@ -60,7 +60,7 @@ static void log_area_tick(uint32_t now)
         if (!logsnap_dirty[i]) continue;
         logsnap_dirty[i] = 0;
         static char ob[LOGSNAP_MAX + 300]; int q = 0;
-        const char *h1 = "#LOG 1\r\n#prog=x86spc1000 ver=" MSXEMU_VERSION "\r\n#what=state of "; while (*h1) ob[q++] = *h1++;
+        const char *h1 = "#LOG 1\r\n#prog=x86spc1000 ver=" SPCEMU_VERSION "\r\n#what=state of "; while (*h1) ob[q++] = *h1++;
         for (const char *c = log_snap[i].name; *c; c++) ob[q++] = *c;
         const char *h2 = " (a line is added only when the diagnosis changes)\r\n"; while (*h2) ob[q++] = *h2++;
         for (int k = 0; k < logsnap_len[i]; k++) ob[q++] = logsnap_buf[i][k];

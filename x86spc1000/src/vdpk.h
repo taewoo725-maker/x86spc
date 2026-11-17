@@ -8,8 +8,8 @@
  * 기본은 C판 (이미 검증된 루틴). 어셈블러판은 ini `VdpAsm=1` 일 때만 쓰고, 시험(tests/vdpktest.c)이 두 판의 결과가
  * 모든 입력에서 바이트까지 같음을 확인한다. C판은 호스트 시험·레거시 빌드·어셈블러가 없는 곳의 기준으로 남는다.
  */
-#ifndef MSX_VDPK_H
-#define MSX_VDPK_H
+#ifndef X86SPC_VDPK_H
+#define X86SPC_VDPK_H
 
 #include <stdint.h>
 

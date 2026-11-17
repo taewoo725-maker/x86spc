@@ -7,7 +7,7 @@
 #include "psg.h"
 #include <string.h>
 
-const MsxStatusDecl msx_status_decl[MS_N] = {
+const MsxStatusDecl spc_status_decl[MS_N] = {
     [MS_CAPS]  = { "CAPS",  "CAPS",  0,        "CAPS"  },
     [MS_KANA]  = { "KANA",  "KANA",  "HANGUL", "KANA"  },
     [MS_FDD1]  = { "FDD1",  "FDD",   0,        "FDD1"  },
@@ -24,7 +24,7 @@ const MsxStatusDecl msx_status_decl[MS_N] = {
     [MS_NET]   = { "NET",   "NET",   0,        "NET"   },     /* 네트워크 카드. 연결됐나(주소를 받았나)는 호스트가 아는 것이라 fe 가 더함 */
 };
 
-void msx_status(MSX *m, uint8_t st[MS_N], uint8_t alt[MS_N])
+void spc_status(MSX *m, uint8_t st[MS_N], uint8_t alt[MS_N])
 {
     memset(st, 0, MS_N); memset(alt, 0, MS_N);
     if (m->spc_on) {                                                    /* x86spc1000: SPC-1000 에는 카세트와 CPU 만 있음 (CAPS·한글 표시등·드라이브·슬롯·V9990·네트워크 없음) */

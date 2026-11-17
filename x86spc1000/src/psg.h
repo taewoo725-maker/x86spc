@@ -8,8 +8,8 @@
  *   톤 주파수 = 클럭 / (16 x TP), 잡음 = 클럭 / (16 x NP), 엔벌로프 한 단계 = 2 x EP 틱
  * 출력: 48 kHz 모노 16비트. CPU 시간(T-state)에 맞춰 레지스터 쓰기 직전까지 미리 생성한다.
  */
-#ifndef MSX_PSG_H
-#define MSX_PSG_H
+#ifndef X86SPC_PSG_H
+#define X86SPC_PSG_H
 
 #include <stdint.h>
 

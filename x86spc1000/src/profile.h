@@ -5,8 +5,8 @@
  * profile.h - 기종 프로필 (설계서 §1.1, §1.3)
  * blueMSX 형식 config.ini를 읽는다. 블록 단위는 8 KiB.
  */
-#ifndef MSX_PROFILE_H
-#define MSX_PROFILE_H
+#ifndef X86SPC_PROFILE_H
+#define X86SPC_PROFILE_H
 
 #include <stdint.h>
 #include <stddef.h>

@@ -9,8 +9,8 @@
  * 파일을 다시 쓰고, 마지막에 MBR 파티션 표를 고친다. 파티션 앞의 레거시 로더(LBA 1~2047)는 그대로.
  * 섹터 읽기·쓰기 함수만 받으므로 호스트에서 디스크 이미지 파일로 시험한다(tests/growtest.c).
  */
-#ifndef MSX_USBGROW_H
-#define MSX_USBGROW_H
+#ifndef X86SPC_USBGROW_H
+#define X86SPC_USBGROW_H
 #include <stdint.h>
 
 typedef struct {

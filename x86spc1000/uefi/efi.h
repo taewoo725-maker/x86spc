@@ -5,8 +5,8 @@
  * efi.h - 이 프로젝트에 필요한 최소 UEFI 정의 (UEFI Specification 2.x)
  * 함수 표는 규격의 필드 순서를 그대로 따른다. 호출 규약은 MS x64 (clang -target x86_64-windows 기본).
  */
-#ifndef MSX_EFI_H
-#define MSX_EFI_H
+#ifndef X86SPC_EFI_H
+#define X86SPC_EFI_H
 #include <stdint.h>
 #include <stddef.h>
 

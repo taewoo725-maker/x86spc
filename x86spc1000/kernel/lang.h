@@ -6,8 +6,8 @@
  * 한국어는 blueMSX 한국어판 메뉴, 영어는 blueMSX 도움말을 기준으로 했다.
  * 새 문자열은 enum과 세 표에 같은 순서로 추가한다. tools/mkfont.py가 이 파일에서 필요한 글자를 모은다.
  */
-#ifndef MSX_LANG_H
-#define MSX_LANG_H
+#ifndef X86SPC_LANG_H
+#define X86SPC_LANG_H
 
 typedef enum {
     S_M_FILE, S_M_RUN, S_M_OPTIONS, S_M_TOOLS, S_M_HELP, S_CART3, S_CART4, S_DISK_A, S_DISK_B, S_CASSETTE, S_HARDDISK, S_INSERT, S_EJECT,

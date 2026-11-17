@@ -2,8 +2,8 @@
 /* 도와준이: Lee.J.H */
 /* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* romdb.h - blueMSX 롬 데이터베이스(msxromdb.xml, msxsysromdb.xml) 조회 */
-#ifndef MSX_ROMDB_H
-#define MSX_ROMDB_H
+#ifndef X86SPC_ROMDB_H
+#define X86SPC_ROMDB_H
 #include <stdint.h>
 
 typedef struct {

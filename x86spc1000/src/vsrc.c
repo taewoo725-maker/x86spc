@@ -10,17 +10,17 @@ static int v2_present(const MSX *m) { (void)m; return 0; }
 static int v2_active(const MSX *m) { (void)m; return 0; }
 static int v9_active(const MSX *m) { (void)m; return 0; }
 
-const VSrcInfo msx_vsrc[VSRC_N] = {
+const VSrcInfo spc_vsrc[VSRC_N] = {
     [VSRC_VDP]   = { "VDP",   "MSX (VDP)",       vdp_present, vdp_present, 0, 0 },
     [VSRC_V9990] = { "V9990", "V9990 (Gfx9000)", v9_present,  v9_active,   0, 1 },
     [VSRC_V9968] = { "V9968", "V9968 (cartridge)", v2_present, v2_active, 0, 1 },
 };
 
-int msx_vsrc_pick(const MSX *m, int pref)
+int spc_vsrc_pick(const MSX *m, int pref)
 {
-    if (pref >= 0 && pref < VSRC_N && msx_vsrc[pref].present(m)) return pref;
+    if (pref >= 0 && pref < VSRC_N && spc_vsrc[pref].present(m)) return pref;
     int best = VSRC_VDP;
     for (int i = 0; i < VSRC_N; i++)
-        if (msx_vsrc[i].present(m) && msx_vsrc[i].active(m) && msx_vsrc[i].prio > msx_vsrc[best].prio) best = i;
+        if (spc_vsrc[i].present(m) && spc_vsrc[i].active(m) && spc_vsrc[i].prio > spc_vsrc[best].prio) best = i;
     return best;
 }

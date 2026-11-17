@@ -850,7 +850,7 @@ static uint8_t ms_st[MS_N], ms_alt[MS_N];         /* 장치가 선언한 상태 
 static void read_leds(void)
 {
     /* 0 꺼짐, 1·2 노랑(켜짐·꽂힘), 3 초록(접근 중 깜박임), 4 회색(이 기종에 없음) */
-    msx_status(M, ms_st, ms_alt);
+    spc_status(M, ms_st, ms_alt);
     int blink = ((M->frame >> 2) & 1) ? 3 : 2;
     led_now[LED_CAPS] = ms_st[MS_CAPS] != SS_OFF;
     led_now[LED_KANA] = ms_st[MS_KANA] != SS_OFF;
@@ -1053,7 +1053,7 @@ static int ms_icon(int k, int alt)                      /* 장치가 선언한 �
 {
     static int16_t cache[MS_N][2];
     static uint8_t done;
-    if (!done) { for (int j = 0; j < MS_N; j++) { cache[j][0] = (int16_t)icon_of_name(msx_status_decl[j].icon); cache[j][1] = (int16_t)icon_of_name(msx_status_decl[j].icon_alt); } done = 1; }
+    if (!done) { for (int j = 0; j < MS_N; j++) { cache[j][0] = (int16_t)icon_of_name(spc_status_decl[j].icon); cache[j][1] = (int16_t)icon_of_name(spc_status_decl[j].icon_alt); } done = 1; }
     int r = cache[k][alt && cache[k][1] >= 0];
     return r >= 0 ? r : ICON_OTHER;
 }
@@ -1097,27 +1097,27 @@ static int led_vis(int i)
     return led_now[i] != 0 && led_now[i] != 4;
 }
 
-/* ---- 소리 채널 (5.2.14: 본체 소리 채널 표 msx_ch_info 가 차례·이름·기본 음량·좌우를 정함) -------------------------------
- * 믹서 채널 번호 c: 0 ~ MSX_CH_N-1 = 본체 채널 (번호 그대로), 그 뒤 = 프런트엔드만의 채널 (내장 MIDI·USB MIDI, 마스터).
+/* ---- 소리 채널 (5.2.14: 본체 소리 채널 표 spc_ch_info 가 차례·이름·기본 음량·좌우를 정함) -------------------------------
+ * 믹서 채널 번호 c: 0 ~ SPC_CH_N-1 = 본체 채널 (번호 그대로), 그 뒤 = 프런트엔드만의 채널 (내장 MIDI·USB MIDI, 마스터).
  * 속성 ▶ 사운드 목록·음원 아이콘·믹서 띠가 모두 이 차례. 새 칩은 본체 표에 한 줄이면 여기 고칠 것 없음 (아이콘은 모르면 일반 음원 그림) */
-#define MIX_PSG       MSX_CH_PSG
-#define MIX_PSG2      MSX_CH_PSG2
-#define MIX_SCC       MSX_CH_SCC
-#define MIX_MM        MSX_CH_MM
-#define MIX_MA        MSX_CH_MA
-#define MIX_PCM       MSX_CH_PCM
-#define MIX_MMX       MSX_CH_MMX
-#define MIX_MS        MSX_CH_MS
-#define MIX_OPP       MSX_CH_SFG
-#define MIX_MIDI_SOFT MSX_CH_MIDI
-#define MIX_KBD       MSX_CH_KEY
-#define MIX_IO        MSX_CH_IO
-enum { MIX_MIDI_INT = MSX_CH_N, MIX_MASTER, MIX_N };
+#define MIX_PSG       SPC_CH_PSG
+#define MIX_PSG2      SPC_CH_PSG2
+#define MIX_SCC       SPC_CH_SCC
+#define MIX_MM        SPC_CH_MM
+#define MIX_MA        SPC_CH_MA
+#define MIX_PCM       SPC_CH_PCM
+#define MIX_MMX       SPC_CH_MMX
+#define MIX_MS        SPC_CH_MS
+#define MIX_OPP       SPC_CH_SFG
+#define MIX_MIDI_SOFT SPC_CH_MIDI
+#define MIX_KBD       SPC_CH_KEY
+#define MIX_IO        SPC_CH_IO
+enum { MIX_MIDI_INT = SPC_CH_N, MIX_MASTER, MIX_N };
 #define MIX_SCC2 50   /* SCC 카트리지가 둘일 때 둘째 SCC 의 상태 아이콘 전용 번호 (믹서 채널은 SCC 하나, 배열 첨자로 쓰지 말 것) */   /* 마스터는 늘 맨 끝 (설정 파일 채널 줄은 마스터 앞까지) */
 /* 소리 믹서의 MIDI 는 띠 하나 = 단자에 꽂힌 MIDI 기계 전체의 마스터 (소프트웨어 음원 합 + USB MIDI 장치 세기). 기계별 음량·좌우·끄기·받는 채널은 MIDI 믹서 창 */
 #define MIX_MIDI_USB  MIX_MIDI_SOFT                     /* 예전 USB MIDI 띠 = 같은 MIDI 띠 */
 /* 설정 파일 이름 = 본체 표의 key (3.6.x 이름과 같음: SFG → OPP, 예전 MIDI = SOFT MIDI) */
-static const char *mix_key_of(int c) { return c < MSX_CH_N ? msx_ch_info[c].key : c == MIX_MIDI_INT ? "MIDIINT" : "MASTER"; }
+static const char *mix_key_of(int c) { return c < SPC_CH_N ? spc_ch_info[c].key : c == MIX_MIDI_INT ? "MIDIINT" : "MASTER"; }
 static int mix_key_is(const char *k, int c) { return !strcmp(k, mix_key_of(c)) || (c == MIX_OPP && !strcmp(k, "SFG")); }   /* 3.6.x "SFG" = OPP */
 static int mix_vol[MIX_N], mix_mute[MIX_N];             /* 처음 값은 mix_defaults (본체 표의 기본 음량, 프런트엔드 기본) */
 static int mix_pan[MIX_N];                              /* 3.3.3 SND3-01 좌우 (−100~100) */
@@ -1143,12 +1143,12 @@ static int mix_icon(int c)                              /* 아이콘 (모르는 
     default: return ICON_ETC;
     }
 }
-static int snd_is_src(int c) { return c == MIX_MIDI_INT || (c >= 0 && c < MSX_CH_N && c != MIX_KBD && c != MIX_IO); }   /* 음원 (아이콘·속성 ▶ 사운드 목록) */
+static int snd_is_src(int c) { return c == MIX_MIDI_INT || (c >= 0 && c < SPC_CH_N && c != MIX_KBD && c != MIX_IO); }   /* 음원 (아이콘·속성 ▶ 사운드 목록) */
 /* 띠·아이콘 이름 */
 static const char *snd_name(int c)
 {
-    if (c == MSX_CH_KEY && M && M->spc_on) return "CAS";   /* x86spc1000: 카세트 소리 */
-    if (c >= 0 && c < MSX_CH_N) return msx_ch_info[c].name;
+    if (c == SPC_CH_KEY && M && M->spc_on) return "CAS";   /* x86spc1000: 카세트 소리 */
+    if (c >= 0 && c < SPC_CH_N) return spc_ch_info[c].name;
     return c == MIX_MIDI_INT ? T(S_SND_MIDI_INT) : "MASTER";
 }
 /* 긴 이름 = 속성 ▶ 사운드, 믹서 설명 줄 */
@@ -1156,17 +1156,17 @@ static const char *snd_full(int c)
 {
     if (c == MIX_IO) return T(S_SND_DRIVE);
     if (c == MIX_MIDI_SOFT) return T(S_MIDI_BAND);      /* 단자에 꽂힌 MIDI 기계 전체 */
-    if (c == MSX_CH_KEY && M && M->spc_on) return "CAS (Cassette)";
-    if (c >= 0 && c < MSX_CH_N) return msx_ch_info[c].full;
+    if (c == SPC_CH_KEY && M && M->spc_on) return "CAS (Cassette)";
+    if (c >= 0 && c < SPC_CH_N) return spc_ch_info[c].full;
     return c == MIX_MIDI_INT ? T(S_MIDI_INT) : "MASTER";
 }
-/* 지금 실제로 동작하는 채널 (속성·아이콘에서 흐리지 않음) — 본체 채널은 본체가 앎 (msx_ch_present) */
+/* 지금 실제로 동작하는 채널 (속성·아이콘에서 흐리지 않음) — 본체 채널은 본체가 앎 (spc_ch_present) */
 static int snd_present(int c)
 {
     if (c == MIX_SCC2) return 0 >= 2;   /* 5.2.157 */
     if (c == MIX_MIDI_SOFT) return 0;
-    if (c >= 0 && c < MSX_CH_N) return msx_ch_present(M, c);
-    if (c == MIX_MIDI_INT) return msx_dev(M, MDEV_MIDI_HW) && midi_int;   /* 외장 카트리지 때문에 prof.midi 가 켜져도 GTMIDI 는 내장 설정만 따름 */   /* GT 내장 MSX-MIDI (켰을 때). 5.2.63: x86spc1000 MIDI·외장 MSX-MIDI 카트리지는 MIDI 띠 */
+    if (c >= 0 && c < SPC_CH_N) return spc_ch_present(M, c);
+    if (c == MIX_MIDI_INT) return spc_dev(M, MDEV_MIDI_HW) && midi_int;   /* 외장 카트리지 때문에 prof.midi 가 켜져도 GTMIDI 는 내장 설정만 따름 */   /* GT 내장 MSX-MIDI (켰을 때). 5.2.63: x86spc1000 MIDI·외장 MSX-MIDI 카트리지는 MIDI 띠 */
     return c == MIX_MASTER;
 }
 /* 이번 프레임 소리를 냈는가 (아이콘 노란불). PSG 는 짧은 소리를 거른 chip_eff */
@@ -1174,15 +1174,15 @@ static int snd_active(int c)
 {
     if (c == MIX_SCC2) return 0;   /* 5.2.157 */
     if (c == MIX_PSG) return chip_eff & 1;
-    return c >= 0 && c < MSX_CH_N && msx_ch_active(M, c);
+    return c >= 0 && c < SPC_CH_N && spc_ch_active(M, c);
 }
 /* 5.2.11 믹서에 보이는 채널: 고정(본체 표 fixed: PSG·KBD·I-O)과 마스터는 늘, 칩 채널은 있고 + 쓰인 것만 */
 static uint32_t mix_used;
 static int mix_test_all;                                /* 시험: 모든 음원 채널을 보임 (fehost FEACT=mixall) */
 static int mix_shown(int c)
 {
-    if (mix_test_all && (snd_is_src(c) || c == MIX_MASTER || (c >= 0 && c < MSX_CH_N))) return 1;
-    if (c == MIX_MASTER || (c >= 0 && c < MSX_CH_N && msx_ch_info[c].fixed)) return 1;
+    if (mix_test_all && (snd_is_src(c) || c == MIX_MASTER || (c >= 0 && c < SPC_CH_N))) return 1;
+    if (c == MIX_MASTER || (c >= 0 && c < SPC_CH_N && spc_ch_info[c].fixed)) return 1;
     if (c == MIX_MIDI_INT) return snd_present(c) && !mix_mute[c];   /* 사운드 탭 "GT 내장 미디" 끄면 믹서에서도 빠짐 (마스터님) */
     if (c == MIX_MIDI_SOFT) return snd_present(c);   /* GT 내장 MIDI 는 켜져 있으면 늘. 5.2.67: MIDI 채널도 기계가 꽂혀 있으면 늘 (소리 나기 전에도) */
     return snd_present(c) && (mix_used >> c & 1);
@@ -1212,8 +1212,8 @@ static const char *snd_icon_label(int c, uint32_t w)
     if (c == MIX_SCC2) return "SCC2";                    /* 5.2.157 */
     if (c == MIX_SCC && 0 >= 2) return "SCC1";
     if (c == MIX_MS) return "Moons";
-    if (c == MSX_CH_KEY && M && M->spc_on) return "CAS";
-    if (c >= 0 && c < MSX_CH_N) return msx_ch_info[c].short_name;
+    if (c == SPC_CH_KEY && M && M->spc_on) return "CAS";
+    if (c >= 0 && c < SPC_CH_N) return spc_ch_info[c].short_name;
     return c == MIX_MIDI_INT ? "GTMIDI" : snd_name(c);
 }
 /* 글자를 폭 max_w에 맞게 작게 (작은 글꼴을 면적 평균으로 줄임). 오른쪽·아래 맞춤: 오른쪽 끝 xr, 아래 끝 yb */
@@ -1260,7 +1260,7 @@ static void snd_label_draw(uint32_t xr, uint32_t yb, const char *s, uint8_t fg, 
 static int pana_has(int i)
 {
     if (!strstr_ci(machine_name, "Panasonic")) return 0;
-    if (i == LED_PPAUSE) return msx_dev(M, MDEV_TRPAUSE);
+    if (i == LED_PPAUSE) return spc_dev(M, MDEV_TRPAUSE);
     return 0;
 }
 
@@ -1331,13 +1331,13 @@ static uint16_t md_vis_now;                             /* 4.0.3: 아래 장치 
 static uint8_t net_vis_now;                              /* 왼쪽 아래 인터넷 아이콘 보임 (fe_net.inc) */
 static uint8_t v9_vis_now;                               /* V9990 칩 아이콘 보임 */
 static uint8_t cpu_vis_now, cpu_r800_now;                 /* 4.0.15: 왼쪽 아래 CPU(Z80·R800) 아이콘: 보임 여부, R800이면 1 */
-static uint32_t msx_pic_bottom(void)                    /* 좌우 하단 아이콘 기준선 = MSX 그림 아래 끝 (192줄이면 위아래 테두리 10줄 안쪽) */
+static uint32_t spc_pic_bottom(void)                    /* 좌우 하단 아이콘 기준선 = MSX 그림 아래 끝 (192줄이면 위아래 테두리 10줄 안쪽) */
 {
     uint32_t b = y0 + out_h;
     if (!v9_show && disp_lines && voff + disp_lines <= FRAME_LINES) { uint32_t e = row_y[voff + disp_lines]; if (e > y0 && e < b) b = e; }
     return b;
 }
-static uint32_t msx_pic_top(void)                       /* 오른쪽 위 미디어 판 기준선 = MSX 그림 위 끝 (192줄이면 위 테두리 10줄 안쪽) */
+static uint32_t spc_pic_top(void)                       /* 오른쪽 위 미디어 판 기준선 = MSX 그림 위 끝 (192줄이면 위 테두리 10줄 안쪽) */
 {
     uint32_t t = y0;
     if (!v9_show && disp_lines && voff < FRAME_LINES) { uint32_t e = row_y[voff]; if (e > t && e < y0 + out_h) t = e; }
@@ -1348,7 +1348,7 @@ static void draw_panel_narrow(uint32_t rx, uint32_t rw)
     uint32_t m = x0 < rw ? x0 : rw;
     if (m < 16) return;
     uint32_t sz = m - 8 * S > LH ? LH : (m > 8 * S + 8 ? m - 8 * S : 8), box = sz + 4 * S, row = box + 3 * S;
-    uint32_t mtop = y0, mbot = msx_pic_bottom();
+    uint32_t mtop = y0, mbot = spc_pic_bottom();
     if (bar_visible && mtop < LH + 20 * S) mtop = LH + 20 * S;
     uint32_t lx = (x0 > box ? (x0 - box) / 2 : 0), y = mbot - box;
     for (int i = LED_KANA; i >= LED_CAPS; i--) if (led_vis(i)) { draw_mini(lx, y, sz, led_icon_of(i), led_now[i]); led_drawn[i] = led_now[i]; y -= row; }
@@ -1415,7 +1415,7 @@ static void cpu_tick(uint32_t now)
 {
     static int sig = -1;
     static uint32_t act;
-    int r8 = ms_alt[MS_CPU], sg = r8 | (msx_dev(M, MDEV_S1990) ? 2 : 0);   /* 장치 선언 */
+    int r8 = ms_alt[MS_CPU], sg = r8 | (spc_dev(M, MDEV_S1990) ? 2 : 0);   /* 장치 선언 */
     if (sg != sig) { sig = sg; act = now | 1; }
     uint8_t v = (uint8_t)(!icons_off && ((act && now - act < 3000) || status_show_all()));
     if (v != cpu_vis_now || r8 != cpu_r800_now) { cpu_vis_now = v; cpu_r800_now = (uint8_t)r8; margin_bd = -1; }
@@ -1442,7 +1442,7 @@ static void draw_status_cluster(uint32_t rx, uint32_t rw, uint32_t mtop, uint32_
     int mit[8], mn = mdp_items(mit);
     uint32_t mpad = rw / 14 > 4 * S ? rw / 14 : 4 * S, pw = rw > 2 * mpad ? rw - 2 * mpad : rw, ip = pw * 14 / 168, mh = 0;
     if (pw > MDP_CW_MAX / 2 + 2 * ip) pw = MDP_CW_MAX / 2 + 2 * ip;
-    uint32_t mtm = msx_pic_top() > mtop ? msx_pic_top() - mtop : 0;   /* 위쪽은 MSX 그림 위 끝에 맞춤 (5.2.142 는 화면 높이 9 %) */
+    uint32_t mtm = spc_pic_top() > mtop ? spc_pic_top() - mtop : 0;   /* 위쪽은 MSX 그림 위 끝에 맞춤 (5.2.142 는 화면 높이 9 %) */
     if (mn && pw >= 60 * S) {
         uint32_t iw = (pw - 2 * ip) & ~1u, avail = mbot > mtop + mtm + LH * 3 ? mbot - mtop - mtm - LH * 3 : mbot - mtop;
         mh = mdp_height(mit, mn, iw, ip);
@@ -1497,7 +1497,7 @@ static void draw_panel(uint8_t bd)
     uint32_t rx = x0 + out_w, rw = D.w > rx ? D.w - rx : 0;
     if (x0 < 60) { if (!(ui_active() && dialog == 16)) draw_panel_narrow(rx, rw); return; }   /* 3.2.15 VID-09: 좁은 여백은 아이콘만 */
     uint32_t row = chip_row(), pad = 8 * S;
-    uint32_t mtop = y0, mbot = msx_pic_bottom();                       /* 2.12 (5.2.165: 아래는 MSX 그림 끝에 맞춤): MSX 화면 위·아래에 맞춤 */
+    uint32_t mtop = y0, mbot = spc_pic_bottom();                       /* 2.12 (5.2.165: 아래는 MSX 그림 끝에 맞춤): MSX 화면 위·아래에 맞춤 */
     if (bar_visible && mtop < LH + 20 * S) mtop = LH + 20 * S;          /* 2.17: 메뉴 막대 아래에서 */
     uint32_t ly = mtop, lw = x0 - 2 * pad;
     /* 왼쪽 위: 기종 카드 (MSX 화면 위쪽과 같은 높이) */
@@ -1740,7 +1740,7 @@ static uint32_t pres_line32[4096];
 int log_diag = 1, log_crumb = 0;                        /* log_crumb: 8.0.87 기본 끔 (명령마다 USB 쓰기라 느림) */
 /* 순서 = fe_log.h 열거형: USB KBD SND MOUSE JOY TP VID WIFI LAN COLOR. 키보드·소리·화면은 예전 기본(켬) 그대로, 새 분야는 끔 */
 int log_area[LA_N] = { 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0 };
-int mp_present = 1; int mp_mwait_ini = 1; extern int msx_mp_midi;                                     /* 8.0.23: ini MpPresent (0 = 메인 혼자 그림) */
+int mp_present = 1; int mp_mwait_ini = 1; extern int spc_mp_midi;                                     /* 8.0.23: ini MpPresent (0 = 메인 혼자 그림) */
 static uint32_t pres_par_n;                             /* 일꾼과 나눠 그린 프레임 수 (DIAG) */
 typedef struct { uint32_t line32[4096]; uint8_t adj_e[VDP_W], adj_o[VDP_W], adj_b[VDP_W]; int emu_on, plany, adj_on, adj_v; uint8_t bd; uint32_t y0, y1; } PresCtx;
 static uint32_t pd_y[VDP_H][2], pd_h[VDP_H][2];
@@ -1853,7 +1853,7 @@ static void present_impl(void)
 {
     {   /* 5.2.19 화면 출력 층: 소스 표(src/vsrc.h)로 보일 장치를 고름 — 자동이면 V9990 이 화면을 내보낼 때 V9990, 아니면 MSX(VDP) */
         static void (*const vsrc_draw[VSRC_N])(void) = { [VSRC_VDP] = 0, [VSRC_V9990] = 0, [VSRC_V9968] = 0 };
-        int id = run_state == RUN_STOPPED ? VSRC_VDP : msx_vsrc_pick(M, vsrc_pref);
+        int id = run_state == RUN_STOPPED ? VSRC_VDP : spc_vsrc_pick(M, vsrc_pref);
         int comp = vsrc_pref >= VSRC_N && 0 && run_state != RUN_STOPPED ? vsrc_pref - VSRC_N + 1 : 0;   /* 겹치기 1 · 나란히 2 (V9990 이 꽂혀 있을 때만) */
         if (comp) id = VSRC_VDP;
         if (id != vsrc_cur || comp != vcomp) { vsrc_cur = id; vcomp = comp; layout(); force_redraw = 1; margin_bd = -1; }
@@ -1862,7 +1862,7 @@ static void present_impl(void)
             if (M->vdp.pal_dirty) { M->vdp.pal_dirty = 0; recompute_palette(); if (P.set_palette) P.set_palette(); force_redraw = 1; }
             if (margin_bd != 1) draw_margins(1);
             if (!ui_active() || live_ui()) sndm_frame();
-            if (msx_vsrc[id].active(M)) vsrc_draw[id]();
+            if (spc_vsrc[id].active(M)) vsrc_draw[id]();
             else {                                      /* 고른 소스가 화면을 내보내지 않음 (V9990 표시 꺼짐) → 검은 화면 */
                 if (force_redraw) { fill_msx(x0, y0, out_w, out_h, 1); mark_dirty_rect(x0, y0, out_w, out_h); force_redraw = 0; }
                 draw_toast_center(); draw_vol_osd(); last_present = P.ms();
@@ -1922,7 +1922,7 @@ static void present_impl(void)
     }
    
     if (vcomp && 0) {                   /* 겹치기·나란히 — MSX 를 그린 뒤 V9990 (둘 다 꽂혀 있으면 V9990 우선) 또는 V9968 을 얹음 */
-        if (0 ? msx_vsrc[VSRC_V9990].active(M) : msx_vsrc[VSRC_V9968].active(M)) { if (0) (void)0; else (void)0; }
+        if (0 ? spc_vsrc[VSRC_V9990].active(M) : spc_vsrc[VSRC_V9968].active(M)) { if (0) (void)0; else (void)0; }
         else if (vcomp == 2 && force_redraw) { fill_msx(v9x, v9y, v9w, v9h, 1); mark_dirty_rect(v9x, v9y, v9w, v9h); }
     }
     if (emu_on) { emu_render(); }
@@ -2034,7 +2034,7 @@ static void power_on(void);
 static void fw_toggle(void)       /* 4.0.1: 프런트(펌웨어) 스위치 — 속성의 펌웨어 스위치와 같은 것 */
 {
     fw_switch = !fw_switch;  pana_front = fw_switch; settings_changed();
-    if (machine_has_fw == 2) { char e[160]; msx_fw_turbor = fw_switch; if (!switch_machine(machine_name, e, sizeof e)) power_on(); }   /* turbo R: 롬을 붙이거나 떼고 다시 켬 */
+    if (machine_has_fw == 2) { char e[160]; spc_fw_turbor = fw_switch; if (!switch_machine(machine_name, e, sizeof e)) power_on(); }   /* turbo R: 롬을 붙이거나 떼고 다시 켬 */
 }
 static int resume_on = 1;                           /* 2.11: 끝낼 때 상태 저장, 켤 때 이어서 (기종 상태 저장 1: 실행 중인 상태까지) */
 static int resume2_on = 0;                          /* 8.0.117 기종 상태 저장 2: 기종·매체·옵션만 저장하고 켤 때는 새로 부팅 (1 과 같이 켜지지 않음) */
@@ -2160,22 +2160,22 @@ static void rtc_sync(int force)
 {
     int t[6];
     if (!P.now || P.now(t)) return;
-    uint32_t pc = msx_rtc_secs(t[0], t[1], t[2], t[3], t[4], t[5]);
+    uint32_t pc = spc_rtc_secs(t[0], t[1], t[2], t[3], t[4], t[5]);
     uint32_t cur = M->rtc_now + (uint32_t)((M->cpu.cycles >= 0 ? M->cpu.cycles - 0 : 0) / 3579545u);
     int32_t d = (int32_t)(pc - cur);
-    if (force || !M->rtc_now || d > 1 || d < -1) msx_rtc_set(M, pc);
+    if (force || !M->rtc_now || d > 1 || d < -1) spc_rtc_set(M, pc);
 }
 /* 8.0.43: MSX에서 시계를 고쳤으면(MSX-DOS SET TIME·X86NTP 등) 잠잠해진 뒤 PC 시계에도 반영.
  * ini PcClockSet=0 이면 하지 않음. 실패하면 MSX가 시계를 또 고칠 때까지 다시 시도하지 않음 */
 static int pcclock_set = 1;
 static void rtc_push_pc(void) { }   /* MSX 시계(RTC)는 없음 */
 /* 3.4.0: 펌웨어 스위치를 켠 파나소닉 기종은 CTRL을 누른 채 켬 (디스크 롬이 가상 B 드라이브 몫을 잡지 않아야 내장 소프트웨어 작업 자리가 남음) */
-static void fw_boot_ctrl(void) { if (boot_ctrl && ctrl_hold < CTRL_HOLD) ctrl_hold = CTRL_HOLD; if (fw_switch && msx_dev(M, MDEV_MATSU) && 0 == 0 && ctrl_hold < CTRL_HOLD) ctrl_hold = CTRL_HOLD; }
+static void fw_boot_ctrl(void) { if (boot_ctrl && ctrl_hold < CTRL_HOLD) ctrl_hold = CTRL_HOLD; if (fw_switch && spc_dev(M, MDEV_MATSU) && 0 == 0 && ctrl_hold < CTRL_HOLD) ctrl_hold = CTRL_HOLD; }
 static void power_on(void)
 {
     run_state = RUN_ON;
     auto_tried = auto_busy; auto_busy = 0; auto_stuck = 0; auto_age = 0;
-    msx_reset(M);
+    spc_reset(M);
     memset(snd_evt, 0, sizeof snd_evt);                 /* 3.7.1: 음원 아이콘은 리셋 뒤 다시 소리를 낼 때부터 */
     fw_boot_ctrl();
     input_init(&in);
@@ -2213,7 +2213,7 @@ static void do_action(int a)
         break;
     case A_HARD_RESET: if (M->tape) M->tape_pos = 0; power_on(); break;   /* 4.0.34: 다시 켜면 테이프도 처음부터 (RUN"CAS:" 장치 오류) */
     case A_RESET_CTRL: if (M->tape) M->tape_pos = 0; power_on(); ctrl_hold = CTRL_HOLD; break;   /* 3.2.0: 디스크 롬이 키를 볼 때까지 (약 9초) */
-    case A_SOFT_RESET: run_state = RUN_ON; msx_soft_reset(M); input_init(&in); full_redraw(); break;
+    case A_SOFT_RESET: run_state = RUN_ON; spc_soft_reset(M); input_init(&in); full_redraw(); break;
     case A_FULL_RESET:
         power_on(); settings_changed(); break;
     case A_VOL_UP: vol_undo = volume; muted_undo = muted; volume = volume + 2 > 100 ? 100 : volume + 2; muted = 0; settings_changed(); vol_osd(); break;   /* 3.7.2: LCtrl+↑ 2%씩 */
@@ -2551,10 +2551,10 @@ static void disk_set(int d, uint32_t size, int wp)
 static int disk_drives(void)
 {
     if (M->spc_on) return spcbridge_fdd_present(M) ? 2 : 0;
-    MsxMediaSlots ms; msx_media_slots(M, &ms);          /* 기종의 미디어 자리 (src/media.c) */
+    MsxMediaSlots ms; spc_media_slots(M, &ms);          /* 기종의 미디어 자리 (src/media.c) */
     return ms.disk;
 }
-static int tape_slot(void) { MsxMediaSlots ms; msx_media_slots(M, &ms); return ms.tape; }   /* 카세트 단자 (turbo R 없음) */
+static int tape_slot(void) { MsxMediaSlots ms; spc_media_slots(M, &ms); return ms.tape; }   /* 카세트 단자 (turbo R 없음) */
 
 static int item_state(const MenuItem *it)
 {
@@ -2640,7 +2640,7 @@ static void draw_bar(void)
     /* 오른쪽: x86spc1000 로고 (3.0.11 — 키 안내 대신). 둥근 타일 안에 MSX 네 색 줄 + "X86"(강조색)"MSX"(흰색, 두껍게) + 버전 */
     {
         uint32_t th = bh - 10 * S, ty = 5 * S, r = th / 4;
-        uint32_t ww = text_w("x86") + text_w("spc1000") + S, vw = ui_sw(MSXEMU_VERSION);   /* x86spc1000 로고 글자 */
+        uint32_t ww = text_w("x86") + text_w("spc1000") + S, vw = ui_sw(SPCEMU_VERSION);   /* x86spc1000 로고 글자 */
         uint32_t tot = th + 10 * S + ww + 8 * S + vw;
         uint32_t right = D.w - 12 * S, lx = right > tot ? right - tot : 0;
         if (RTL) lx = 12 * S;                           /* 3.4.4: 로고는 왼쪽 */
@@ -2653,7 +2653,7 @@ static void draw_bar(void)
             for (uint32_t b = 0; b < 2; b++) text_clip(tx + b * S, yy, "x86", C_ACC, 0xFF, 0);       /* 두껍게: 한 점 옆에 한 번 더 */
             uint32_t mx = tx + text_w("x86") + S;
             for (uint32_t b = 0; b < 2; b++) text_clip(mx + b * S, yy, "spc1000", C_TEXT, 0xFF, 0);
-            text_f(SF, 1, mx + text_w("spc1000") + 8 * S + S, ui_sty(0, bh), MSXEMU_VERSION, C_MUTED, 0xFF, 0, 1);
+            text_f(SF, 1, mx + text_w("spc1000") + 8 * S + S, ui_sty(0, bh), SPCEMU_VERSION, C_MUTED, 0xFF, 0, 1);
         }
     }
 }
@@ -3727,7 +3727,7 @@ static void insert_selected_in(int e)
         if (tape_load_file(path, &ts, tn, sizeof tn, 0)) { if (!is_zip(path)) toast(T(S_LOAD_ERROR), tn); return; }
         copy_str(tape_path, sizeof tape_path, path);
         copy_str(tape_name, sizeof tape_name, tn);
-        msx_tape_insert(M, tape_buf, ts, TAPE_MAX);
+        spc_tape_insert(M, tape_buf, ts, TAPE_MAX);
         tape_db_lookup(ts);                             /* 3.3.2 MED-08 */
         recent_add(2, path, tn);
         return;
@@ -3781,7 +3781,7 @@ void fe_test_menu_dump(void (*out)(const char *))
 }
 static int sv_tab, sv_perf_sel;                     /* 8.0.34: 시스템 보기 탭 (0 성능 / 1 배치, 8.0.36), 성능 탭에서 고른 항목 (fe_sysperf.inc) */
 static void settings_flush(void); static int settings_dirty;
-void fe_test_action(const char *n) { if (!strcmp(n, "inisave")) { settings_dirty = 1; settings_flush(); return; } if (!strcmp(n, "mixall")) { mix_test_all = 1; do_action(A_PROPS_MIX); return; } if (!strcmp(n, "net")) { do_action(A_NET); return; } if (!strncmp(n, "dzip:", 5)) { insert_disk_file(0, n + 5, n + 5, 0); return; } if (!strcmp(n, "disknext")) { disk_next(0); return; } if (!strncmp(n, "tape:", 5)) { uint32_t ts = 0; char tn[64] = ""; if (!tape_load_file(n + 5, &ts, tn, sizeof tn, 1)) { copy_str(tape_path, sizeof tape_path, n + 5); copy_str(tape_name, sizeof tape_name, n + 5); msx_tape_insert(M, tape_buf, ts, TAPE_MAX); } return; } if (!strncmp(n, "mach:", 5)) { char e[96]; switch_machine(n + 5, e, sizeof e); return; } if (!strcmp(n, "sced")) { do_action(A_SC_EDIT); return; } if (!strcmp(n, "soft")) { do_action(A_SOFT_RESET); return; } if (!strcmp(n, "hard")) { do_action(A_HARD_RESET); return; } if (!strcmp(n, "prnview")) do_action(A_PRN_VIEW); if (!strcmp(n, "vhd")) do_action(A_VHD_C); if (!strcmp(n, "diskcopy")) do_action(A_DISK_COPY); else if (!strcmp(n, "redraw")) { full_redraw(); } else if (!strcmp(n, "mixer")) do_action(A_PROPS_MIX); else if (!strcmp(n, "midimix")) do_action(A_MIDI_MIX); else if (!strcmp(n, "media")) do_action(A_MEDIA); else if (!strcmp(n, "exit")) do_action(A_EXIT); else if (!strcmp(n, "reboot")) do_action(A_REBOOT); else if (!strcmp(n, "keymap")) do_action(A_KEYMAP_EDIT); else if (!strcmp(n, "about")) do_action(A_ABOUT); else if (!strcmp(n, "hdeject")) do_action(A_HD_EJECT); else if (!strcmp(n, "ejectall")) do_action(A_EJECT_ALL); else if (!strcmp(n, "rombrowse")) open_browser(0); else if (!strcmp(n, "tapebrowse")) open_browser(12); else if (!strcmp(n, "diskbrowse")) open_browser(10); else if (!strcmp(n, "hdbrowse")) open_browser(13); else if (!strcmp(n, "basbrowse")) open_browser(14); else if (!strcmp(n, "diagjoy")) open_diag(4); else if (!strcmp(n, "diag")) open_diag(0); else if (!strcmp(n, "diagsum")) open_diag(9); else if (!strcmp(n, "diagsw")) open_diag(10); else if (!strcmp(n, "diagcolor")) open_diag(8); else if (!strcmp(n, "image")) do_action(A_IMAGE_MAKE); else if (!strcmp(n, "usbgrow")) do_action(A_USB_GROW); else if (!strcmp(n, "sysview")) do_action(A_SYSVIEW); else if (!strcmp(n, "vrec")) do_action(A_VID_REC); else if (!strcmp(n, "shotfull0")) shot_full = 0; else if (!strcmp(n, "vrecn")) { shot_full = 0; do_action(A_VID_REC); } else if (!strncmp(n, "svperf", 6)) { do_action(A_SYSVIEW); sv_tab = 0; sv_perf_sel = n[6] ? n[6] - '0' : 0; } else if (!strncmp(n, "props:", 6)) open_props(n[6] - '0');   /* 속성 창 탭 번호로 열기 (선택형 설정 시험) */ else if (!strcmp(n, "mouseprops")) open_props(9); else if (!strcmp(n, "kbprops")) open_props(7); else if (!strcmp(n, "joyprops")) open_props(8); else if (!strcmp(n, "emuprops")) open_props(0); else if (!strcmp(n, "vidprops")) open_props(1); else if (!strcmp(n, "sndprops")) open_props(3);    /* 시험 — V9990 이 초록 화면을 내보내게 하고 화면 소스를 고름 */ else if (!strncmp(n, "vsrc:", 5)) { vsrc_pref = n[5] - '0' - 1; } else if (!strncmp(n, "aspect:", 7)) { aspect_mode = n[7] - '0'; layout(); full_redraw(); }   /* 5.2.42 */    /* 5.2.43 */ }   /* 3.7.0: 시험 틀 (5.2.19 vidprops·gfx9000·vsrc:0~2) */
+void fe_test_action(const char *n) { if (!strcmp(n, "inisave")) { settings_dirty = 1; settings_flush(); return; } if (!strcmp(n, "mixall")) { mix_test_all = 1; do_action(A_PROPS_MIX); return; } if (!strcmp(n, "net")) { do_action(A_NET); return; } if (!strncmp(n, "dzip:", 5)) { insert_disk_file(0, n + 5, n + 5, 0); return; } if (!strcmp(n, "disknext")) { disk_next(0); return; } if (!strncmp(n, "tape:", 5)) { uint32_t ts = 0; char tn[64] = ""; if (!tape_load_file(n + 5, &ts, tn, sizeof tn, 1)) { copy_str(tape_path, sizeof tape_path, n + 5); copy_str(tape_name, sizeof tape_name, n + 5); spc_tape_insert(M, tape_buf, ts, TAPE_MAX); } return; } if (!strncmp(n, "mach:", 5)) { char e[96]; switch_machine(n + 5, e, sizeof e); return; } if (!strcmp(n, "sced")) { do_action(A_SC_EDIT); return; } if (!strcmp(n, "soft")) { do_action(A_SOFT_RESET); return; } if (!strcmp(n, "hard")) { do_action(A_HARD_RESET); return; } if (!strcmp(n, "prnview")) do_action(A_PRN_VIEW); if (!strcmp(n, "vhd")) do_action(A_VHD_C); if (!strcmp(n, "diskcopy")) do_action(A_DISK_COPY); else if (!strcmp(n, "redraw")) { full_redraw(); } else if (!strcmp(n, "mixer")) do_action(A_PROPS_MIX); else if (!strcmp(n, "midimix")) do_action(A_MIDI_MIX); else if (!strcmp(n, "media")) do_action(A_MEDIA); else if (!strcmp(n, "exit")) do_action(A_EXIT); else if (!strcmp(n, "reboot")) do_action(A_REBOOT); else if (!strcmp(n, "keymap")) do_action(A_KEYMAP_EDIT); else if (!strcmp(n, "about")) do_action(A_ABOUT); else if (!strcmp(n, "hdeject")) do_action(A_HD_EJECT); else if (!strcmp(n, "ejectall")) do_action(A_EJECT_ALL); else if (!strcmp(n, "rombrowse")) open_browser(0); else if (!strcmp(n, "tapebrowse")) open_browser(12); else if (!strcmp(n, "diskbrowse")) open_browser(10); else if (!strcmp(n, "hdbrowse")) open_browser(13); else if (!strcmp(n, "basbrowse")) open_browser(14); else if (!strcmp(n, "diagjoy")) open_diag(4); else if (!strcmp(n, "diag")) open_diag(0); else if (!strcmp(n, "diagsum")) open_diag(9); else if (!strcmp(n, "diagsw")) open_diag(10); else if (!strcmp(n, "diagcolor")) open_diag(8); else if (!strcmp(n, "image")) do_action(A_IMAGE_MAKE); else if (!strcmp(n, "usbgrow")) do_action(A_USB_GROW); else if (!strcmp(n, "sysview")) do_action(A_SYSVIEW); else if (!strcmp(n, "vrec")) do_action(A_VID_REC); else if (!strcmp(n, "shotfull0")) shot_full = 0; else if (!strcmp(n, "vrecn")) { shot_full = 0; do_action(A_VID_REC); } else if (!strncmp(n, "svperf", 6)) { do_action(A_SYSVIEW); sv_tab = 0; sv_perf_sel = n[6] ? n[6] - '0' : 0; } else if (!strncmp(n, "props:", 6)) open_props(n[6] - '0');   /* 속성 창 탭 번호로 열기 (선택형 설정 시험) */ else if (!strcmp(n, "mouseprops")) open_props(9); else if (!strcmp(n, "kbprops")) open_props(7); else if (!strcmp(n, "joyprops")) open_props(8); else if (!strcmp(n, "emuprops")) open_props(0); else if (!strcmp(n, "vidprops")) open_props(1); else if (!strcmp(n, "sndprops")) open_props(3);    /* 시험 — V9990 이 초록 화면을 내보내게 하고 화면 소스를 고름 */ else if (!strncmp(n, "vsrc:", 5)) { vsrc_pref = n[5] - '0' - 1; } else if (!strncmp(n, "aspect:", 7)) { aspect_mode = n[7] - '0'; layout(); full_redraw(); }   /* 5.2.42 */    /* 5.2.43 */ }   /* 3.7.0: 시험 틀 (5.2.19 vidprops·gfx9000·vsrc:0~2) */
 
 static const char sc_ascii[0x40] = {
     0, 0, '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 0, 0, 0, 0,
@@ -4271,7 +4271,7 @@ static void about_key(int key)
 static void draw_info(int about)
 {
     UiRect o;
-    UiRect b = ui_full_card(about ? T(S_ABOUT) : T(S_DIAG_TITLE), "x86spc1000 " MSXEMU_VERSION_FULL " (" MSXEMU_BUILD ")", about ? 0 : machine_name, &o);
+    UiRect b = ui_full_card(about ? T(S_ABOUT) : T(S_DIAG_TITLE), "x86spc1000 " SPCEMU_VERSION_FULL " (" SPCEMU_BUILD ")", about ? 0 : machine_name, &o);
     uint32_t pad = 24 * S, x = b.x + pad, w = b.w - 2 * pad, y = b.y + 16 * S, bottom = dlg_cmd_y() - 8 * S;
     if (about) {                                        /* 3.7.0: 로고 머리 + 에뮬레이션·이 PC·만든 것 */
         uint32_t hh = 2 * LH + SLH + 30 * S;
@@ -4281,7 +4281,7 @@ static void draw_info(int about)
         for (int i = 0; i < 4; i++) ui_rrect(bx + (uint32_t)i * (bw + 3 * S), by, bw, bh, 2 * S, band[i]);
         uint32_t tx = bx + 4 * (bw + 3 * S) + 14 * S;
         uint32_t tw = text_f(F, 2 * S, tx, by - 2 * S, "x86spc1000", C_TEXT, 0xFF, 0, 1);
-        char ver[64]; copy_str(ver, sizeof ver, T(S_AB_VER)); str_append(ver, sizeof ver, " " MSXEMU_VERSION_FULL "  ·  " MSXEMU_BUILD);
+        char ver[64]; copy_str(ver, sizeof ver, T(S_AB_VER)); str_append(ver, sizeof ver, " " SPCEMU_VERSION_FULL "  ·  " SPCEMU_BUILD);
         text_f(SF, 1, tx + tw + 14 * S, by + LH * 2 - SLH - 4 * S, ver, C_MUTED, 0xFF, 0, 1);
         text_clip(tx, by + 2 * LH + 2 * S, T(S_ABOUT_TEXT), C_TEXT, 0xFF, x + w - tx - 12 * S);
         y += hh + 12 * S;
@@ -4796,10 +4796,10 @@ static int switch_machine(const char *name, char *err, int errlen)
     fe_fill(0, 0, D.w, D.h, 1);
     env_apply();                                        /* 새 기종의 환경 (일반 롬팩은 빠짐) */
     x86midi_check(1);                                   /* GT 가 아닌 기종 + MIDI 기계 → x86spc1000 MIDI 카트리지 */
-    if (tape_path[0]) msx_tape_insert(M, tape_buf, tape_keep, TAPE_MAX);   /* 처음 위치부터 */
+    if (tape_path[0]) spc_tape_insert(M, tape_buf, tape_keep, TAPE_MAX);   /* 처음 위치부터 */
     disks_reinsert();
     run_state = RUN_ON;
-    msx_reset(M);
+    spc_reset(M);
     kbd_apply();
     rtc_sync(1);
     /* 빠진 장치 알림 */
@@ -5015,11 +5015,11 @@ static void mix_apply(void)
     volume = mix_vol[MIX_MASTER];
     muted = mix_mute[MIX_MASTER];
     { static int was_muted; if (muted && !was_muted) silence_all(); was_muted = muted; }   /* 4.0.34: 무음 = 내장·USB MIDI도 (울리던 음 끄기 + 새 음 세기 0) */
-    for (int c = 0; c < MSX_CH_N; c++) {               /* 본체 채널 = 음량·좌우 한 줄로 (5.2.14: 번호가 같음) */
+    for (int c = 0; c < SPC_CH_N; c++) {               /* 본체 채널 = 음량·좌우 한 줄로 (5.2.14: 번호가 같음) */
         M->ch_vol[c] = mix_mute[c] ? 0 : mix_vol[c];
-        M->pan[c] = (int8_t)(msx_ch_info[c].pan_ok ? mix_pan[c] : 0);
+        M->pan[c] = (int8_t)(spc_ch_info[c].pan_ok ? mix_pan[c] : 0);
     }
-    msx_midi_int_vol = (mix_mute[MIX_MIDI_INT] || muted) ? 0 : mix_vol[MIX_MIDI_INT];   /* 3.7.0 내장 MIDI (Note On 세기) */
+    spc_midi_int_vol = (mix_mute[MIX_MIDI_INT] || muted) ? 0 : mix_vol[MIX_MIDI_INT];   /* 3.7.0 내장 MIDI (Note On 세기) */
     usb_midi_vol = (mix_mute[MIX_MIDI_USB] || muted) ? 0 : mix_vol[MIX_MIDI_USB];   /* 3.7.0 USB MIDI */
     M->stereo = snd_stereo;                             /* 3.3.3 */
 }
@@ -5027,7 +5027,7 @@ static void mix_apply(void)
 static int live_mixer(void) { return (dialog == 6 && props_tab >= 5) || dialog == 18 || dialog == 19 || dialog == 4 || dialog == 21; }   /* 5.3.14: USB 확장도 가운데 팝업 (MSX 화면이 뒤에 보임); 5.3.19 시스템 보기도 */
 static int live_pop(void) { return pop_mode && depth > 0 && !dialog && open_menu[0] == &m_media_spc; }   /* 미디어 팝업(RCtrl+RShift+D)도 MSX 를 멈추지 않음 */
 static int live_ui(void) { return live_mixer() || live_pop(); }   /* MIDI 믹서도 */   /* 4.0: 입력장치 팝업도 MSX 화면을 뒤에 계속 보임 */   /* 3.3.3: 믹서 창은 MSX를 멈추지 않음 (계기·소리 확인) */
-static int mix_has_pan(int c) { return c >= 0 && c < MSX_CH_N && msx_ch_info[c].pan_ok; }   /* 본체 채널 표 (내장·USB MIDI·마스터·KEY 는 좌우 없음) */   /* 3.7.0: 내장·USB MIDI·기타는 좌우 없음 */
+static int mix_has_pan(int c) { return c >= 0 && c < SPC_CH_N && spc_ch_info[c].pan_ok; }   /* 본체 채널 표 (내장·USB MIDI·마스터·KEY 는 좌우 없음) */   /* 3.7.0: 내장·USB MIDI·기타는 좌우 없음 */
 /* 3.7.1: 진폭 → 0~1000, 48 dB 눈금 (16384 = 0 dB 위 끝, 64 = -48 dB 아래 끝). log2를 1/256 단위로 */
 static int meter_db(int v)
 {
@@ -5046,16 +5046,16 @@ static void mix_meter_frame(void)
     static int vel_int, vel_usb;
     {                                                   /* 쓰인 채널 — 칩이 소리를 낸 적이 있음 (음량·끄기와 무관). 리셋·전원·카트리지 빼기 때 지움 */
         static uint32_t ep, li;
-        if (ep != msx_snd_epoch) { ep = msx_snd_epoch; mix_used = 0; }
-        for (int c = 0; c < MSX_CH_N; c++) if (snd_active(c)) mix_used |= 1u << c;
-        if (msx_midi_int_bytes != li) { li = msx_midi_int_bytes; mix_used |= 1u << MIX_MIDI_INT; }
+        if (ep != spc_snd_epoch) { ep = spc_snd_epoch; mix_used = 0; }
+        for (int c = 0; c < SPC_CH_N; c++) if (snd_active(c)) mix_used |= 1u << c;
+        if (spc_midi_int_bytes != li) { li = spc_midi_int_bytes; mix_used |= 1u << MIX_MIDI_INT; }
         if (0) mix_used |= 1u << MIX_MIDI_SOFT | 1u << MIX_MIDI_USB;   /* 내장 MSX-MIDI·SFG 가 MIDI 를 보냄 */
     }
     int peak = 0;
     for (int i = 0; i < M->psg.buf_n; i++) { int a = M->psg.buf[i] < 0 ? -M->psg.buf[i] : M->psg.buf[i]; if (a > peak) peak = a; }
     for (int c = 0; c < MIX_N; c++) {
-        int v = c == MIX_MASTER ? peak * volume / 100 : c < MSX_CH_N ? M->lvl[c] : 0;
-        if (c == MIX_MIDI_INT) { if (msx_midi_int_bytes != last_int) { last_int = msx_midi_int_bytes; vel_int = 12000 * msx_midi_int_vol / 100; } else vel_int = vel_int * 7 / 8; v = vel_int; }
+        int v = c == MIX_MASTER ? peak * volume / 100 : c < SPC_CH_N ? M->lvl[c] : 0;
+        if (c == MIX_MIDI_INT) { if (spc_midi_int_bytes != last_int) { last_int = spc_midi_int_bytes; vel_int = 12000 * spc_midi_int_vol / 100; } else vel_int = vel_int * 7 / 8; v = vel_int; }
         if (c == MIX_MIDI_USB) { if (usb_midi_sent != last_usb) { last_usb = usb_midi_sent; vel_usb = 12000 * usb_midi_vol / 100; } else vel_usb = vel_usb * 7 / 8; if (vel_usb > v) v = vel_usb; }   /* MIDI 띠 = 소프트웨어 음원 진폭과 USB 보낸 세기 중 큰 것 */
         int t = meter_db(v);                            /* 3.7.1: dB 눈금 (선형이면 보통 음량에서 한두 칸만 켜졌음) */
         mix_meter[c] = t > mix_meter[c] ? t : mix_meter[c] * 7 / 8;
@@ -5120,7 +5120,7 @@ static int props_items(int tab, PropItem *it)
                 if (c == MIX_SCC && snd_present(MIX_SCC2)) ADD((cc++ & 1) ? 5 : 2, 156, "SCC2 (Konami)", "", !mix_mute[MIX_SCC], 1);   /* SCC 카트리지가 둘이면 SCC1·SCC2 (켜고 끄기는 같이: 믹서 채널은 하나) */
             }
         }
-        if (msx_dev(M, MDEV_MIDI_HW)) { ADD(0, 0, T(S_MIDI_INT), "", 0, 1); ADD(2, 116, T(S_MIDI_INT_PORT), "", midi_int, 1); ADD(4, 0, T(S_MIDI_INT_NOTE), "", 0, 1); }   /* GT 내장 MIDI 켜기는 사운드 탭 (마스터님 결정) */
+        if (spc_dev(M, MDEV_MIDI_HW)) { ADD(0, 0, T(S_MIDI_INT), "", 0, 1); ADD(2, 116, T(S_MIDI_INT_PORT), "", midi_int, 1); ADD(4, 0, T(S_MIDI_INT_NOTE), "", 0, 1); }   /* GT 내장 MIDI 켜기는 사운드 탭 (마스터님 결정) */
         ADDO(110, P.audio2 != 0);                       /* 3.3.3 SND3-01 (RAlt+F6) */
         ADD(1, 0, "48 kHz", snd_stereo && P.audio2 ? T(S_STEREO_ON) : T(S_MONO), 0, 0);
         break;
@@ -5469,8 +5469,8 @@ static void mix_step(int dir)                           /* ←/→: 화면 차�
 static int mix_popup_fit;
 static const char *mix_short(int c)                     /* 짧은 이름 (띠가 좁을 때) */
 {
-    if (c == MSX_CH_KEY && M && M->spc_on) return "CAS";
-    if (c >= 0 && c < MSX_CH_N) return msx_ch_info[c].short_name;   /* 본체 채널 표 */
+    if (c == SPC_CH_KEY && M && M->spc_on) return "CAS";
+    if (c >= 0 && c < SPC_CH_N) return spc_ch_info[c].short_name;   /* 본체 채널 표 */
     return c == MIX_MIDI_INT ? "GTMIDI" : c == MIX_MASTER ? "MASTER" : "";
 }                               /* 4.0: 믹서 팝업 = 보이는 채널만큼 칸을 나눔 */
 static int mix_hid_l, mix_hid_r;                        /* 좌우로 넘겨 안 보이는 칩 띠 수, 칩 구역 x 범위 */
@@ -5480,7 +5480,7 @@ static void mix_desc(uint32_t x, uint32_t y, uint32_t w)   /* 고른 띠의 전�
     char hb[16];
     if (mix_hid_l) { copy_str(hb, sizeof hb, "< "); num_append(hb, sizeof hb, (uint32_t)mix_hid_l, 0, ' '); small_ell(mix_hx1, ui_sty(y, SLH), hb, C_WARN, 0xFF, 60 * S); }
     if (mix_hid_r) { hb[0] = 0; num_append(hb, sizeof hb, (uint32_t)mix_hid_r, 0, ' '); str_append(hb, sizeof hb, " >"); uint32_t tw = ui_sw(hb); small_ell(mix_hx2 > tw + 4 * S ? mix_hx2 - tw - 4 * S : mix_hx2, ui_sty(y, SLH), hb, C_WARN, 0xFF, 60 * S); }
-    const char *t = mix_sel == MIX_KBD ? (M->spc_on ? "CAS (Cassette)" : msx_ch_info[MSX_CH_KEY].full) : mix_sel == MIX_IO ? T(S_SND_DRIVE) : snd_full(mix_sel);
+    const char *t = mix_sel == MIX_KBD ? (M->spc_on ? "CAS (Cassette)" : spc_ch_info[SPC_CH_KEY].full) : mix_sel == MIX_IO ? T(S_SND_DRIVE) : snd_full(mix_sel);
     if ((mix_hid_l || mix_hid_r) && mix_hx2 + 10 * S < x + w) { w = x + w - mix_hx2 - 10 * S; x = mix_hx2 + 10 * S; }   /* 넘기는 중: 설명은 칩 구역 오른쪽 (겹치지 않게) */
     uint32_t tw = ui_sw(t);
     small_ell(x + (w > tw ? (w - tw) / 2 : 0), ui_sty(y, SLH), t, C_MUTED, 0xFF, w);
@@ -5993,12 +5993,12 @@ void fe_push_key(uint8_t c)
 /* MSX로 보낼 바이트 (input.c의 3프레임 규칙 때문에 미뤄질 수 있음) */
 static uint8_t mq[256];
 static uint8_t mq_head, mq_tail;
-static uint8_t msx_held[256];                   /* 3.2.1: MSX로 보낸 눌림 (창이 열린 동안 뗀 키도 MSX에서 떼게) */
+static uint8_t spc_held[256];                   /* 3.2.1: MSX로 보낸 눌림 (창이 열린 동안 뗀 키도 MSX에서 떼게) */
 static void send_msx(int key, int press)
 {
-    if (press && msx_held[key & 0xFF]) return;          /* 4.0.14: 이미 눌린 키의 자동 반복은 큐에 쌓지 않음 (여러 키를 누른 채 있으면 큐가 넘쳐 뗌을 잃고 키가 계속 반복됨) */
+    if (press && spc_held[key & 0xFF]) return;          /* 4.0.14: 이미 눌린 키의 자동 반복은 큐에 쌓지 않음 (여러 키를 누른 채 있으면 큐가 넘쳐 뗌을 잃고 키가 계속 반복됨) */
     if ((uint8_t)(mq_head + 3) == mq_tail || (uint8_t)(mq_head + 2) == mq_tail) { if (press) return; }   /* 큐가 거의 차면 눌림만 버림 (뗌은 지킴) */
-    msx_held[key & 0xFF] = (uint8_t)(press != 0);
+    spc_held[key & 0xFF] = (uint8_t)(press != 0);
     if (press) klog_note("SPC로 키 보냄");
     if (key & 0x80) mq[mq_head++] = 0xE0;
     mq[mq_head++] = (uint8_t)((key & 0x7F) | (press ? 0 : 0x80));
@@ -6186,7 +6186,7 @@ static void klog_add(const char *line)
 {
     uint32_t n = 0; while (line[n]) n++;
     if (klog_len + n + 2 > sizeof klog_buf) { klog_len = 0; klog_wrap++; }
-    if (!klog_len) { static const char h[] = "x86spc1000 KEY LOG " MSXEMU_VERSION "\r\nt=ms(부팅 후) I=파일 읽기(R)·쓰기(W) 걸린 ms K=키 신호(v 누름 ^ 뗌 r 프로그램 반복 h 키보드 자동 반복 w 마우스 휠) F=프레임(gap 앞 프레임과 간격 q 읽기 전 밀린 신호 byte dt 키 처리 ms ui 메뉴·창) P=구간별(1초: % / 한 번 최대 ms)\r\n"; for (uint32_t i = 0; i < sizeof h - 1; i++) klog_buf[klog_len++] = h[i]; }
+    if (!klog_len) { static const char h[] = "x86spc1000 KEY LOG " SPCEMU_VERSION "\r\nt=ms(부팅 후) I=파일 읽기(R)·쓰기(W) 걸린 ms K=키 신호(v 누름 ^ 뗌 r 프로그램 반복 h 키보드 자동 반복 w 마우스 휠) F=프레임(gap 앞 프레임과 간격 q 읽기 전 밀린 신호 byte dt 키 처리 ms ui 메뉴·창) P=구간별(1초: % / 한 번 최대 ms)\r\n"; for (uint32_t i = 0; i < sizeof h - 1; i++) klog_buf[klog_len++] = h[i]; }
     for (uint32_t i = 0; i < n; i++) klog_buf[klog_len++] = line[i];
     klog_buf[klog_len++] = '\r'; klog_buf[klog_len++] = '\n';
     klog_dirty = 1;
@@ -6269,8 +6269,8 @@ static void klog_frame_end(uint32_t now, uint32_t t0)
     if (log_key && klog_dirty && (now - klog_act >= 3000 || klog_force) && ui_active() && !live_ui() && P.write_file && P.create) {   /* 5.3.55: MSX 가 도는 중에는 쓰지 않음 (USB 쓰기가 0.3~2.7초 걸려 그동안 소리·화면이 멈췄음) → 메뉴·창을 열었을 때 한 번 */
         klog_dirty = 0; klog_force = 0;
         P.create("0:\\LOG", 1);
-        P.create("0:\\LOG\\KEY_X" MSXEMU_VERSION ".TXT", 0);
-        P.write_file("0:\\LOG\\KEY_X" MSXEMU_VERSION ".TXT", (const uint8_t *)klog_buf, klog_len);
+        P.create("0:\\LOG\\KEY_X" SPCEMU_VERSION ".TXT", 0);
+        P.write_file("0:\\LOG\\KEY_X" SPCEMU_VERSION ".TXT", (const uint8_t *)klog_buf, klog_len);
     }
 }
 
@@ -6371,7 +6371,7 @@ static void key_event(int key, int press)
     /* 오른쪽 Alt: 혼자 눌렀다 떼면 한글/KANA 변환 (MSX CODE 키) */
     if (key == 0xB8 && keymap_altgr_layout()) {          /* 3.2.12: 독일·프랑스 배열은 오른쪽 Alt = AltGr (MSX 쪽 키 배치로 보냄) */
         if (press) { if (!ui_active()) send_msx(0xB8, 1); }
-        else if (msx_held[0xB8]) send_msx(0xB8, 0);
+        else if (spc_held[0xB8]) send_msx(0xB8, 0);
         return;
     }
     if (key == 0xB8) {
@@ -6391,8 +6391,8 @@ static void key_event(int key, int press)
 
     if (!press) {
         if (turbo_hold && (key == 0x42 || key == 0x2A)) { turbo_hold = 0; margin_bd = -1; }
-        if (consumed[key]) { consumed[key] = 0; if (msx_held[key & 0xFF]) send_msx(key, 0); return; }   /* 3.2.1: LCtrl+F9처럼 단축키 앞에 MSX로 간 Ctrl도 뗌 */
-        if (!ui_active() || msx_held[key & 0xFF]) send_msx(key, 0);
+        if (consumed[key]) { consumed[key] = 0; if (spc_held[key & 0xFF]) send_msx(key, 0); return; }   /* 3.2.1: LCtrl+F9처럼 단축키 앞에 MSX로 간 Ctrl도 뗌 */
+        if (!ui_active() || spc_held[key & 0xFF]) send_msx(key, 0);
         return;
     }
 
@@ -6500,7 +6500,7 @@ static void process_keys(void)
             mq_tail++;
         }
         input_frame(&in, M);
-        if (ctrl_hold) { msx_key(M, 6, 1, 1); if (!--ctrl_hold) msx_key(M, 6, 1, 0); }   /* 3.2.0 */
+        if (ctrl_hold) { spc_key(M, 6, 1, 1); if (!--ctrl_hold) spc_key(M, 6, 1, 0); }   /* 3.2.0 */
     }
 }
 
@@ -6539,7 +6539,7 @@ static void tape_eject(void)
 {
     tape_title[0] = tape_start[0] = 0;
     tape_flush();
-    msx_tape_insert(M, 0, 0, 0);
+    spc_tape_insert(M, 0, 0, 0);
     tape_path[0] = tape_name[0] = 0;
 }
 
@@ -6581,7 +6581,7 @@ static void tape_new(void)
     copy_str(tape_path, sizeof tape_path, p);
     copy_str(nm, sizeof nm, path_base(p));
     copy_str(tape_name, sizeof tape_name, nm);
-    msx_tape_insert(M, tape_buf, 0, TAPE_MAX);
+    spc_tape_insert(M, tape_buf, 0, TAPE_MAX);
     recent_add(2, p, nm);
     toast(T(S_TAPE_NEW_DONE), nm);
 }
@@ -6626,7 +6626,7 @@ static const char *nt(const char *ko, const char *en, const char *ja) { return l
 /* 기종별 실행 환경 (요구 8): 슬롯 확장, 특수 카트리지 (하드 디스크는 2.8)   */
 /* ------------------------------------------------------------------ */
 typedef struct {
-    char machine[64]; int expand; int special[MSX_CART_SLOTS];
+    char machine[64]; int expand; int special[SPC_CART_SLOTS];
     int has_cmos; uint8_t rtc[3][13], s1985[16];        /* 배터리 백업 내용 (RP5C01 블록 1~3, S1985 RAM) */
     char hd[FE_PATH_MAX];                               /* 하드 디스크 이미지 경로 (2.8) */
     char hd2[FE_PATH_MAX];                                     /* 3.4.3: 슬레이브 */
@@ -6790,7 +6790,7 @@ static const FeOpt fe_opts[] = {
     { "Aspect", &aspect_mode, OPT_RANGE, 0, 2, 0, 1, 0, 0, 0 },
     { "VdpAsm", &vdpk_asm_on, OPT_BOOL, 0, 0, 0, 0, 0, 0, 0 },
     { "MpPresent", &mp_present, OPT_BOOL, 0, 0, 0, 0, 0, 0, 0 },
-    { "MpMidi", &msx_mp_midi, OPT_BOOL, 0, 0, 0, 0, 0, 0, 0 },   /* 8.0.25: MIDI 음원(GM·MT-32) 합성을 일꾼 코어가 (다른 음원 섞는 동안, 늦어짐 없음) */
+    { "MpMidi", &spc_mp_midi, OPT_BOOL, 0, 0, 0, 0, 0, 0, 0 },   /* 8.0.25: MIDI 음원(GM·MT-32) 합성을 일꾼 코어가 (다른 음원 섞는 동안, 늦어짐 없음) */
     { "LogDiag", &log_diag, OPT_BOOL, 0, 0, 0, 0, 0, 0, 0 },   /* 8.0.30: 스위치 탭 — LOG\DIAG.TXT */
     { "LogUsb", &log_area[LA_USB], OPT_BOOL, 0, 0, 0, 0, 0, 0, 0 },   /* 8.0.129: LOG\USB.TXT (USB 상태 바뀔 때) */
     { "LogKey", &log_key, OPT_BOOL, 0, 0, 0, 0, 0, 0, 0 },   /* LOG\KEY_X<버전>.TXT (처음 기본 켬, 8.0.76) */
@@ -7098,7 +7098,7 @@ static void ini_parse_lines(char *line)                /* 4.0.34: ini 본문(또
             else if (!strncmp(k, "VsyncLinesPC", 12)) { long i = ini_long(k + 12), x = ini_long(v); if (i >= 0 && i < VS_PC_N && x >= -400 && x <= 400) vs_pc_lines[i] = (int)x; }   /* 8.0.22 */
             else if (!strcmp(k, "Scanlines")) { long x = ini_long(v); scanlines = x == 1 ? 100 : x < 0 ? 0 : x > 100 ? 100 : (int)x; if (scanlines) scan_last = scanlines; }   /* 3.2.9까지 1 = 켬(검정) */
             else if (!strcmp(k, "MonitorEmu")) { static const int old[6] = { 0, 1, 1, 5, 6, 7 }; long x = ini_long(v); mon_emu = x < 0 || x > 5 ? 0 : old[x]; }   /* 3.2.10까지: 없음·LED·RGB·OLD·Scale2x·Hq2x */
-            else if (!strcmp(k, "FirmwareSwitch")) { fw_switch = ini_long(v) != 0; msx_fw_turbor = fw_switch; }
+            else if (!strcmp(k, "FirmwareSwitch")) { fw_switch = ini_long(v) != 0; spc_fw_turbor = fw_switch; }
             else if (!strcmp(k, "DiagPC")) { long x = ini_long(v); diag_pc_sel = x < 1 || x > 200 ? -1 : (int)x - 1; }   /* 진단 시험 PC (0 자동) */
             else if (!strcmp(k, "VideoSource")) { long x = ini_long(v); vsrc_pref = x < 1 || x > VSRC_N + 2 ? -1 : (int)x - 1; }   /* 0 자동, 1 VDP, 2 V9990 */
             else if (!strcmp(k, "RomSel")) copy_str(rom_sel, sizeof rom_sel, v);
@@ -7267,7 +7267,7 @@ void fe_restore(void)
     x86midi_check(1);                                   /* GT 가 아닌 기종 + MIDI 기계 → x86spc1000 MIDI 카트리지 */
     update_has_fw();
     for (int d = 0; d < 2; d++) { disk_path[d][0] = 0; disk_name[d][0] = 0; }
-    if (any) { msx_reset(M); fw_boot_ctrl(); }
+    if (any) { spc_reset(M); fw_boot_ctrl(); }
     kbd_apply();
     rtc_sync(1);
     full_redraw();
@@ -7314,7 +7314,7 @@ int fe_speed_pct(void)
     return (turbo_hold || speed_max || (prn_printing() && run_state == RUN_ON)) ? 0 : speed;   /* 4.0.4: 인쇄하는 동안은 제한 없이 (프린터는 느릴 이유가 없음) */
 }
 /* 2.14: 한 프레임의 T-state (NTSC 262줄 x 228 = 59,736, PAL 313줄 = 71,364). 플랫폼이 기다릴 시간 */
-uint32_t fe_frame_tstates(void) { return (uint32_t)msx_frame_lines(M) * MSX_TPL; }
+uint32_t fe_frame_tstates(void) { return (uint32_t)spc_frame_lines(M) * SPC_TPL; }
 static int frame_samples(void) { return (int)(48000u * fe_frame_tstates() / 3579545u); }
 
 void fe_init(const FeDisplay *d, const FePlatform *p, MSX *m, const char *rom_dir, const char *rom_dir_disp)
@@ -7352,7 +7352,7 @@ static void snd_watch(const int16_t *s, int n)
     }
     if (++fr < 60) return;
     fr = 0; secs++;
-    uint32_t mb = msx_midi_int_bytes, dm = mb - mb0; mb0 = mb;
+    uint32_t mb = spc_midi_int_bytes, dm = mb - mb0; mb0 = mb;
     int hfr = sabs ? (int)(sdif * 100 / sabs) : 0;      /* 100 = 인접 표본 차이가 평균 크기와 같음 (보통 음악은 10~60, 고주파 잡음은 150 이상) */
     char l[96]; l[0] = 0;
     str_append(l, sizeof l, "t "); num_append(l, sizeof l, secs, 0, ' ');
@@ -7372,7 +7372,7 @@ static void snd_watch(const int16_t *s, int n)
     peak = clip = 0; sabs = sdif = 0;
     if (why && log_sndlog && secs - last_save >= 20 && P.write_file && P.create) {
         last_save = secs; static char fb[48 * 100 + 400]; fb[0] = 0;
-        str_append(fb, sizeof fb, "x86spc1000 " MSXEMU_VERSION " sound log\r\ntrigger: "); str_append(fb, sizeof fb, why);
+        str_append(fb, sizeof fb, "x86spc1000 " SPCEMU_VERSION " sound log\r\ntrigger: "); str_append(fb, sizeof fb, why);
         str_append(fb, sizeof fb, "\r\nlast loud second: t "); num_append(fb, sizeof fb, last_peak_s, 0, ' ');
         str_append(fb, sizeof fb, "\r\nmachine "); str_append(fb, sizeof fb, machine_name);
         str_append(fb, sizeof fb, "\r\nsound "); str_append(fb, sizeof fb, snd_status);
@@ -7594,8 +7594,8 @@ static void fe_frame_body(void)
                  /* 3.4.0 */
     if (running && bas_len) bas_feed();                /* 3.2.7: BASIC 텍스트를 키 버퍼로 */
     stall_flush();
-    if (running) { PF_BEGIN; msx_run_frame(M);
-        PF_END(PF_CORE); { extern uint64_t msx_synth_wcyc; pf_wacc += msx_synth_wcyc; msx_synth_wcyc = 0; } { extern uint64_t msx_synth_cyc; uint64_t sy_ = msx_synth_cyc; msx_synth_cyc = 0; if (sy_ > pf_acc[PF_CORE]) sy_ = pf_acc[PF_CORE]; pf_acc[PF_CORE] -= sy_; fe_pf_add(PF_SYNTH, sy_); } mix_meter_frame(); { PF_BEGIN; midi_frame(now); PF_END(PF_MIDI); } }
+    if (running) { PF_BEGIN; spc_run_frame(M);
+        PF_END(PF_CORE); { extern uint64_t spc_synth_wcyc; pf_wacc += spc_synth_wcyc; spc_synth_wcyc = 0; } { extern uint64_t spc_synth_cyc; uint64_t sy_ = spc_synth_cyc; spc_synth_cyc = 0; if (sy_ > pf_acc[PF_CORE]) sy_ = pf_acc[PF_CORE]; pf_acc[PF_CORE] -= sy_; fe_pf_add(PF_SYNTH, sy_); } mix_meter_frame(); { PF_BEGIN; midi_frame(now); PF_END(PF_MIDI); } }
     vrec_frame();                                       /* 영상 녹화는 보이는 화면 전체 — 창이 열려 MSX가 멈춰 있어도 */
     if (live_mixer()) { static uint32_t lm; if (now - lm >= 66) { lm = now; menu_dirty = 1; } }   /* 계기 다시 그리기 */
     { PF_BEGIN; play_audio(); PF_END(PF_AUDIO); }
@@ -7610,7 +7610,7 @@ static void fe_frame_body(void)
             psg_run = (M->chip_act & 1) ? psg_run + 1 : 0;
             chip_eff = (uint8_t)((M->chip_act & ~1) | (psg_run >= 4 ? 1 : 0));
         }
-        for (int c = 0; c < MSX_CH_N; c++) if (snd_active(c)) snd_evt[c] = now ? now : 1;   /* 3.7.0 음원 표 */
+        for (int c = 0; c < SPC_CH_N; c++) if (snd_active(c)) snd_evt[c] = now ? now : 1;   /* 3.7.0 음원 표 */
         if (0) scc2_evt = now ? now : 1;   /* 5.2.157 */
         static uint32_t chip_sig = 0xFFFFFFFFu;         /* 음원 구성 바뀜 */
         uint32_t cs = 0;

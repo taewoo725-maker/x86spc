@@ -6,7 +6,7 @@
 #   memfuzz: 매퍼 41종 × 롬 3크기, 메모리 읽기·쓰기 + 슬롯(A8)·서브슬롯(FFFF) 바꿈 + FDC·DOS2·펌웨어 레지스터 주소
 #   iofuzz : I/O IN/OUT 30만 번 × 시드 3
 #   profcmp: config.ini 해석 (실제 기종 파일 tests/regress/local/configs + 형식 번호 합성 줄) + 장치 목록·머신 편집기 형식 표 (5.2.8)
-#   setupcmp: 기종 만들기 msx_setup (같은 기종 파일·합성 줄 + 가짜 롬) — 슬롯 표·카트 자리·FDC·DOS2·펌웨어·한자·매퍼 RAM (5.2.89)
+#   setupcmp: 기종 만들기 spc_setup (같은 기종 파일·합성 줄 + 가짜 롬) — 슬롯 표·카트 자리·FDC·DOS2·펌웨어·한자·매퍼 RAM (5.2.89)
 #   기종: tests/machines 의 cbios2·cbios2_dos2(가짜 DOS2 롬)·cbios2_dos2fdc(DOS2 + WD2793 디스크 같은 서브슬롯) + tests/regress/local/machines 에 있는 것
 set -e
 OLD=${1:?이전 판 소스 폴더}

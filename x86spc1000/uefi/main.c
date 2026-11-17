@@ -1348,11 +1348,11 @@ static int ih_ready(void) { static int i; if (!i) { i = 1; ivbhdmi_init(ih_stall
 typedef struct { const char *name; int (*avail)(void); int (*set)(int mode); int maxmode; int (*lost)(void); int (*afresh)(void); } HdmiDrv;
 /* 공용 로그 규약 DRV.* — 영상 모듈이 불러와졌나·켜졌나를 LOG\DRV_X<버전>.TXT에 남김 (동작은 그대로) */
 static char drv_buf[1400]; static int drv_n;
-static void drv_flush(void) { if (!log_area[LA_BOOT]) return; log_dir(); plat_create("0:\\LOG\\DRV_X" MSXEMU_VERSION ".TXT", 0); plat_write("0:\\LOG\\DRV_X" MSXEMU_VERSION ".TXT", (const uint8_t *)drv_buf, (uint32_t)drv_n); }
+static void drv_flush(void) { if (!log_area[LA_BOOT]) return; log_dir(); plat_create("0:\\LOG\\DRV_X" SPCEMU_VERSION ".TXT", 0); plat_write("0:\\LOG\\DRV_X" SPCEMU_VERSION ".TXT", (const uint8_t *)drv_buf, (uint32_t)drv_n); }
 static void drv_s(const char *s) { while (*s && drv_n < (int)sizeof drv_buf - 1) drv_buf[drv_n++] = *s++; drv_buf[drv_n] = 0; }
 static void drv_note(const char *what, const char *name, int v)
 {
-    if (!drv_n) drv_s("#LOG 1\r\n#prog=x86spc1000 ver=" MSXEMU_VERSION "\r\n");
+    if (!drv_n) drv_s("#LOG 1\r\n#prog=x86spc1000 ver=" SPCEMU_VERSION "\r\n");
     drv_s("DRV."); drv_s(what); drv_s(" name="); drv_s(name);
     drv_s(v ? " res=ok" : " res=skip why=not_present_or_off"); if (!v && what[0] == 's') drv_s("\r\nDRV.fallback to=default"); drv_s("\r\n");
     drv_flush();
@@ -1641,7 +1641,7 @@ static void pool_poll(void)
             if (na <= 0) return;
             uint64_t cr3, pat = rdmsr(0x277); __asm__ volatile("mov %%cr3,%0" : "=r"(cr3));
             if (mpworkers_open(BS, &g_wset, x2, rdmsr(0x1B) & 0x000FFFFFFFFFF000ull, cr3, pat)) return;
-            { extern const void *msx_midi_job_id; mp_role1 = msx_midi_job_id; }   /* 8.0.34 */
+            { extern const void *spc_midi_job_id; mp_role1 = spc_midi_job_id; }   /* 8.0.34 */
             mpool_prepare(0); g_pool_direct = 1;
             g_pl_n = 0; for (int i = na - 1; i >= 0 && g_pl_n < MP_MAXW; i--) g_pl_ids[g_pl_n++] = ids[i];
             { uint32_t a_ = 1, b_, c_, d_; __asm__ volatile("cpuid" : "+a"(a_), "=b"(b_), "=c"(c_), "=d"(d_) : "c"(0)); mp_mwait_ok = mp_mwait_ini && ((c_ >> 3) & 1); }   /* 8.0.23: CPUID.1:ECX 비트 3 = MONITOR/MWAIT */
@@ -1678,7 +1678,7 @@ static void pool_poll(void)
                 g_pool_cpu += g_pj[i].cyc;
             }
             for (int i = 0; i < g_pool_nw; i++) mpool_done(g_pj_id[i]);
-            { extern int mp_present, msx_mp_midi; if (g_pool_direct && !g_pool_bad && g_pool_ok == g_pool_nw && (mp_present || msx_mp_midi)) { g_pool_live = 1; g_pool_state = 4; return; } }   /* 8.0.25: 나눠 받을 일이 꺼져 있으면(MpPresent=0, MpMidi=0) 전처럼 일꾼을 끔 */   /* 8.0.23: 시험이 맞으면 일꾼을 끄지 않고 놀게 둠 → 화면 그리기 등을 나눠 받음 */
+            { extern int mp_present, spc_mp_midi; if (g_pool_direct && !g_pool_bad && g_pool_ok == g_pool_nw && (mp_present || spc_mp_midi)) { g_pool_live = 1; g_pool_state = 4; return; } }   /* 8.0.25: 나눠 받을 일이 꺼져 있으면(MpPresent=0, MpMidi=0) 전처럼 일꾼을 끔 */   /* 8.0.23: 시험이 맞으면 일꾼을 끄지 않고 놀게 둠 → 화면 그리기 등을 나눠 받음 */
             mpool_stop_all(); g_pool_state = 3; g_pool_t0 = plat_ms();
         } else if (plat_ms() - g_pool_t0 > 20000) { g_pool_state = 6; pool_snap(); mpool_stop_all(); }
     } else if (g_pool_state == 3) {
@@ -1702,7 +1702,7 @@ static int plat_par_run(void (*fn)(void *), void **args, int n)
     g_par_calls++; g_par_jobs += (uint32_t)nw;
     return nw;
 }
-/* 8.0.25: MIDI 음원 일 하나를 일꾼에게 (msx.c 의 msx_job_post/msx_job_wait) */
+/* 8.0.25: MIDI 음원 일 하나를 일꾼에게 (msx.c 의 spc_job_post/spc_job_wait) */
 static int plat_job_post(void (*fn)(void *), void *arg) { return g_pool_live ? mpool_submit(fn, arg) : -1; }
 static int plat_job_wait(int h)
 {
@@ -1846,9 +1846,9 @@ static int plat_mp_text(char *b, int max)
     }
     pool_text(b, &n, max);
     n += mpwake_text(&g_wake, b + n, max - n);   /* 8.0.6 */
-    { const char *t = " efi=" MSXEMU_VERSION; while (*t && n < max - 2) b[n++] = *t++; b[n] = 0; }   /* 8.0.15: 부팅 파일(EFI) 판 — BIN 과 다르면 옛 BOOTX64.EFI 가 남은 것 */
+    { const char *t = " efi=" SPCEMU_VERSION; while (*t && n < max - 2) b[n++] = *t++; b[n] = 0; }   /* 8.0.15: 부팅 파일(EFI) 판 — BIN 과 다르면 옛 BOOTX64.EFI 가 남은 것 */
     { const char *a = !mp_auto ? " auto=off" : wake_allowed() ? " auto=allowed" : " auto=not_listed"; while (*a && n < max - 2) b[n++] = *a++; b[n] = 0; }   /* 8.0.8 */
-    if (n < max - 160) { char t[160]; int q = 0; q = st_put(t, q, 160, mp_mwait_ok ? " mwait=1" : " mwait=0"); q = st_put(t, q, 160, g_pool_live ? " live=1 par=" : " live=0 par="); q = dec_put(t, q, 160, g_par_calls); q = st_put(t, q, 160, "/"); q = dec_put(t, q, 160, g_par_jobs); q = st_put(t, q, 160, " dead="); q = dec_put(t, q, 160, g_par_dead); { extern uint32_t msx_mp_midi_n; q = st_put(t, q, 160, " midi="); q = dec_put(t, q, 160, msx_mp_midi_n); { extern int msx_mp_midi; extern int mp_present; q = st_put(t, q, 160, " ini_MpMidi="); q = dec_put(t, q, 160, (uint64_t)msx_mp_midi); q = st_put(t, q, 160, " ini_MpPresent="); q = dec_put(t, q, 160, (uint64_t)mp_present); } }
+    if (n < max - 160) { char t[160]; int q = 0; q = st_put(t, q, 160, mp_mwait_ok ? " mwait=1" : " mwait=0"); q = st_put(t, q, 160, g_pool_live ? " live=1 par=" : " live=0 par="); q = dec_put(t, q, 160, g_par_calls); q = st_put(t, q, 160, "/"); q = dec_put(t, q, 160, g_par_jobs); q = st_put(t, q, 160, " dead="); q = dec_put(t, q, 160, g_par_dead); { extern uint32_t spc_mp_midi_n; q = st_put(t, q, 160, " midi="); q = dec_put(t, q, 160, spc_mp_midi_n); { extern int spc_mp_midi; extern int mp_present; q = st_put(t, q, 160, " ini_MpMidi="); q = dec_put(t, q, 160, (uint64_t)spc_mp_midi); q = st_put(t, q, 160, " ini_MpPresent="); q = dec_put(t, q, 160, (uint64_t)mp_present); } }
         { static uint64_t pb, pt; uint64_t bs = 0, now = rdtsc(); for (int i = 0; i < g_pool_direct_started && i < MP_MAXW; i++) bs += mp_slots[i].beat;   /* 8.0.25: 일꾼이 깨어난 횟수/초 (MWAIT 로 잠들면 작음, 돌면 수백만) */
           if (pt && now > pt) { q = st_put(t, q, 160, " wake/s="); q = dec_put(t, q, 160, (bs - pb) * tsc_hz / (now - pt)); } pb = bs; pt = now; }
         for (int i = 0; t[i] && n < max - 2; i++) b[n++] = t[i]; b[n] = 0; }   /* 8.0.23: 일꾼 살아 있음, 나눠 돌린 횟수/일꾼이 한 일 수, 시간 초과 */
@@ -1859,7 +1859,7 @@ static int plat_video_lost(void)       /* 4.0.74: HDMI를 뽑았으면 HDMI를 �
 {
     { static int bl; if (!bl && plat_ms() > 2500) { bl = 1;   /* 켤 때마다 한 번 무조건 남기는 부팅 로그 (로그가 하나도 없는 상태를 없애려고) */
         char b[900]; int n = 0; uint32_t g = vs_pci_rd(0, 2, 0, 0); { uint32_t sg; if (pcdb_scan((uint32_t (*)(int, int, int, int))vs_pci_rd, &sg)) g = sg; }
-        const char *a = "#LOG 1\r\n#prog=x86spc1000 ver=" MSXEMU_VERSION " build=" MSXEMU_BUILD "\r\n#boot=uefi gpu=";
+        const char *a = "#LOG 1\r\n#prog=x86spc1000 ver=" SPCEMU_VERSION " build=" SPCEMU_BUILD "\r\n#boot=uefi gpu=";
         while (*a) b[n++] = *a++;
         for (int i = 28; i >= 0; i -= 4) b[n++] = "0123456789ABCDEF"[(g >> i) & 15];
         { const PcEntry *pe = pcdb_find(g); const char *e = pe ? "\r\n#pc=" : "\r\n#pc=?"; while (*e) b[n++] = *e++;
@@ -1868,8 +1868,8 @@ static int plat_video_lost(void)       /* 4.0.74: HDMI를 뽑았으면 HDMI를 �
         n = pcdb_dump_class((uint32_t (*)(int, int, int, int))vs_pci_rd, 0x02, "NET", b, n, (int)sizeof b);
         if (log_area[LA_BOOT]) {                         /* 8.0.134: LogBoot 가 켜져 있을 때만 파일로 (꺼져 있으면 지난 멈춤 기록은 UEFI 변수에 그대로 남음) */
         hang_nv_move();                                  /* 지난번 멈춤 기록 (UEFI 변수) → LOG\\LASTHANG.TXT */
-        log_dir(); plat_create("0:\\LOG\\BOOT_X" MSXEMU_VERSION ".TXT", 0);
-        if (plat_write("0:\\LOG\\BOOT_X" MSXEMU_VERSION ".TXT", (const uint8_t *)b, (uint32_t)n) < 0) {   /* 긴 이름이 안 되는 펌웨어를 위해 8.3 이름과 USB 루트로 차례로 다시 */
+        log_dir(); plat_create("0:\\LOG\\BOOT_X" SPCEMU_VERSION ".TXT", 0);
+        if (plat_write("0:\\LOG\\BOOT_X" SPCEMU_VERSION ".TXT", (const uint8_t *)b, (uint32_t)n) < 0) {   /* 긴 이름이 안 되는 펌웨어를 위해 8.3 이름과 USB 루트로 차례로 다시 */
             plat_create("0:\\LOG\\BOOT.TXT", 0);
             if (plat_write("0:\\LOG\\BOOT.TXT", (const uint8_t *)b, (uint32_t)n) < 0) { plat_create("0:\\BOOT.TXT", 0); plat_write("0:\\BOOT.TXT", (const uint8_t *)b, (uint32_t)n); } } } } }
     mp_poll();   /* 8.0.1: 다른 코어 시험 (MpTest=1 일 때만) */
@@ -2208,7 +2208,7 @@ static void hang_nv_move(void)                                   /* 부팅 때: 
     static char vb[6200]; UINTN sz = sizeof vb - 200; uint32_t at = 0;
     if (!gv || gv(hang_vname, &hang_guid, &at, &sz, vb) != EFI_SUCCESS || !sz) return;
     static char ob[6400]; int q = 0;
-    const char *h = "#LOG 1\r\n#what=hang record kept in UEFI variable by the previous run (written by ver=" MSXEMU_VERSION " now)\r\n";
+    const char *h = "#LOG 1\r\n#what=hang record kept in UEFI variable by the previous run (written by ver=" SPCEMU_VERSION " now)\r\n";
     while (*h) ob[q++] = *h++;
     for (UINTN i = 0; i < sz && q < (int)sizeof ob - 1; i++) ob[q++] = vb[i];
     log_dir(); plat_create("0:\\LOG\\LASTHANG.TXT", 0); plat_write("0:\\LOG\\LASTHANG.TXT", (const uint8_t *)ob, (uint32_t)q);
@@ -2917,7 +2917,7 @@ EFI_STATUS efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
                      .read_at = io_read_at, .hd_open = plat_hd_open, .hd_close = plat_hd_close, .hd_read = io_hd_read, .hd_write = io_hd_write, .hd_flush = plat_hd_flush,
                      .grow_query = boot_disk ? plat_grow_query : 0, .grow_run = boot_disk ? plat_grow_run : 0 };
     blog("fe_init start");
-    { extern int (*msx_job_post)(void (*)(void *), void *); extern int (*msx_job_wait)(int); msx_job_post = plat_job_post; msx_job_wait = plat_job_wait; }   /* 8.0.25 */
+    { extern int (*spc_job_post)(void (*)(void *), void *); extern int (*spc_job_wait)(int); spc_job_post = plat_job_post; spc_job_wait = plat_job_wait; }   /* 8.0.25 */
     fe_init(&d, &p, &m, FE_ROMS, FE_DISP_STORE " > ROMS");
     blog("fe_init done");
     fe_set_default_machine(first_machine);

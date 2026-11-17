@@ -2,9 +2,9 @@
 /* 도와준이: Lee.J.H */
 /* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
- * msx_host.c - 호스트 빌드 전용: 프로필 폴더에서 config.ini와 ROM 파일을 읽어 기계 구성
+ * spc_host.c - 호스트 빌드 전용: 프로필 폴더에서 config.ini와 ROM 파일을 읽어 기계 구성
  */
-#include "msx_host.h"
+#include "spc_host.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,15 +22,15 @@ static int host_spc(MSX *m, const char *dir, char *err, size_t errlen)
     f = fopen(p, "rb"); if (f) { fn = fread(font, 1, sizeof font, f); fclose(f); }
     memset(m, 0, sizeof *m);
     if (!spcbridge_setup(m, rom, (uint32_t)rn, fn ? font : 0, (uint32_t)fn)) { snprintf(err, errlen, "bad SPC ROM"); return -1; }
-    for (int c = 0; c < MSX_CH_N; c++) m->ch_vol[c] = msx_ch_info[c].def_vol;
+    for (int c = 0; c < SPC_CH_N; c++) m->ch_vol[c] = spc_ch_info[c].def_vol;
     return 0;
 }
-int msx_host_init(MSX *m, const char *profile_dir, char *err, size_t errlen)
+int spc_host_init(MSX *m, const char *profile_dir, char *err, size_t errlen)
 {
     return host_spc(m, profile_dir, err, errlen);   /* SPC-1000 만: 폴더의 spcall.rom 으로 켠다 */
 }
 
-void msx_host_free(MSX *m)
+void spc_host_free(MSX *m)
 {
     (void)m;
 }

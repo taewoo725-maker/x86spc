@@ -12,8 +12,8 @@
  * 메모리/I/O는 콜백으로만 접근한다. 슬롯 구조는 코어에 들어오지 않는다.
  * 호스트는 리틀 엔디언(x86)을 가정한다.
  */
-#ifndef MSX_Z80_H
-#define MSX_Z80_H
+#ifndef X86SPC_Z80_H
+#define X86SPC_Z80_H
 
 #include <stdint.h>
 

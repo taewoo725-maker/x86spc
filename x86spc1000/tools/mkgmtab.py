@@ -8,7 +8,7 @@
   gm_cb[1441]    10^(-i/200) Q15 (센티벨 감쇠 → 배율)"""
 import math, os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-L = ['/* gmsynth_tab.h - tools/mkgmtab.py가 만듦 (고치지 말 것) */', '#ifndef MSX_GMSYNTH_TAB_H', '#define MSX_GMSYNTH_TAB_H', '#include <stdint.h>']
+L = ['/* gmsynth_tab.h - tools/mkgmtab.py가 만듦 (고치지 말 것) */', '#ifndef X86SPC_GMSYNTH_TAB_H', '#define X86SPC_GMSYNTH_TAB_H', '#include <stdint.h>']
 def arr(name, ctype, vals, per=16):
     L.append('static const %s %s[%d] = {' % (ctype, name, len(vals)))
     for i in range(0, len(vals), per):

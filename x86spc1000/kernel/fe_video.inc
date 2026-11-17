@@ -82,8 +82,8 @@ typedef struct { uint8_t *rgb, *out; uint32_t outmax, len; int h, an, busy; int1
 static VrSlot vr_slot[VR_K];
 static int vr_head, vr_cnt, vr_pipe;
 static uint32_t vr_rgbsz;
-extern int (*msx_job_post)(void (*fn)(void *), void *arg);
-extern int (*msx_job_wait)(int h);
+extern int (*spc_job_post)(void (*fn)(void *), void *arg);
+extern int (*spc_job_wait)(int h);
 static void vrec_probe(void *a) { (void)a; }
 static void vrec_job(void *a)                           /* 일꾼에서도 도는 함수: 메모리 안에서만 계산 (파일·펌웨어 호출 없음) */
 {
@@ -103,7 +103,7 @@ static int vrec_drain_one(void)
     if (!vr_cnt) return 0;
     VrSlot *t = &vr_slot[vr_head];
     int ok = 1;
-    if (t->h >= 0) ok = msx_job_wait(t->h);
+    if (t->h >= 0) ok = spc_job_wait(t->h);
     t->busy = 0; vr_head = (vr_head + 1) % VR_K; vr_cnt--;
     if (!ok) { vr_pipe = 0; return -1; }                /* 시간 초과: 이 장은 버리고 이후는 메인이 직접 (칸은 다시 쓰지 않음) */
     if (!t->len) {                                      /* 칸 출력 자리가 모자랐던 장: 메인이 버퍼 끝까지 써서 다시 압축 */
@@ -164,7 +164,7 @@ static void vrec_frame(void)
     }
     if (slot) {
         memcpy(slot->ab, vrec_abuf, (size_t)vrec_an * 2); slot->an = vrec_an; slot->len = 0; slot->busy = 1;
-        slot->h = msx_job_post(vrec_job, slot);          /* -1 = 놀고 있는 일꾼 없음 → 메인이 지금 직접 */
+        slot->h = spc_job_post(vrec_job, slot);          /* -1 = 놀고 있는 일꾼 없음 → 메인이 지금 직접 */
         if (slot->h < 0) vrec_job(slot);
         vr_cnt++; vrec_an = 0;
         return;
@@ -191,12 +191,12 @@ static void vrec_start_rec(void)
     if (vrec_w < 64 || vrec_h < 64 || vrec_w * vrec_h * 3u > (2u << 20)) { toast(T(S_VID_NOMEM), 0); return; }
     vr_pipe = 0; vr_pool = 0; vr_head = vr_cnt = 0;                            /* 8.0.35: 일꾼이 지금 살아 있고 자리가 넉넉하면 압축을 일꾼에 */
     { uint8_t d[8 * 8 * 3] = { 0 }, o[2048]; jpeg_encode_rgb(d, 8, 8, 24, 80, o, (int)sizeof o); }   /* 압축표를 메인에서 먼저 만들어 둠 (일꾼들이 처음에 동시에 만들지 않게) */
-    if (msx_job_post && msx_job_wait) {
+    if (spc_job_post && spc_job_wait) {
         vr_rgbsz = (vrec_w * vrec_h * 3u + 63u) & ~63u;
         uint32_t pool = VR_K * 2u * vr_rgbsz;
         if (P.vbuf_size >= pool + VR_IDX_BYTES + (24u << 20)) {
-            int h = msx_job_post(vrec_probe, 0);                               /* 일꾼이 정말 돌고 있는지 한 번 확인 */
-            if (h >= 0 && msx_job_wait(h)) {
+            int h = spc_job_post(vrec_probe, 0);                               /* 일꾼이 정말 돌고 있는지 한 번 확인 */
+            if (h >= 0 && spc_job_wait(h)) {
                 vr_pool = pool; vr_pipe = 1;
                 uint8_t *base = P.vbuf + P.vbuf_size - VR_IDX_BYTES - pool;
                 for (int i = 0; i < VR_K; i++) { vr_slot[i].rgb = base + (uintptr_t)i * 2u * vr_rgbsz; vr_slot[i].out = vr_slot[i].rgb + vr_rgbsz; vr_slot[i].outmax = vr_rgbsz; vr_slot[i].busy = 0; vr_slot[i].h = -1; }

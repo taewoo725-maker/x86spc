@@ -5,7 +5,7 @@
  * spcbridge.h - SPC 머신을 x86MSX에서 물려받은 프런트엔드에 붙이는 다리 (docs/03 §3 X3)
  *
  * 프런트엔드(kernel/fe*.inc)는 MSX 구조체의 VDP 프레임버퍼·키 행렬·프레임 함수를 쓴다.
- * SPC 모드에서는 msx_run_frame() 이 spcbridge_run_frame() 으로 가서 Spc 를 한 프레임 돌리고,
+ * SPC 모드에서는 spc_run_frame() 이 spcbridge_run_frame() 으로 가서 Spc 를 한 프레임 돌리고,
  * MC6847 화면을 VDP 프레임버퍼(팔레트 번호, 가로 2배)로 내보낸다. 키는 (행, 비트) = (키보드 라인, 비트).
  * 프런트엔드가 기계 인터페이스로 정리되면(X3 후반) 이 다리는 사라진다.
  */
@@ -20,7 +20,7 @@ void spcbridge_reset(MSX *m);
 void spcbridge_run_frame(MSX *m);
 void spcbridge_key(MSX *m, int row, int bit, int down);
 int  spcbridge_active(const MSX *m);
-/* 프런트엔드가 테이프를 꽂았다(msx_tape_insert): 새 이미지를 처음부터 재생·녹음하도록 */
+/* 프런트엔드가 테이프를 꽂았다(spc_tape_insert): 새 이미지를 처음부터 재생·녹음하도록 */
 void spcbridge_tape_insert(MSX *m);
 
 /* 디스크(FDD) 확장 카드 (docs/04). setup 은 spcbridge_setup 뒤에, 카드 펌웨어 4096 바이트로 */

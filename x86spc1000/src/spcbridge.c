@@ -268,14 +268,14 @@ void spcbridge_run_frame(MSX *m)
     else if (m->tape) g_spc.tape_len = m->tape_size;
     if (m->tape && m->tape_pos != g_tape_pos_seen) spcm_tape_set_pos_bytes(&g_spc, m->tape_pos);
 
-    g_spc.psg.vol_tone = (uint8_t)m->ch_vol[MSX_CH_PSG];       /* 믹서 음량 */
-    g_spc.psg.vol_click = (uint8_t)m->ch_vol[MSX_CH_KEY];      /* 카세트 소리 크기 = 믹서 KEY 채널 */
+    g_spc.psg.vol_tone = (uint8_t)m->ch_vol[SPC_CH_PSG];       /* 믹서 음량 */
+    g_spc.psg.vol_click = (uint8_t)m->ch_vol[SPC_CH_KEY];      /* 카세트 소리 크기 = 믹서 KEY 채널 */
     g_spc.psg.buf_n = 0;
     spcm_run_frame(&g_spc);
     psg_sync(&g_spc.psg, g_spc.cpu.cycles);                     /* 프레임 끝까지 소리 만들기 */
-    {   /* 소리 → 프런트엔드: psg.buf(모노 합), out_l·out_r(좌우), lvl(계기). MSX 의 msx_run_frame 믹서와 같은 규칙 (PSG 만) */
+    {   /* 소리 → 프런트엔드: psg.buf(모노 합), out_l·out_r(좌우), lvl(계기). MSX 의 spc_run_frame 믹서와 같은 규칙 (PSG 만) */
         int n = g_spc.psg.buf_n < PSG_FRAME_MAX ? g_spc.psg.buf_n : PSG_FRAME_MAX;
-        int p = m->stereo ? m->pan[MSX_CH_PSG] : 0;
+        int p = m->stereo ? m->pan[SPC_CH_PSG] : 0;
         if (p > 100) p = 100;
         if (p < -100) p = -100;
         int gl = 256 * (100 - (p > 0 ? p : 0)) / 100, gr = 256 * (100 + (p < 0 ? p : 0)) / 100;
@@ -290,10 +290,10 @@ void spcbridge_run_frame(MSX *m)
             if (a > peak) peak = a;
         }
         m->psg.buf_n = n;
-        for (int c = 0; c < MSX_CH_N; c++) m->lvl[c] = 0;
+        for (int c = 0; c < SPC_CH_N; c++) m->lvl[c] = 0;
         m->psg.tone_seen = 0;
         if (g_spc.psg.tone_seen) {
-            m->lvl[MSX_CH_PSG] = (uint16_t)(peak > 65535 ? 65535 : peak);
+            m->lvl[SPC_CH_PSG] = (uint16_t)(peak > 65535 ? 65535 : peak);
             m->psg.tone_seen = 1;
         }
         m->chip_act = g_spc.psg.tone_seen ? 1 : 0;

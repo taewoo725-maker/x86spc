@@ -51,11 +51,11 @@ static uint8_t pv_cg[2048];
 static int pv_cg_ok;
 static void pv_grab_font(void)
 {
-    if (pv_cg_ok || !M || msx_peek(M, 0) != 0xF3) return;
-    uint16_t a = (uint16_t)(msx_peek(M, 4) | (msx_peek(M, 5) << 8));
+    if (pv_cg_ok || !M || spc_peek(M, 0) != 0xF3) return;
+    uint16_t a = (uint16_t)(spc_peek(M, 4) | (spc_peek(M, 5) << 8));
     if (a < 0x0100 || a > 0x3800) return;
     int any = 0;
-    for (int i = 0; i < 2048; i++) { pv_cg[i] = msx_peek(M, (uint16_t)(a + i)); if (i >= 0x41 * 8 && i < 0x42 * 8 && pv_cg[i]) any = 1; }
+    for (int i = 0; i < 2048; i++) { pv_cg[i] = spc_peek(M, (uint16_t)(a + i)); if (i >= 0x41 * 8 && i < 0x42 * 8 && pv_cg[i]) any = 1; }
     pv_cg_ok = any;
 }
 static void pv_cg_glyph(int draw, int x, int y, int code, int wd, int bold)

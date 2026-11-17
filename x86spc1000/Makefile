@@ -3,7 +3,7 @@
 # MSX1 에뮬레이터 - 호스트 빌드 (설계서 §11 2~6단계)
 CC      ?= gcc
 CFLAGS  ?= -O2 -std=c11 -Wall -Wextra
-CORE    = src/z80.c src/spc.c src/spcfdd.c src/spcvdp.c src/spcwav.c src/mc6847.c src/spcbridge.c src/d88.c src/vdp.c src/psg.c src/msx.c src/msxstate.c src/vsrc.c src/media.c src/status.c host/msx_host.c kernel/font_t9.c kernel/cp949_tab.c
+CORE    = src/z80.c src/spc.c src/spcfdd.c src/spcvdp.c src/spcwav.c src/mc6847.c src/spcbridge.c src/d88.c src/vdp.c src/psg.c src/msx.c src/msxstate.c src/vsrc.c src/media.c src/status.c host/spc_host.c kernel/font_t9.c kernel/cp949_tab.c
 # 저장소에는 DPC-200 롬이 없음 — 개인 시험 롬(tests/regress/local/machines/dpc200)이 있으면 그것으로
 PROFILE ?= $(if $(wildcard machines/DPC-200/200bios.rom),machines/DPC-200,$(if $(wildcard tests/regress/local/machines/dpc200/200bios.rom),tests/regress/local/machines/dpc200,machines/DPC-200))
 IMGPROFILE ?= machines/SPC-1000
@@ -19,7 +19,7 @@ build/diagtest: kernel/diag.c kernel/smbios.c kernel/diag.h kernel/smbios.h test
 	$(CC) $(CFLAGS) -o $@ kernel/diag.c kernel/smbios.c tests/diagtest.c
 
 build/mediatest: $(CORE) tests/mediatest.c src/*.h | build
-	$(CC) $(CFLAGS) -Isrc -Ihost -o $@ $(CORE) tests/mediatest.c -lm -lstdc++   # media.c 가 msx_dev 를 씀
+	$(CC) $(CFLAGS) -Isrc -Ihost -o $@ $(CORE) tests/mediatest.c -lm -lstdc++   # media.c 가 spc_dev 를 씀
 
 
 

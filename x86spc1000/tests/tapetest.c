@@ -2,7 +2,7 @@
 /* 도와준이: Lee.J.H */
 /* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* tapetest.c - 카세트 테이프: CSAVE → NEW → 되감기 → CLOAD, BLOAD"CAS:",R (DPC-200 BIOS) */
-#include "../host/msx_host.h"
+#include "../host/spc_host.h"
 #include <stdio.h>
 #include <string.h>
 static MSX m;
@@ -16,15 +16,15 @@ static void type_text(const char *t)                   /* BIOS 키 버퍼에 글
             uint16_t get = (uint16_t)(m.cpu.mem_read(m.cpu.ctx, 0xF3FA) | (m.cpu.mem_read(m.cpu.ctx, 0xF3FB) << 8));
             uint16_t put = (uint16_t)(m.cpu.mem_read(m.cpu.ctx, 0xF3F8) | (m.cpu.mem_read(m.cpu.ctx, 0xF3F9) << 8));
             if (get == put) break;
-            msx_run_frame(&m);
+            spc_run_frame(&m);
         }
         uint16_t n = 0;
         for (; *t && n < 30; t++, n++) m.cpu.mem_write(m.cpu.ctx, (uint16_t)(0xFBF0 + n), (uint8_t)(*t == '|' ? 13 : *t));
         m.cpu.mem_write(m.cpu.ctx, 0xF3F8, (uint8_t)((0xFBF0 + n) & 0xFF)); m.cpu.mem_write(m.cpu.ctx, 0xF3F9, (uint8_t)((0xFBF0 + n) >> 8));
         m.cpu.mem_write(m.cpu.ctx, 0xF3FA, 0xF0); m.cpu.mem_write(m.cpu.ctx, 0xF3FB, 0xFB);
-        for (int f = 0; f < 60; f++) msx_run_frame(&m);
+        for (int f = 0; f < 60; f++) spc_run_frame(&m);
     }
-    for (int f = 0; f < 120; f++) msx_run_frame(&m);
+    for (int f = 0; f < 120; f++) spc_run_frame(&m);
 }
 
 static int screen_has(const char *s)
@@ -42,9 +42,9 @@ int main(int argc, char **argv)
     const char *profile = argc > 1 ? argv[1] : "machines/DPC-200";
     char err[256]; int fails = 0, total = 0;
 #define CHECK(c, ...) do { total++; int ok_ = (c); fails += !ok_; printf("%s ", ok_ ? "PASS" : "FAIL"); printf(__VA_ARGS__); printf("\n"); } while (0)
-    if (msx_host_init(&m, profile, err, sizeof err)) { printf("init: %s\n", err); return 1; }
-    msx_tape_insert(&m, tape, 0, sizeof tape);
-    for (int f = 0; f < 400; f++) msx_run_frame(&m);
+    if (spc_host_init(&m, profile, err, sizeof err)) { printf("init: %s\n", err); return 1; }
+    spc_tape_insert(&m, tape, 0, sizeof tape);
+    for (int f = 0; f < 400; f++) spc_run_frame(&m);
     type_text("10 PRINT 123|csave\"TEST\"|");
     CHECK(m.tape_size > 16 && !memcmp(m.tape, hdr, 8), "CSAVE wrote a block with CAS header (%u bytes)", m.tape_size);
     int names = 0; for (uint32_t i = 0; i + 4 < m.tape_size; i++) if (!memcmp(m.tape + i, "TEST", 4)) names++;
@@ -69,7 +69,7 @@ int main(int argc, char **argv)
     tape[p++] = (uint8_t)end; tape[p++] = (uint8_t)(end >> 8);
     tape[p++] = (uint8_t)exec; tape[p++] = (uint8_t)(exec >> 8);
     memcpy(tape + p, code, sizeof code); p += sizeof code;
-    msx_tape_insert(&m, tape, p, sizeof tape);
+    spc_tape_insert(&m, tape, p, sizeof tape);
     m.cpu.mem_write(m.cpu.ctx, 0xE100, 0);
     type_text("bload\"cas:\",r|");
     CHECK(m.cpu.mem_read(m.cpu.ctx, 0xE100) == 0x5A, "BLOAD\"CAS:\",R loaded and ran machine code (E100h = %02X)", m.cpu.mem_read(m.cpu.ctx, 0xE100));

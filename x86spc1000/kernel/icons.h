@@ -2,8 +2,8 @@
 /* 도와준이: Lee.J.H */
 /* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* icons.h - 상태 표시 아이콘 */
-#ifndef MSX_ICONS_H
-#define MSX_ICONS_H
+#ifndef X86SPC_ICONS_H
+#define X86SPC_ICONS_H
 #include <stdint.h>
 enum { ICON_CAPS, ICON_KANA, ICON_FDD, ICON_CAS, ICON_HD, ICON_CART, ICON_SWITCH, ICON_MIXER, ICON_KEYBOARD, ICON_GEAR,
        ICON_PSG, ICON_SCC, ICON_PCM, ICON_MM, ICON_MA, ICON_MS, ICON_OPP, ICON_MIDI, ICON_HANGUL,

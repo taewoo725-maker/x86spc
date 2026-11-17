@@ -20,7 +20,7 @@ static const char *sel_lab_asp(int i) { return i == 0 ? T(S_ASPECT_SQ) : T(S_ASP
 static int sel_get_asp(void) { return aspect_mode == 2; }
 static void sel_set_asp(int v) { aspect_mode = v ? 2 : 0; sel_after_asp(); settings_changed(); }
 static const char *sel_lab_vsync(int i) { return i == 0 ? T(S_VSYNC_AUTO) : i == 1 ? "60 Hz" : "50 Hz"; }
-static const char *sel_lab_vsrc(int i) { return i == 0 ? T(S_VSRC_AUTO) : i <= VSRC_N ? msx_vsrc[i - 1].name : i == VSRC_N + 1 ? T(S_VSRC_BLEND) : T(S_VSRC_SIDE); }   /* 겹치기·나란히 (V9990 이 꽂혀 있을 때) */
+static const char *sel_lab_vsrc(int i) { return i == 0 ? T(S_VSRC_AUTO) : i <= VSRC_N ? spc_vsrc[i - 1].name : i == VSRC_N + 1 ? T(S_VSRC_BLEND) : T(S_VSRC_SIDE); }   /* 겹치기·나란히 (V9990 이 꽂혀 있을 때) */
 static int sel_n_vsrc(void) { return VSRC_N + 1 + (M && 0 ? 2 : 0); }   /* 화면 소스: 자동 + src/vsrc.h 의 소스들 */
 static int sel_get_vsrc(void) { return vsrc_pref + 1; }
 static void sel_set_vsrc(int v) { vsrc_pref = v - 1; force_redraw = 1; margin_bd = -1; settings_changed(); }
@@ -94,10 +94,10 @@ static void sl_scan_slide(uint32_t f)
 static void sl_z80_item(char *tv, int n, int *pos)             /* 최대 속도·배수가 Z-80·R800 두 게이지에 함께 보임 (turbo R가 아니면 Z-80만) */
 {
     tv[0] = 0;
-    if (speed_max) { if (msx_dev(M, MDEV_S1990)) str_append(tv, (size_t)n, "Z80 "); str_append(tv, (size_t)n, T(S_OV_XMAX)); }
+    if (speed_max) { if (spc_dev(M, MDEV_S1990)) str_append(tv, (size_t)n, "Z80 "); str_append(tv, (size_t)n, T(S_OV_XMAX)); }
     else {
         uint32_t khz = 3579u * (uint32_t)speed / 100;
-        if (msx_dev(M, MDEV_S1990)) str_append(tv, (size_t)n, "Z80 ");
+        if (spc_dev(M, MDEV_S1990)) str_append(tv, (size_t)n, "Z80 ");
         num_append(tv, (size_t)n, khz / 1000, 0, ' '); str_append(tv, (size_t)n, ".");
         num_append(tv, (size_t)n, khz % 1000, 3, '0'); str_append(tv, (size_t)n, " MHz (");
         num_append(tv, (size_t)n, (uint32_t)speed, 0, ' '); str_append(tv, (size_t)n, "%)");

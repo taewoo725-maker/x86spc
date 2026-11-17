@@ -2,8 +2,8 @@
 /* 도와준이: Lee.J.H */
 /* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* png.h - 아이콘용 작은 PNG 해독 (16 x 16 모양으로) */
-#ifndef MSX_PNG_H
-#define MSX_PNG_H
+#ifndef X86SPC_PNG_H
+#define X86SPC_PNG_H
 #include <stdint.h>
 /* PNG를 16x16 모양으로: 투명도가 있으면 불투명한 점, 없으면 어두운 점(밝기 < 128)이 '#'.
  * 크기가 다르면 16x16으로 줄여 씀. 성공 0 */

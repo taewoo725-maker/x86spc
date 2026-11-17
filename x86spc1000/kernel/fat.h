@@ -5,8 +5,8 @@
  * fat.h - FAT16/FAT32 읽기·쓰기 (파일 만들기·덮어쓰기·폴더 만들기, 긴 이름)
  * 섹터 읽기 함수를 받아 쓰므로 호스트에서 이미지 파일로 시험할 수 있다 (tests/fattest.c).
  */
-#ifndef MSX_FAT_H
-#define MSX_FAT_H
+#ifndef X86SPC_FAT_H
+#define X86SPC_FAT_H
 #include <stdint.h>
 
 /* lba부터 count(<=64)섹터를 buf로. 성공 0 */

@@ -434,7 +434,7 @@ int main(void)
             if ((fi = fopen(ip, "wb"))) { fputs(buf, fi); fclose(fi); }
         }
     }
-    if (getenv("FEPAR")) { extern int (*msx_job_post)(void (*)(void *), void *); extern int (*msx_job_wait)(int); msx_job_post = h_job_post; msx_job_wait = h_job_wait; }   /* 8.0.25 */
+    if (getenv("FEPAR")) { extern int (*spc_job_post)(void (*)(void *), void *); extern int (*spc_job_wait)(int); spc_job_post = h_job_post; spc_job_wait = h_job_wait; }   /* 8.0.25 */
     fe_set_default_machine(getenv("MACHINE") ? getenv("MACHINE") : DEFAULT_MACHINE);   /* x86spc1000: UEFI 플랫폼과 같게 (카드 이름) */
     fe_init(&d, &p, &m, FE_ROMS, FE_DISP_STORE " > ROMS");
     fe_restore();
@@ -461,7 +461,7 @@ int main(void)
         if (getenv("WATCHV")) { static uint8_t pv[4]; if (memcmp(pv, m.vdp.vram + 0x7600, 4)) { printf("WV f%d %02X %02X %02X %02X reg14=%02X\n", f, m.vdp.vram[0x7600], m.vdp.vram[0x7601], m.vdp.vram[0x7602], m.vdp.vram[0x7603], m.vdp.reg[14]); memcpy(pv, m.vdp.vram + 0x7600, 4); } }
         if (getenv("P1WATCH")) { static uint32_t ph = 0; uint32_t h = 2166136261u; for (int a = 32768; a < 65536; a++) h = (h ^ m.vdp.vram[a]) * 16777619u; if (h != ph) { int nz = 0; for (int a = 32768; a < 65536; a++) nz += m.vdp.vram[a] != 0; printf("P1 f%d nz=%d R0=%02X R1=%02X R2=%02X R25=%02X R26=%02X\n", f, nz, m.vdp.reg[0], m.vdp.reg[1], m.vdp.reg[2], m.vdp.reg[25], m.vdp.reg[26]); ph = h; } }
         if (getenv("WATCHFF")) { int c0 = 0, c1 = 0; for (int r = 20; r < 60; r++) for (int x = 0; x < 128; x++) { c0 += m.vdp.vram[r * 128 + x] == 0xFF; c1 += m.vdp.vram[32768 + r * 128 + x] == 0xFF; } static int p0 = -1, p1 = -1; if (c0 != p0 || c1 != p1) { if (f > 2500) printf("FF f%d p0=%d p1=%d r2=%02X\n", f, c0, c1, m.vdp.reg[2]); p0 = c0; p1 = c1; } }
-        if (getenv("MEMDUMP_F") && (int)m.frame == atoi(getenv("MEMDUMP_F"))) { FILE *vf = fopen(getenv("MEMDUMP"), "wb"); if (vf) { for (int a = 0; a < 65536; a++) fputc(msx_mem_read(&m, (uint16_t)a), vf); fclose(vf); } }
+        if (getenv("MEMDUMP_F") && (int)m.frame == atoi(getenv("MEMDUMP_F"))) { FILE *vf = fopen(getenv("MEMDUMP"), "wb"); if (vf) { for (int a = 0; a < 65536; a++) fputc(spc_mem_read(&m, (uint16_t)a), vf); fclose(vf); } }
         if (getenv("VRAMDUMP_F") && (int)m.frame == atoi(getenv("VRAMDUMP_F")) && getenv("VRAMDUMP2")) { FILE *vf = fopen(getenv("VRAMDUMP2"), "wb"); if (vf) { fwrite(m.vdp.vram, 1, 131072, vf); fwrite(m.vdp.reg, 1, 64, vf); fwrite(m.vdp.palette, 1, 48, vf); fclose(vf); } }
         if (getenv("DISKSEQ") && f >= 10 && f % 10 == 0 && f <= 10 + 10 * atoi(getenv("DISKSEQ"))) { printf("disk[%d]: %s\n", (f - 10) / 10, fe_test_disk_path(0)); if (f < 10 + 10 * atoi(getenv("DISKSEQ"))) fe_test_action("disknext"); }
         if (getenv("FEACT2") && f == (getenv("FEACT2_F") ? atoi(getenv("FEACT2_F")) : 200)) fe_test_action(getenv("FEACT2"));   /* 4.0.31: 두 번째 동작 (다시 열기 시험) */
@@ -504,25 +504,25 @@ int main(void)
         }
         if (getenv("FETAPE") && f == 2) {   /* 4.0.34: 테이프 넣기 시험 */
             static uint8_t tb[1u << 20]; FILE *q = fopen(getenv("FETAPE"), "rb");
-            if (q) { size_t n = fread(tb, 1, sizeof tb, q); fclose(q); msx_tape_insert(&m, tb, (uint32_t)n, sizeof tb); }
+            if (q) { size_t n = fread(tb, 1, sizeof tb, q); fclose(q); spc_tape_insert(&m, tb, (uint32_t)n, sizeof tb); }
         }
         if (getenv("FETYPE") && f == (getenv("FETYPE_F") ? atoi(getenv("FETYPE_F")) : 250)) {   /* 4.0.34: 키 버퍼에 글자 넣기 */
             const char *t = getenv("FETYPE"); int n = (int)strlen(t); if (n > 38) n = 38;
-            for (int i = 0; i < n; i++) msx_mem_write(&m, (uint16_t)(0xFBF0 + i), (uint8_t)(t[i] == '|' ? 13 : t[i]));
-            msx_mem_write(&m, 0xF3FA, 0xF0); msx_mem_write(&m, 0xF3FB, 0xFB);
-            msx_mem_write(&m, 0xF3F8, (uint8_t)(0xF0 + n)); msx_mem_write(&m, 0xF3F9, 0xFB);
+            for (int i = 0; i < n; i++) spc_mem_write(&m, (uint16_t)(0xFBF0 + i), (uint8_t)(t[i] == '|' ? 13 : t[i]));
+            spc_mem_write(&m, 0xF3FA, 0xF0); spc_mem_write(&m, 0xF3FB, 0xFB);
+            spc_mem_write(&m, 0xF3F8, (uint8_t)(0xF0 + n)); spc_mem_write(&m, 0xF3F9, 0xFB);
         }
         struct timespec a, b; clock_gettime(CLOCK_MONOTONIC, &a);
         fe_frame();
         if (getenv("TAPEMOT") && f % 100 == 0) printf("f%d motor %d pos %u/%u pc %04X\n", f, m.tape_motor, m.tape_pos, m.tape_size, m.cpu.pc);
         if (getenv("PCLOW") && m.cpu.pc < 0x0600 && f % 10 == 0) printf("f%d pc %04X sp %04X\n", f, m.cpu.pc, m.cpu.sp.w);
-        if (getenv("RAMDUMP") && f == total - 2) { FILE *q = fopen(getenv("RAMDUMP"), "wb"); if (q) { for (unsigned a = 0; a < 65536; a++) fputc(msx_peek(&m, (uint16_t)a), q); fclose(q); } }   /* 4.0.9 */
+        if (getenv("RAMDUMP") && f == total - 2) { FILE *q = fopen(getenv("RAMDUMP"), "wb"); if (q) { for (unsigned a = 0; a < 65536; a++) fputc(spc_peek(&m, (uint16_t)a), q); fclose(q); } }   /* 4.0.9 */
         if (getenv("VRAMDUMP") && f == total - 2) { FILE *q = fopen(getenv("VRAMDUMP"), "wb"); if (q) { fwrite(m.vdp.vram, 1, 16384, q); fclose(q); } }   /* 4.0.10 */
-        if (getenv("PEEKA") && f % 100 == 0) { unsigned a = (unsigned)strtol(getenv("PEEKA"), 0, 16); printf("f%d peek %04X = %02X\n", f, a, msx_peek(&m, (uint16_t)a)); }   /* 4.0.9 */
+        if (getenv("PEEKA") && f % 100 == 0) { unsigned a = (unsigned)strtol(getenv("PEEKA"), 0, 16); printf("f%d peek %04X = %02X\n", f, a, spc_peek(&m, (uint16_t)a)); }   /* 4.0.9 */
         if (getenv("DUMPAT") && f == atoi(getenv("DUMPAT"))) {   /* 3.4.4: 레지스터와 PC 둘레 */
             printf("PC %04X SP %04X AF %04X BC %04X DE %04X HL %04X IX %04X IY %04X\n", m.cpu.pc, m.cpu.sp.w, m.cpu.af.w, m.cpu.bc.w, m.cpu.de.w, m.cpu.hl.w, m.cpu.ix.w, m.cpu.iy.w);
-            for (int r = -16; r < 32; r++) printf("%02X%s", msx_peek(&m, (uint16_t)(m.cpu.pc + r)), r == -1 ? " | " : " ");
-            printf("\nstack:"); for (int r = 0; r < 16; r += 2) printf(" %04X", msx_peek(&m, (uint16_t)(m.cpu.sp.w + r)) | msx_peek(&m, (uint16_t)(m.cpu.sp.w + r + 1)) << 8);
+            for (int r = -16; r < 32; r++) printf("%02X%s", spc_peek(&m, (uint16_t)(m.cpu.pc + r)), r == -1 ? " | " : " ");
+            printf("\nstack:"); for (int r = 0; r < 16; r += 2) printf(" %04X", spc_peek(&m, (uint16_t)(m.cpu.sp.w + r)) | spc_peek(&m, (uint16_t)(m.cpu.sp.w + r + 1)) << 8);
             printf("\n");
         }
         clock_gettime(CLOCK_MONOTONIC, &b);

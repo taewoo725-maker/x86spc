@@ -2,8 +2,8 @@
 /* 도와준이: Lee.J.H */
 /* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* font.h - 화면 글꼴 (Galmuri, SIL OFL). UTF-8 문자열을 그린다. */
-#ifndef MSX_FONT_H
-#define MSX_FONT_H
+#ifndef X86SPC_FONT_H
+#define X86SPC_FONT_H
 #include <stdint.h>
 
 typedef struct { uint32_t cp; uint32_t off; uint8_t adv, bpr; } FontGlyph;

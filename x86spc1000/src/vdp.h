@@ -8,8 +8,8 @@
  * 프레임 버퍼는 512 x 212. 256폭 모드는 픽셀을 두 번 쓴다.
  * 줄마다 line_direct[y]가 1이면 그 줄 값은 SCREEN 8 직접 색(GRB 3:3:2), 0이면 팔레트 번호(0~15).
  */
-#ifndef MSX_VDP_H
-#define MSX_VDP_H
+#ifndef X86SPC_VDP_H
+#define X86SPC_VDP_H
 
 #include <stdint.h>
 #include <stddef.h>

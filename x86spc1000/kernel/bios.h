@@ -2,8 +2,8 @@
 /* 도와준이: Lee.J.H */
 /* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* bios.h - 레거시: 보호 모드에서 실모드 BIOS 인터럽트 호출 (boot/thunk.asm) */
-#ifndef MSX_BIOS_H
-#define MSX_BIOS_H
+#ifndef X86SPC_BIOS_H
+#define X86SPC_BIOS_H
 #include <stdint.h>
 
 typedef struct __attribute__((packed)) {

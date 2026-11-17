@@ -66,7 +66,7 @@ static int state_save_to_x(const char *path, int cfg_only)   /* cfg_only = 8.0.1
     uint8_t *b = P.scratch;
     StHeader *h = &st_hh;
     memset(h, 0, sizeof *h);
-    copy_str(h->build, sizeof h->build, MSXEMU_VERSION);
+    copy_str(h->build, sizeof h->build, SPCEMU_VERSION);
     copy_str(h->machine, sizeof h->machine, machine_name);
     for (int d = 0; d < 2; d++) {
         if (disk_size[d]) { copy_str(h->disk_path[d], sizeof h->disk_path[d], disk_path[d]); copy_str(h->disk_name[d], sizeof h->disk_name[d], disk_name[d]); }
@@ -82,7 +82,7 @@ static int state_save_to_x(const char *path, int cfg_only)   /* cfg_only = 8.0.1
     if (!k) return -1;
     len += k;
     if (!cfg_only) {
-        if (!(k = msx_st_save(M, b + len, ST_BLOB_MAX - len))) return -1;
+        if (!(k = spc_st_save(M, b + len, ST_BLOB_MAX - len))) return -1;
         len += k;
     }
     if (P.create(path, 0) || P.write_file(path, b, len)) return -1;
@@ -106,8 +106,8 @@ static int state_load_from(const char *path, char *err, int errlen)
     if (!hp || hv != ST_FEHD_VER || hl > sizeof(StHeader)) { copy_str(err, errlen, "not a state file"); return -1; }
     StHeader *h = &st_hh;
     memset(h, 0, sizeof *h); memcpy(h, hp, hl);
-    const uint8_t *ck = b + 8; uint32_t cl = size - 8;      /* 기계 덩이들 (FEHD 는 msx_st_load 가 모르는 덩이로 건너뜀) */
-    if (!st_cfg_only && msx_st_check(ck, cl)) {                             /* 기계 뼈대(CORE)가 다른 빌드 — 기종·매체를 바꾸기 전에 */
+    const uint8_t *ck = b + 8; uint32_t cl = size - 8;      /* 기계 덩이들 (FEHD 는 spc_st_load 가 모르는 덩이로 건너뜀) */
+    if (!st_cfg_only && spc_st_check(ck, cl)) {                             /* 기계 뼈대(CORE)가 다른 빌드 — 기종·매체를 바꾸기 전에 */
         copy_str(err, errlen, T(S_ST_OTHER_VER)); str_append(err, errlen, " ("); str_append(err, errlen, h->build); str_append(err, errlen, ")");
         return -1;
     }
@@ -134,14 +134,14 @@ static int state_load_from(const char *path, char *err, int errlen)
         if (!tape_load_file(h->tape_path, &ts, 0, 0, 1)) {
             copy_str(tape_path, sizeof tape_path, h->tape_path);
             copy_str(tape_name, sizeof tape_name, h->tape_name);
-            msx_tape_insert(M, tape_buf, ts, TAPE_MAX);
+            spc_tape_insert(M, tape_buf, ts, TAPE_MAX);
         }
     }
     /* 8.0.50: x86wifi(무선랜) 카트리지가 꽂혀 있으면 켤 때·기종 바꿀 때 이어하기에서도 MSX 본체 상태(CPU·RAM·VDP 등)는 되살리지 않고 새로 부팅한다.
      * 설정·카트리지·디스크 같은 나머지는 그대로 복원. 롬팩 INIT(IP 기다리기·F2 안내 화면·시계 맞춤)이 돌아야 하기 때문. 저장 번호 168 = NET_CODE_WIFI */
     if (st_cfg_only) { st_skip[0] = 0; power_on(); }
     else { char *sk = st_skip;
-      if (msx_st_load(M, ck, cl, sk, sizeof st_skip)) { copy_str(err, errlen, T(S_ST_OTHER_VER)); str_append(err, errlen, " ("); str_append(err, errlen, h->build); str_append(err, errlen, ")"); return -1; }
+      if (spc_st_load(M, ck, cl, sk, sizeof st_skip)) { copy_str(err, errlen, T(S_ST_OTHER_VER)); str_append(err, errlen, " ("); str_append(err, errlen, h->build); str_append(err, errlen, ")"); return -1; }
     }
     rtc_sync(1);
     pana_front = h->pana_front; pana_pause = h->pana_pause;
@@ -771,7 +771,7 @@ static void recent_open(int k, int i)
         if (tape_load_file(path, &ts, 0, 0, 0)) { if (!is_zip(path)) toast(T(S_LOAD_ERROR), name); return; }
         copy_str(tape_path, sizeof tape_path, path);
         copy_str(tape_name, sizeof tape_name, name);
-        msx_tape_insert(M, tape_buf, ts, TAPE_MAX);
+        spc_tape_insert(M, tape_buf, ts, TAPE_MAX);
         tape_db_lookup(ts);
         recent_add(2, path, name);
     }

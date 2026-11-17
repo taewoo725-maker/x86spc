@@ -61,15 +61,15 @@ def finish(name, rgb, a, shadow, width, extra=None):
     return (x0, y0, sc), res.shape
 
 for f, o, wd in (("f10_diskdrive.png", "drive.png", 720), ("f10_floppy.png", "drivefd.png", 720), ("f10_harddisk.png", "hd.png", 720),
-                 ("f10_midi.png", "midi.png", 860), ("f10_gm.png", "gm.png", 860), ("msx_joystick.png", "joystick.png", 460)):
+                 ("f10_midi.png", "midi.png", 860), ("f10_gm.png", "gm.png", 860), ("spc_joystick.png", "joystick.png", 460)):
     rgb, a = cutout(f)
-    sh = add_shadow(rgb, a) if f != "msx_joystick.png" else add_shadow(rgb, a, 0.03, 0.02, 0.28)
+    sh = add_shadow(rgb, a) if f != "spc_joystick.png" else add_shadow(rgb, a, 0.03, 0.02, 0.28)
     m, shp = finish(o, rgb, a, sh, wd)
     print(o, shp, m)
 
 # ---- 모니터: 화면 자리를 투명하게 (그 자리에 실제 MSX 화면을 그림), 살짝 유리 반사 ----
 def monitor():
-    im = cv2.imread(os.path.join(src, "msx_monitor_transparent.png"), cv2.IMREAD_UNCHANGED).astype(np.float32)   # BGRA
+    im = cv2.imread(os.path.join(src, "spc_monitor_transparent.png"), cv2.IMREAD_UNCHANGED).astype(np.float32)   # BGRA
     h, w = im.shape[:2]
     X0, X1, Y0, Y1 = 516, 1883, 396, 1418                                  # 파란 화면 상자 (원본 픽셀, 둥근 모서리 포함)
     rr = 96
@@ -105,7 +105,7 @@ def monitor():
 
 # ---- 본체(기본): 꽂혀 있던 롬 카트리지를 지우고 윗면을 이어 붙임 ----
 def computer():
-    c = cv2.imread(os.path.join(src, "msx_computer_transparent.png"), cv2.IMREAD_UNCHANGED)
+    c = cv2.imread(os.path.join(src, "spc_computer_transparent.png"), cv2.IMREAD_UNCHANGED)
     TOP = 1001                                                             # 본체 윗면 시작 줄
     cx0, cx1, cy1 = 2080, 2430, 1040                                       # 카트리지가 가린 자리
     patch = c[TOP:cy1, 1650 - 0:1650 + (cx1 - cx0)].copy()                 # 첫 슬롯 둘레를 옮겨 둘째 슬롯 자리를 채움

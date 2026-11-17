@@ -21,8 +21,8 @@ typedef struct {
     uint8_t prio;                       /* 자동: 내보내는 것 중 큰 것 */
 } VSrcInfo;
 
-extern const VSrcInfo msx_vsrc[VSRC_N];
+extern const VSrcInfo spc_vsrc[VSRC_N];
 
 /* 보일 소스: pref < 0 = 자동, 아니면 그 소스 (없으면 자동) */
-int msx_vsrc_pick(const MSX *m, int pref);
+int spc_vsrc_pick(const MSX *m, int pref);
 #endif
