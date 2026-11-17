@@ -8,15 +8,15 @@
  */
 #ifndef VSRC_H
 #define VSRC_H
-#include "msx.h"
+#include "spcfront.h"
 
 typedef enum { VSRC_VDP, VSRC_V9990, VSRC_V9968, VSRC_N } VSrcId;
 
 typedef struct {
     const char *key;                    /* ini 값 (VideoSource=) */
     const char *name;                   /* 화면에 보일 이름 */
-    int (*present)(const MSX *m);       /* 장치가 있나 (꽂혀 있나) */
-    int (*active)(const MSX *m);        /* 지금 화면을 내보내나 (자동일 때 이것으로 고름) */
+    int (*present)(const SpcFront *m);       /* 장치가 있나 (꽂혀 있나) */
+    int (*active)(const SpcFront *m);        /* 지금 화면을 내보내나 (자동일 때 이것으로 고름) */
     uint8_t aspect43;                   /* 1 = 4:3 화면 (MSX 화면 비율이 아님) */
     uint8_t prio;                       /* 자동: 내보내는 것 중 큰 것 */
 } VSrcInfo;
@@ -24,5 +24,5 @@ typedef struct {
 extern const VSrcInfo spc_vsrc[VSRC_N];
 
 /* 보일 소스: pref < 0 = 자동, 아니면 그 소스 (없으면 자동) */
-int spc_vsrc_pick(const MSX *m, int pref);
+int spc_vsrc_pick(const SpcFront *m, int pref);
 #endif

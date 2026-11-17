@@ -5,7 +5,7 @@
 #include "../host/spc_host.h"
 #include <stdio.h>
 #include <string.h>
-static MSX m;
+static SpcFront m;
 static uint8_t tape[65536];
 static const uint8_t hdr[8] = { 0x1F, 0xA6, 0xDE, 0xBA, 0xCC, 0x13, 0x7D, 0x74 };
 

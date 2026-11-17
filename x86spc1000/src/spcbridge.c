@@ -42,7 +42,7 @@ static uint8_t rgb_to_index(uint32_t c)
     return 8;
 }
 
-int spcbridge_active(const MSX *m) { return m->spc_on; }
+int spcbridge_active(const SpcFront *m) { return m->spc_on; }
 
 /* 프런트엔드가 MSX 의 메모리·CPU 콜백을 건드려도 안전하도록(BASIC 텍스트 변환·프린터 보기 등) SPC 메모리를 보여 준다 */
 static uint8_t br_mem_read(void *ctx, uint16_t a) { (void)ctx; return g_spc.ipl ? g_spc.rom[a & 0x7FFF] : g_spc.ram[a]; }
@@ -50,7 +50,7 @@ static void br_mem_write(void *ctx, uint16_t a, uint8_t v) { (void)ctx; g_spc.ra
 static uint8_t br_io_read(void *ctx, uint16_t p) { (void)ctx; (void)p; return 0xFF; }
 static void br_io_write(void *ctx, uint16_t p, uint8_t v) { (void)ctx; (void)p; (void)v; }
 
-int spcbridge_setup(MSX *m, const uint8_t *rom, uint32_t rom_n, const uint8_t *font, uint32_t font_n)
+int spcbridge_setup(SpcFront *m, const uint8_t *rom, uint32_t rom_n, const uint8_t *font, uint32_t font_n)
 {
     spcm_init(&g_spc, SPC_MODEL_1000);
     g_fdd_on = 0; g_card_on = 0; g_card_shown = 0;
@@ -68,7 +68,7 @@ int spcbridge_setup(MSX *m, const uint8_t *rom, uint32_t rom_n, const uint8_t *f
     return 1;
 }
 
-int spcbridge_fdd_setup(MSX *m, const uint8_t *rom, uint32_t rom_n)
+int spcbridge_fdd_setup(SpcFront *m, const uint8_t *rom, uint32_t rom_n)
 {
     (void)m;
     g_fdd_on = 0;
@@ -78,14 +78,14 @@ int spcbridge_fdd_setup(MSX *m, const uint8_t *rom, uint32_t rom_n)
     g_fdd_on = 1;
     return 1;
 }
-int spcbridge_vdp_setup(MSX *m)
+int spcbridge_vdp_setup(SpcFront *m)
 {
     (void)m;
     spcvdp_attach(&g_spc, &g_card);
     g_card_on = 1;
     return 1;
 }
-int spcbridge_vdp_present(const MSX *m) { return m->spc_on && g_card_on; }
+int spcbridge_vdp_present(const SpcFront *m) { return m->spc_on && g_card_on; }
 void spcbridge_set_display(int mode) { g_disp = mode < 0 || mode > 2 ? 0 : mode; }
 int spcbridge_get_display(void) { return g_disp; }
 int spcbridge_card_shown(void) { return g_card_on && g_card_shown; }
@@ -127,18 +127,18 @@ static void present_card(VDP *v, const VDP *c)
     v->pal_dirty = 1;
 }
 
-int spcbridge_fdd_present(const MSX *m) { return m->spc_on && g_fdd_on; }
-int spcbridge_disk_insert(MSX *m, int d, uint8_t *data, uint32_t size, int wp)
+int spcbridge_fdd_present(const SpcFront *m) { return m->spc_on && g_fdd_on; }
+int spcbridge_disk_insert(SpcFront *m, int d, uint8_t *data, uint32_t size, int wp)
 {
     (void)m;
     return g_fdd_on ? spcfdd_insert(&g_fdd, d & 1, data, size, wp) : 0;
 }
-void spcbridge_disk_eject(MSX *m, int d) { (void)m; if (g_fdd_on) spcfdd_eject(&g_fdd, d & 1); }
-int spcbridge_disk_dirty(const MSX *m, int d) { (void)m; return g_fdd_on && g_fdd.drv[d & 1].dirty; }
-void spcbridge_disk_clean(MSX *m, int d) { (void)m; if (g_fdd_on) g_fdd.drv[d & 1].dirty = 0; }
-int spcbridge_fdd_busy(const MSX *m) { (void)m; return g_fdd_on && g_fdd.motor; }
+void spcbridge_disk_eject(SpcFront *m, int d) { (void)m; if (g_fdd_on) spcfdd_eject(&g_fdd, d & 1); }
+int spcbridge_disk_dirty(const SpcFront *m, int d) { (void)m; return g_fdd_on && g_fdd.drv[d & 1].dirty; }
+void spcbridge_disk_clean(SpcFront *m, int d) { (void)m; if (g_fdd_on) g_fdd.drv[d & 1].dirty = 0; }
+int spcbridge_fdd_busy(const SpcFront *m) { (void)m; return g_fdd_on && g_fdd.motor; }
 
-int spcbridge_st_get(const MSX *m, int which, const void **p, uint32_t *n)
+int spcbridge_st_get(const SpcFront *m, int which, const void **p, uint32_t *n)
 {
     if (!m->spc_on) return 0;
     if (which == 0) { *p = &g_spc; *n = (uint32_t)sizeof g_spc; return 1; }
@@ -173,7 +173,7 @@ static void z80_keep(Z80 *dst, const Z80 *old)      /* 콜백·메모리 표는 
     dst->io_read = old->io_read; dst->io_write = old->io_write;
 }
 
-int spcbridge_st_put(MSX *m, int which, const uint8_t *p, uint32_t n)
+int spcbridge_st_put(SpcFront *m, int which, const uint8_t *p, uint32_t n)
 {
     if (!m->spc_on) return 0;
     if (which == 0) {
@@ -209,14 +209,14 @@ int spcbridge_st_put(MSX *m, int which, const uint8_t *p, uint32_t n)
     return 0;
 }
 
-void spcbridge_st_missing(MSX *m, int which)
+void spcbridge_st_missing(SpcFront *m, int which)
 {
     (void)m;
     if (which == 1 && g_fdd_on) spcfdd_reset(&g_fdd);
     if (which == 2 && g_card_on) spcvdp_reset(&g_card);
 }
 
-void spcbridge_reset(MSX *m)
+void spcbridge_reset(SpcFront *m)
 {
     spcm_reset(&g_spc);
     if (g_card_on) spcvdp_reset(&g_card);
@@ -237,20 +237,20 @@ void spcbridge_reset(MSX *m)
     g_pal_sent = 1;
 }
 
-void spcbridge_tape_insert(MSX *m)
+void spcbridge_tape_insert(SpcFront *m)
 {
     spcm_tape_insert(&g_spc, m->tape, m->tape_size);
     g_tape_pos_seen = 0;
     m->tape_pos = 0;
 }
 
-void spcbridge_key(MSX *m, int row, int bit, int down)
+void spcbridge_key(SpcFront *m, int row, int bit, int down)
 {
     (void)m;
     spcm_key(&g_spc, row, bit, down);
 }
 
-void spcbridge_run_frame(MSX *m)
+void spcbridge_run_frame(SpcFront *m)
 {
     VDP *v = &m->vdp;
     /* 프런트엔드가 켤 때 기본 팔레트로 덮어써도 매 프레임 SPC 팔레트로 되돌림 */

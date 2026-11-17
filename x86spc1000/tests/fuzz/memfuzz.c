@@ -11,7 +11,7 @@ static uint32_t rs; static uint32_t rnd(void) { rs ^= rs << 13; rs ^= rs >> 17; 
 static uint8_t rom[8u << 20];
 int main(int argc, char **argv)
 {
-    static MSX m; char err[256]; setvbuf(stdout, 0, _IONBF, 0); const char *skip = getenv("SKIP");
+    static SpcFront m; char err[256]; setvbuf(stdout, 0, _IONBF, 0); const char *skip = getenv("SKIP");
     int nmap = MAPPER_COUNT;
     for (int mp = 0; mp < nmap; mp++) {
         for (int sz = 0; sz < 3; sz++) {

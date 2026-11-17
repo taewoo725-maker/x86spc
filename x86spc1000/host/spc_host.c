@@ -11,7 +11,7 @@
 
 #include "../src/spcbridge.h"
 /* SPC-1000: 프로필 폴더의 spcall.rom (+ MC6847.ROM 글꼴)으로 켠다. 폴더 이름에 SPC 가 들어 있으면 이 길 */
-static int host_spc(MSX *m, const char *dir, char *err, size_t errlen)
+static int host_spc(SpcFront *m, const char *dir, char *err, size_t errlen)
 {
     static uint8_t rom[32768 + 1], font[1024];
     char p[512]; size_t rn = 0, fn = 0;
@@ -25,12 +25,12 @@ static int host_spc(MSX *m, const char *dir, char *err, size_t errlen)
     for (int c = 0; c < SPC_CH_N; c++) m->ch_vol[c] = spc_ch_info[c].def_vol;
     return 0;
 }
-int spc_host_init(MSX *m, const char *profile_dir, char *err, size_t errlen)
+int spc_host_init(SpcFront *m, const char *profile_dir, char *err, size_t errlen)
 {
     return host_spc(m, profile_dir, err, errlen);   /* SPC-1000 만: 폴더의 spcall.rom 으로 켠다 */
 }
 
-void spc_host_free(MSX *m)
+void spc_host_free(SpcFront *m)
 {
     (void)m;
 }

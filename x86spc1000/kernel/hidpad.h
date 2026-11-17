@@ -23,7 +23,7 @@ typedef struct {
     int nbtn;
 } HidPad;
 
-/* MSX 조이스틱 비트 (msx.h joy[]와 같음) + 추가 버튼 */
+/* MSX 조이스틱 비트 (spcfront.h joy[]와 같음) + 추가 버튼 */
 #define PAD_UP     0x01
 #define PAD_DOWN   0x02
 #define PAD_LEFT   0x04

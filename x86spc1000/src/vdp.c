@@ -9,12 +9,12 @@
  *   G4 = M3+M4 (SCREEN 5), G5 = M5 (6), G6 = M3+M5 (7), G7 = M3+M4+M5 (8)
  * VRAM은 모든 모드에서 CPU가 보는 논리 주소 그대로 둔다 (G6/G7 인터리브는 흉내 내지 않음).
  * 명령 엔진: 결과는 바로 VRAM 에 쓰지만, "명령 시간 흉내"(속성 ▶ 비디오 VDP 명령 타이밍, 기본 켬)이면
- *   CE(실행 중) 비트가 실기만큼 오래 서 있다 (msx.c vdp_cmd_end). CPU 전송 명령 HMMC/LMMC/LMCM 은 바이트마다 진행.
+ *   CE(실행 중) 비트가 실기만큼 오래 서 있다 (spcfront.c vdp_cmd_end). CPU 전송 명령 HMMC/LMMC/LMCM 은 바이트마다 진행.
  *
- * 버스 흐름: CPU OUT/IN → msx.c I/O 버스 → 98h vdp_write_data / vdp_read_data (VRAM, 주소 자동 증가)
+ * 버스 흐름: CPU OUT/IN → spcfront.c I/O 버스 → 98h vdp_write_data / vdp_read_data (VRAM, 주소 자동 증가)
  *                                         → 99h vdp_write_ctrl (2바이트 래치: 주소 설정 또는 레지스터 쓰기) / vdp_read_status
  *                                         → 9Ah 팔레트, 9Bh 간접 레지스터 (V9938 이상)
- * 화면: 줄 단위. msx.c 가 줄마다 vdp_line_start (줄 일치 FH) → CPU 한 줄 → vdp_line_end → vdp_render_line(그 줄의 레지스터로 그림).
+ * 화면: 줄 단위. spcfront.c 가 줄마다 vdp_line_start (줄 일치 FH) → CPU 한 줄 → vdp_line_end → vdp_render_line(그 줄의 레지스터로 그림).
  *   줄 중간에 바꾼 레지스터는 다음 줄부터 보인다 (사이클 단위 그리기는 아님).
  */
 #include "vdp.h"
@@ -1234,7 +1234,7 @@ static void cmd_start(VDP *v)
     if (!nx) nx = W;
     if (!ny) ny = ym + 1;
     v->stat[2] |= 0x01;                             /* CE */
-    /* 명령 시간 (2.8.1, 3.4.2 ACC-03): 결과는 바로 만들지만 실제 VDP처럼 CE를 그 시간 동안 켜 둔다(msx.c).
+    /* 명령 시간 (2.8.1, 3.4.2 ACC-03): 결과는 바로 만들지만 실제 VDP처럼 CE를 그 시간 동안 켜 둔다(spcfront.c).
      * openMSX가 잰 VRAM 접근 간격(VDP 클럭)을 명령마다 더함: 시작 지연 + 점·바이트마다 읽기·쓰기 + 줄 끝.
      * 접근은 그때 쓸 수 있는 자리(슬롯)를 기다리므로 화면 상태로 자리 간격을 정해 올림:
      * 화면 끔 154자리/줄, 스프라이트 끔 88, 스프라이트 켬 31 (한 줄 1368클럭) */

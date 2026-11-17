@@ -10,11 +10,11 @@ typedef struct {
     int8_t row, bit;            /* row < 0 이면 대응 키 없음 */
     int8_t shift;               /* -1 PC Shift 그대로, 0 강제 해제, 1 강제 */
     int8_t mods;                /* 함께 누를 MSX 키: 1 GRAPH, 2 CODE (2.13) */
-} MsxKey;
+} SpcKey;
 
 typedef struct {
     uint8_t held[256];
-    MsxKey target[256];         /* 누를 때 정해진 MSX 키 */
+    SpcKey target[256];         /* 누를 때 정해진 MSX 키 */
     uint32_t stamp[256];
     uint32_t clock;
     uint8_t shift_held[2];

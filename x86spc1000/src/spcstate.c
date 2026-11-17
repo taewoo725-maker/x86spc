@@ -2,24 +2,24 @@
 /* 도와준이: Lee.J.H */
 /* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
- * msxstate.c - 장치별 상태 저장 (msxstate.h 설명 참고). SPC-1000 용으로 줄인 판 (옛 MSX 판: removed_stage6/src/msxstate_old.c)
+ * spcstate.c - 장치별 상태 저장 (spcstate.h 설명 참고). SPC-1000 용으로 줄인 판 (옛 MSX 판: removed_stage6/src/spcstate_old.c)
  *  - 덩이 "COR2" = MSX 구조체의 핵심 필드 표, 장치 덩이 CPU·VDP·PROF·PSG0, 그리고 SPC 본체(SPCM)·디스크 카드(SPCF)·VDP 카드(SPCV)
  *  - 장치 구조를 바꿀 때: 그 장치 줄의 판 번호를 올림 (길이만 바뀌어도 저절로 건너뜀). SPC* 덩이의 판은 구조체 배치 지문(spcbridge_st_ver)
  */
-#include "msxstate.h"
+#include "spcstate.h"
 #include "spcbridge.h"
 #include <stddef.h>
 #include <string.h>
 
-#define DEV(t, f, v) { t, (uint32_t)offsetof(MSX, f), (uint32_t)sizeof(((MSX *)0)->f), v }
-const MsxStDev spc_st_devs[] = {
+#define DEV(t, f, v) { t, (uint32_t)offsetof(SpcFront, f), (uint32_t)sizeof(((SpcFront *)0)->f), v }
+const SpcStDev spc_st_devs[] = {
     DEV("CPU ", cpu, 1), DEV("VDP ", vdp, 6), DEV("PROF", prof, 1), DEV("PSG0", psg, 1),
 };
 const int spc_st_ndevs = (int)(sizeof spc_st_devs / sizeof spc_st_devs[0]);
 /* CORE 필드 표 — MSX 구조체에서 장치 덩이·포인터·설정·큰 버퍼를 뺀 필드. 덩이 "COR2" 에 필드마다 [이름 길이 u8][이름][크기 u32][내용].
  * 불러올 때 이름으로 맞춤: 크기가 같으면 덮고, 다르면 그 필드만 건너뜀, 파일에 없는 새 필드는 켠 상태 그대로. 새 필드를 MSX 에 더하면 여기에도 한 줄 */
-#define CF(f) { #f, (uint32_t)offsetof(MSX, f), (uint32_t)sizeof(((MSX *)0)->f) }
-const MsxStField spc_st_core[] = {
+#define CF(f) { #f, (uint32_t)offsetof(SpcFront, f), (uint32_t)sizeof(((SpcFront *)0)->f) }
+const SpcStField spc_st_core[] = {
     CF(spc_on), CF(tape_pos), CF(tape_motor), CF(chip_act), CF(frame), CF(rtc_now),
 };
 const int spc_st_ncore = (int)(sizeof spc_st_core / sizeof spc_st_core[0]);
@@ -55,10 +55,10 @@ static uint32_t cor2_size(void)
     for (int i = 0; i < spc_st_ncore; i++) s += 1u + (uint32_t)strlen(spc_st_core[i].name) + 4u + spc_st_core[i].size;
     return s;
 }
-static void cor2_write(MSX *m, uint8_t *o)
+static void cor2_write(SpcFront *m, uint8_t *o)
 {
     for (int i = 0; i < spc_st_ncore; i++) {
-        const MsxStField *f = &spc_st_core[i];
+        const SpcStField *f = &spc_st_core[i];
         uint8_t nl = (uint8_t)strlen(f->name);
         *o++ = nl; memcpy(o, f->name, nl); o += nl; memcpy(o, &f->size, 4); o += 4;
         memcpy(o, (uint8_t *)m + f->off, f->size); o += f->size;
@@ -94,12 +94,12 @@ static void skip_name(char *s, int max, const char *name, uint32_t nl)
     s[n] = 0;
 }
 /* 이름으로 맞춰 덮기 */
-static void cor2_read(MSX *m, const uint8_t *p, uint32_t len, char *skipped, int skiplen)
+static void cor2_read(SpcFront *m, const uint8_t *p, uint32_t len, char *skipped, int skiplen)
 {
     uint32_t at = 0, nl, sz; const char *nm; const uint8_t *d;
     while (cor2_next(p, len, &at, &nm, &nl, &d, &sz) == 1) {
         for (int i = 0; i < spc_st_ncore; i++) {
-            const MsxStField *f = &spc_st_core[i];
+            const SpcStField *f = &spc_st_core[i];
             if (strlen(f->name) != nl || memcmp(f->name, nm, nl)) continue;
             if (sz == f->size) memcpy((uint8_t *)m + f->off, d, sz);
             else skip_name(skipped, skiplen, nm, nl);        /* 크기가 바뀐 필드: 켠 상태 그대로 */
@@ -119,7 +119,7 @@ static void skip_add(char *s, int max, const char *tag)
     s[n] = 0;
 }
 
-uint32_t spc_st_save(MSX *m, uint8_t *out, uint32_t max)
+uint32_t spc_st_save(SpcFront *m, uint8_t *out, uint32_t max)
 {
     uint32_t len = 0, k, cs = cor2_size();
     if (ST_CHUNK_HDR + cs + 4 > max) return 0;
@@ -127,7 +127,7 @@ uint32_t spc_st_save(MSX *m, uint8_t *out, uint32_t max)
     cor2_write(m, out + ST_CHUNK_HDR);
     len = ST_CHUNK_HDR + cs; while (len & 3u) out[len++] = 0;
     for (int i = 0; i < spc_st_ndevs; i++) {
-        const MsxStDev *d = &spc_st_devs[i];
+        const SpcStDev *d = &spc_st_devs[i];
         if (!(k = st_put(out + len, max - len, d->tag, d->ver, (uint8_t *)m + d->off, d->size))) return 0;
         len += k;
     }
@@ -151,7 +151,7 @@ int spc_st_check(const uint8_t *buf, uint32_t len)
     return 0;
 }
 
-int spc_st_load(MSX *m, const uint8_t *buf, uint32_t len, char *skipped, int skiplen)
+int spc_st_load(SpcFront *m, const uint8_t *buf, uint32_t len, char *skipped, int skiplen)
 {
     if (skipped && skiplen) skipped[0] = 0;
     uint32_t v, s;
@@ -164,7 +164,7 @@ int spc_st_load(MSX *m, const uint8_t *buf, uint32_t len, char *skipped, int ski
     int ch_vol[SPC_CH_N]; memcpy(ch_vol, m->ch_vol, sizeof ch_vol);
     cor2_read(m, cor2, core_len, skipped, skiplen);
     for (int i = 0; i < spc_st_ndevs; i++) {
-        const MsxStDev *d = &spc_st_devs[i];
+        const SpcStDev *d = &spc_st_devs[i];
         const uint8_t *p = st_find(buf, len, d->tag, &v, &s);
         if (p && v == d->ver && s == d->size) memcpy((uint8_t *)m + d->off, p, d->size);
         else skip_add(skipped, skiplen, d->tag);

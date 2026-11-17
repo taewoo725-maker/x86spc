@@ -9,7 +9,7 @@ static void hb(const void *p, size_t n) { const uint8_t *b = p; for (size_t i = 
 static uint32_t rs = 12345; static uint32_t rnd(void) { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return rs; }
 int main(int argc, char **argv)
 {
-    static MSX m; static V9990 v9; static uint8_t wm[4u << 20]; char err[256];
+    static SpcFront m; static V9990 v9; static uint8_t wm[4u << 20]; char err[256];
     if (spc_host_init(&m, argv[1], err, sizeof err)) { printf("init %s\n", err); return 1; }
     opl4_set_memory(wm, 2u << 20); spc_moonsound_enable(&m, 1); spc_audio_enable(&m, 1); spc_v9990_enable(&m, &v9);
     if (argc > 2) rs = (uint32_t)atoi(argv[2]);

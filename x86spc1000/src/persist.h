@@ -10,7 +10,7 @@
  */
 #ifndef PERSIST_H
 #define PERSIST_H
-#include "msx.h"
+#include "spcfront.h"
 
 typedef enum {
     PS_NONE,
@@ -26,13 +26,13 @@ typedef struct {
     uint8_t *data;      /* 남길 메모리 */
     uint32_t size;      /* 저장 길이 (PS_PAC 은 8190) */
     uint32_t load_max;  /* 읽을 때 최대 (머리 없는 PAC 은 8192) */
-} MsxPersist;
+} SpcPersist;
 
 /* 카트 자리 n 의 영속 데이터. has_rom = 일반 카트 자리(0~4)에 롬 파일을 넣었음, special = 특수 카트리지 메뉴로 넣음.
  * 돌려줌: 1 있음, 0 없음 */
-int spc_cart_persist(MSX *m, int n, int has_rom, int special, MsxPersist *p);
+int spc_cart_persist(SpcFront *m, int n, int has_rom, int special, SpcPersist *p);
 
 /* 본체 펌웨어 SRAM (+ Matsushita 2 KiB): 파일 하나에 둘을 이어서. 돌려줌: 전체 길이 (0 = 없음) */
-typedef struct { uint8_t *data[2]; uint32_t size[2]; uint8_t *dirty[2]; } MsxFwPersist;
-uint32_t spc_fw_persist(MSX *m, MsxFwPersist *p);
+typedef struct { uint8_t *data[2]; uint32_t size[2]; uint8_t *dirty[2]; } SpcFwPersist;
+uint32_t spc_fw_persist(SpcFront *m, SpcFwPersist *p);
 #endif

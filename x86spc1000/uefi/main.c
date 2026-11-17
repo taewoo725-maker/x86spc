@@ -13,7 +13,7 @@
  */
 #include "efi.h"
 #include "../kernel/pcdb.h"
-#include "../src/msx.h"
+#include "../src/spcfront.h"
 #include "../kernel/fe.h"
 #include "../kernel/hda.h"
 #include "../kernel/smbios.h"
@@ -544,7 +544,7 @@ static int hidden_dir(const char *n)
     return !sys[i] && !n[i];
 }
 
-static MSX m;
+static SpcFront m;
 
 static int list_all;                                            /* 3.0.2: 모든 파일 (디스크 파일 복사) */
 static int plat_list(const char *path, FeDirEntry *out, int max)
@@ -1702,7 +1702,7 @@ static int plat_par_run(void (*fn)(void *), void **args, int n)
     g_par_calls++; g_par_jobs += (uint32_t)nw;
     return nw;
 }
-/* 8.0.25: MIDI 음원 일 하나를 일꾼에게 (msx.c 의 spc_job_post/spc_job_wait) */
+/* 8.0.25: MIDI 음원 일 하나를 일꾼에게 (spcfront.c 의 spc_job_post/spc_job_wait) */
 static int plat_job_post(void (*fn)(void *), void *arg) { return g_pool_live ? mpool_submit(fn, arg) : -1; }
 static int plat_job_wait(int h)
 {

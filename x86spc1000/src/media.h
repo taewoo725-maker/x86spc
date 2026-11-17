@@ -27,13 +27,13 @@ int media_shows(int kind, const char *name, int no_zip);
 /* 이 미디어 자리에 넣을 수 있나 (zip 은 hd 가 아니면 받음 — 안을 보고 다시 고름) */
 int media_accepts(int kind, const char *name);
 /* 미디어 자리 — 기종(장치)에 실제로 있는 자리. 없는 자리는 메뉴에서 흐리게 (마스터님 결정) */
-#include "msx.h"
+#include "spcfront.h"
 typedef struct {
     unsigned char cart[SPC_CART_SLOTS];   /* 카트 자리 연결됨 (기종의 슬롯 A~E) */
     unsigned char disk;                   /* 디스크 드라이브 수 0~2 (FDC 와 기종 파일의 드라이브 수) */
     unsigned char tape;                   /* 카세트 단자 (turbo R 에는 없음) */
-} MsxMediaSlots;
-void spc_media_slots(const MSX *m, MsxMediaSlots *s);
+} SpcMediaSlots;
+void spc_media_slots(const SpcFront *m, SpcMediaSlots *s);
 /* 확장자로 본 미디어 종류 (롬 → 디스크 → 하드 → 테이프 차례), 모르면 -1. 다른 창에 잘못 넣었을 때 알림용 */
 int media_kind_guess(const char *name);
 #endif

@@ -11,7 +11,7 @@
  */
 #ifndef STATUS_H
 #define STATUS_H
-#include "msx.h"
+#include "spcfront.h"
 
 enum { MS_CAPS, MS_KANA, MS_FDD1, MS_FDD2, MS_CAS, MS_HD, MS_SLOT1, MS_SLOT2, MS_SLOT3, MS_SLOT4, MS_SLOT5, MS_CPU, MS_V9990, MS_NET, MS_N };
 
@@ -23,9 +23,9 @@ typedef struct {
     const char *icon;       /* 아이콘 이름 (icon_name) */
     const char *icon_alt;   /* 다른 아이콘 (KANA → 일본 기종이 아니면 HANGUL, CPU → R800), 없으면 0 */
     const char *label;      /* 글 */
-} MsxStatusDecl;
-extern const MsxStatusDecl spc_status_decl[MS_N];
+} SpcStatusDecl;
+extern const SpcStatusDecl spc_status_decl[MS_N];
 
 /* 본체(장치) 쪽 상태. alt[i] = 1 이면 icon_alt 를 씀 (CPU 가 R800 일 때). KANA/한글은 기종 이름으로 프런트엔드가 고름 */
-void spc_status(MSX *m, uint8_t st[MS_N], uint8_t alt[MS_N]);
+void spc_status(SpcFront *m, uint8_t st[MS_N], uint8_t alt[MS_N]);
 #endif

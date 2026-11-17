@@ -12,39 +12,39 @@
 #ifndef SPC_BRIDGE_H
 #define SPC_BRIDGE_H
 
-#include "msx.h"
+#include "spcfront.h"
 
 /* ROM(32 KB)과 내부 문자 ROM(512 B, 없으면 0)으로 SPC 기계를 켠다. 성공 1 */
-int  spcbridge_setup(MSX *m, const uint8_t *rom, uint32_t rom_n, const uint8_t *font, uint32_t font_n);
-void spcbridge_reset(MSX *m);
-void spcbridge_run_frame(MSX *m);
-void spcbridge_key(MSX *m, int row, int bit, int down);
-int  spcbridge_active(const MSX *m);
+int  spcbridge_setup(SpcFront *m, const uint8_t *rom, uint32_t rom_n, const uint8_t *font, uint32_t font_n);
+void spcbridge_reset(SpcFront *m);
+void spcbridge_run_frame(SpcFront *m);
+void spcbridge_key(SpcFront *m, int row, int bit, int down);
+int  spcbridge_active(const SpcFront *m);
 /* 프런트엔드가 테이프를 꽂았다(spc_tape_insert): 새 이미지를 처음부터 재생·녹음하도록 */
-void spcbridge_tape_insert(MSX *m);
+void spcbridge_tape_insert(SpcFront *m);
 
 /* 디스크(FDD) 확장 카드 (docs/04). setup 은 spcbridge_setup 뒤에, 카드 펌웨어 4096 바이트로 */
-int  spcbridge_fdd_setup(MSX *m, const uint8_t *rom, uint32_t rom_n);
-int  spcbridge_fdd_present(const MSX *m);
-int  spcbridge_disk_insert(MSX *m, int d, uint8_t *data, uint32_t size, int wp);   /* 모양을 못 알아보면 0 */
-void spcbridge_disk_eject(MSX *m, int d);
-int  spcbridge_disk_dirty(const MSX *m, int d);
-void spcbridge_disk_clean(MSX *m, int d);
-int  spcbridge_fdd_busy(const MSX *m);          /* 모터가 돌고 있음 (표시등·가속) */
+int  spcbridge_fdd_setup(SpcFront *m, const uint8_t *rom, uint32_t rom_n);
+int  spcbridge_fdd_present(const SpcFront *m);
+int  spcbridge_disk_insert(SpcFront *m, int d, uint8_t *data, uint32_t size, int wp);   /* 모양을 못 알아보면 0 */
+void spcbridge_disk_eject(SpcFront *m, int d);
+int  spcbridge_disk_dirty(const SpcFront *m, int d);
+void spcbridge_disk_clean(SpcFront *m, int d);
+int  spcbridge_fdd_busy(const SpcFront *m);          /* 모터가 돌고 있음 (표시등·가속) */
 
 /* VDP-UNIT (TMS9928A 확장 카드, docs/05). setup 은 spcbridge_setup 뒤에 */
-int  spcbridge_vdp_setup(MSX *m);
-int  spcbridge_vdp_present(const MSX *m);
+int  spcbridge_vdp_setup(SpcFront *m);
+int  spcbridge_vdp_present(const SpcFront *m);
 void spcbridge_set_display(int mode);           /* 0 자동, 1 본체(MC6847), 2 카드 */
 int  spcbridge_get_display(void);
 int  spcbridge_card_shown(void);                /* 지금 카드 화면을 내보내는 중 */
 
-/* 상태 저장 (msxstate.c): which 0 = 본체(Spc), 1 = 디스크 카드(SpcFdd), 2 = VDP 카드. 기계가 없으면 0 */
+/* 상태 저장 (spcstate.c): which 0 = 본체(Spc), 1 = 디스크 카드(SpcFdd), 2 = VDP 카드. 기계가 없으면 0 */
 /* 덩이의 판: 구조체 배치 지문(크기·칸 위치). 저장 때 쓰고, 불러올 때 같아야 함 */
 uint32_t spcbridge_st_ver(int which);
-int  spcbridge_st_get(const MSX *m, int which, const void **p, uint32_t *n);
+int  spcbridge_st_get(const SpcFront *m, int which, const void **p, uint32_t *n);
 /* 불러오기: 크기가 맞아야 함(아니면 0). 포인터(ROM·테이프·디스크 버퍼·콜백)는 지금 것을 유지 */
-int  spcbridge_st_put(MSX *m, int which, const uint8_t *p, uint32_t n);
-void spcbridge_st_missing(MSX *m, int which);   /* 상태에 그 덩이가 없을 때 (카드는 새로 리셋) */
+int  spcbridge_st_put(SpcFront *m, int which, const uint8_t *p, uint32_t n);
+void spcbridge_st_missing(SpcFront *m, int which);   /* 상태에 그 덩이가 없을 때 (카드는 새로 리셋) */
 
 #endif

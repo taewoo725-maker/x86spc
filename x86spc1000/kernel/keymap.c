@@ -18,19 +18,19 @@
 #define KS(r,b) { r, b, 1, 0 }             /* MSX Shift 강제 */
 
 /* [키 번호][PC Shift 0/1] */
-static MsxKey table[256][2];
+static SpcKey table[256][2];
 
-static void set(int key, MsxKey normal, MsxKey shifted)
+static void set(int key, SpcKey normal, SpcKey shifted)
 {
     table[key][0] = normal;
     table[key][1] = shifted;
 }
-static void set1(int key, MsxKey k) { set(key, k, k); }
+static void set1(int key, SpcKey k) { set(key, k, k); }
 
 static int layout;
 void keymap_layout(int l) { layout = l; }
 int keymap_altgr_layout(void) { return layout == KL_DE || layout == KL_FR; }   /* 3.2.12: 오른쪽 Alt = AltGr */
-static MsxKey alt_table[256];                    /* 3.2.12: AltGr와 함께 누른 키 */
+static SpcKey alt_table[256];                    /* 3.2.12: AltGr와 함께 누른 키 */
 /* 3.2.12 KBD-02: 사용자 키 배치 (PC 키 → MSX 키, keymap_init 끝에 덮어씀) */
 static uint8_t remap_to[256];                    /* 0 = 기본, 0xFF = MSX로 안 보냄, 그 밖 = 1 + 행*8 + 비트 */
 void keymap_remap_clear(void) { memset(remap_to, 0, sizeof remap_to); }
@@ -114,9 +114,9 @@ int keymap_legend(int kbd, int code)
         }
     return best;
 }
-static MsxKey char_key(int c, int letter)
+static SpcKey char_key(int c, int letter)
 {
-    MsxKey k = { -1, 0, -1, 0 };
+    SpcKey k = { -1, 0, -1, 0 };
     if (c < 0x20 || c > 0x7E) return k;
     const uint8_t *e = mkbd == KBD_JP ? jp_map[c - 0x20] : kbd_maps[kbd_index(mkbd)][c - 0x20];
     if (e[0] == 0xFF) e = kbd_maps[0][c - 0x20];
@@ -163,11 +163,11 @@ static const struct { uint8_t sc; char lo, hi; } pc_us[] = {
 static const uint8_t pc_letters[26] = {     /* a~z의 PC 스캔 코드 */
     0x1E,0x30,0x2E,0x20,0x12,0x21,0x22,0x23,0x17,0x24,0x25,0x26,0x32,0x31,0x18,0x19,0x10,0x13,0x1F,0x14,0x16,0x2F,0x11,0x2D,0x15,0x2C,
 };
-static void set(int key, MsxKey normal, MsxKey shifted);
+static void set(int key, SpcKey normal, SpcKey shifted);
 #define NTAB(t) (int)(sizeof t / sizeof t[0])
 static void char_layout(void)
 {
-    for (int i = 0; i < 26; i++) { MsxKey k = char_key('a' + i, 1); table[pc_letters[i]][0] = table[pc_letters[i]][1] = k; }
+    for (int i = 0; i < 26; i++) { SpcKey k = char_key('a' + i, 1); table[pc_letters[i]][0] = table[pc_letters[i]][1] = k; }
     const __typeof__(pc_us[0]) *t = pc_us, *alt = 0;
     int n = NTAB(pc_us), na = 0;
     if (layout == KL_JP) { t = pc_jp; n = NTAB(pc_jp); }
@@ -176,13 +176,13 @@ static void char_layout(void)
     else if (layout == KL_FR) { t = pc_fr; n = NTAB(pc_fr); alt = pc_fr_alt; na = NTAB(pc_fr_alt); }
     for (int i = 0; i < n; i++) {
         int letter = t[i].lo >= 'a' && t[i].lo <= 'z';       /* 글자 자리 바꿈(Y/Z, A/Q …): Shift는 PC 그대로 */
-        if (letter) { MsxKey k = char_key(t[i].lo, 1); table[t[i].sc][0] = table[t[i].sc][1] = k; continue; }
+        if (letter) { SpcKey k = char_key(t[i].lo, 1); table[t[i].sc][0] = table[t[i].sc][1] = k; continue; }
         set(t[i].sc, char_key(t[i].lo, 0), char_key(t[i].hi, 0));
     }
     for (int i = 0; i < na; i++) alt_table[alt[i].sc] = char_key(alt[i].lo, 0);
     for (size_t i = 0; i < sizeof pc_pad / sizeof pc_pad[0]; i++) set(pc_pad[i].sc, char_key(pc_pad[i].lo, 0), char_key(pc_pad[i].hi, 0));
-    if (layout == KL_JP) { table[0x29][0] = table[0x29][1] = (MsxKey)NONE; set1(0x70, (MsxKey)K(6,4)); }
-    if (keymap_altgr_layout()) set1(0xDD, (MsxKey)K(6,4));    /* AltGr 배열: 메뉴 키(E0 5D) = CODE */
+    if (layout == KL_JP) { table[0x29][0] = table[0x29][1] = (SpcKey)NONE; set1(0x70, (SpcKey)K(6,4)); }
+    if (keymap_altgr_layout()) set1(0xDD, (SpcKey)K(6,4));    /* AltGr 배열: 메뉴 키(E0 5D) = CODE */
 }
 
 /* 3.2.12 KBD-02: 사용자 키 배치를 표에 덮어씀 (Shift는 PC 그대로, AltGr 표도 지움) */
@@ -193,10 +193,10 @@ static void apply_remap(void)
     for (int k = 0; k < 256; k++) base_code[k] = table[k][0].row >= 0 ? (uint8_t)(1 + table[k][0].row * 8 + table[k][0].bit) : 0;
     for (int k = 0; k < 256; k++) {
         if (!remap_to[k]) continue;
-        MsxKey m = { -1, 0, -1, 0 };
+        SpcKey m = { -1, 0, -1, 0 };
         if (remap_to[k] != 0xFF) { m.row = (int8_t)((remap_to[k] - 1) >> 3); m.bit = (int8_t)((remap_to[k] - 1) & 7); }
         table[k][0] = table[k][1] = m;
-        alt_table[k] = (MsxKey)NONE;
+        alt_table[k] = (SpcKey)NONE;
     }
 }
 
@@ -219,37 +219,37 @@ static void spc_layout(void)
         {0x3B,5,1},{0x3C,6,1},{0x3D,7,1},{0x3E,8,1},{0x3F,9,1},                                                          /* F1~F5 */
         {0x29,4,3},{0x1D,0,2},{0x9D,0,2},{0x38,0,6},{0x46,0,4},{0xCF,9,0},                                                          /* Ctrl, Graph(Alt), Break(ScrollLock), IPL(End) */
     };
-    for (size_t i = 0; i < sizeof m / sizeof m[0]; i++) set1(m[i].sc, (MsxKey)K(m[i].row, m[i].bit));
+    for (size_t i = 0; i < sizeof m / sizeof m[0]; i++) set1(m[i].sc, (SpcKey)K(m[i].row, m[i].bit));
 }
 
 void keymap_init(KeyState *ks)
 {
     memset(ks, 0, sizeof *ks);
-    for (int i = 0; i < 256; i++) { table[i][0] = table[i][1] = (MsxKey)NONE; alt_table[i] = (MsxKey)NONE; }
+    for (int i = 0; i < 256; i++) { table[i][0] = table[i][1] = (SpcKey)NONE; alt_table[i] = (SpcKey)NONE; }
     if (spc_mode) { spc_layout(); apply_remap(); return; }   /* x86spc1000 */
 
     /* 숫자 줄: 1~0과 Shift 기호 (PC 미국식 → MSX 일본식) */
-    set(0x02, (MsxKey)KN(0,1), (MsxKey)KS(0,1));       /* 1 ! */
-    set(0x03, (MsxKey)KN(0,2), (MsxKey)KN(1,5));       /* 2 @ */
-    set(0x04, (MsxKey)KN(0,3), (MsxKey)KS(0,3));       /* 3 # */
-    set(0x05, (MsxKey)KN(0,4), (MsxKey)KS(0,4));       /* 4 $ */
-    set(0x06, (MsxKey)KN(0,5), (MsxKey)KS(0,5));       /* 5 % */
-    set(0x07, (MsxKey)KN(0,6), (MsxKey)KN(1,3));       /* 6 ^ */
-    set(0x08, (MsxKey)KN(0,7), (MsxKey)KS(0,6));       /* 7 & */
-    set(0x09, (MsxKey)KN(1,0), (MsxKey)KS(2,0));       /* 8 * */
-    set(0x0A, (MsxKey)KN(1,1), (MsxKey)KS(1,0));       /* 9 ( */
-    set(0x0B, (MsxKey)KN(0,0), (MsxKey)KS(1,1));       /* 0 ) */
-    set(0x0C, (MsxKey)KN(1,2), (MsxKey)KS(2,5));       /* - _ */
-    set(0x0D, (MsxKey)KS(1,2), (MsxKey)KS(1,7));       /* = + */
-    set(0x1A, (MsxKey)KN(1,6), (MsxKey)KS(1,6));       /* [ { */
-    set(0x1B, (MsxKey)KN(2,1), (MsxKey)KS(2,1));       /* ] } */
-    set(0x27, (MsxKey)KN(1,7), (MsxKey)KN(2,0));       /* ; : */
-    set(0x28, (MsxKey)KS(0,7), (MsxKey)KS(0,2));       /* ' " */
-    set(0x29, (MsxKey)KS(1,5), (MsxKey)KS(1,3));       /* ` ~ */
-    set(0x2B, (MsxKey)KN(1,4), (MsxKey)KS(1,4));       /* \ | */
-    set(0x33, (MsxKey)KN(2,2), (MsxKey)KS(2,2));       /* , < */
-    set(0x34, (MsxKey)KN(2,3), (MsxKey)KS(2,3));       /* . > */
-    set(0x35, (MsxKey)KN(2,4), (MsxKey)KS(2,4));       /* / ? */
+    set(0x02, (SpcKey)KN(0,1), (SpcKey)KS(0,1));       /* 1 ! */
+    set(0x03, (SpcKey)KN(0,2), (SpcKey)KN(1,5));       /* 2 @ */
+    set(0x04, (SpcKey)KN(0,3), (SpcKey)KS(0,3));       /* 3 # */
+    set(0x05, (SpcKey)KN(0,4), (SpcKey)KS(0,4));       /* 4 $ */
+    set(0x06, (SpcKey)KN(0,5), (SpcKey)KS(0,5));       /* 5 % */
+    set(0x07, (SpcKey)KN(0,6), (SpcKey)KN(1,3));       /* 6 ^ */
+    set(0x08, (SpcKey)KN(0,7), (SpcKey)KS(0,6));       /* 7 & */
+    set(0x09, (SpcKey)KN(1,0), (SpcKey)KS(2,0));       /* 8 * */
+    set(0x0A, (SpcKey)KN(1,1), (SpcKey)KS(1,0));       /* 9 ( */
+    set(0x0B, (SpcKey)KN(0,0), (SpcKey)KS(1,1));       /* 0 ) */
+    set(0x0C, (SpcKey)KN(1,2), (SpcKey)KS(2,5));       /* - _ */
+    set(0x0D, (SpcKey)KS(1,2), (SpcKey)KS(1,7));       /* = + */
+    set(0x1A, (SpcKey)KN(1,6), (SpcKey)KS(1,6));       /* [ { */
+    set(0x1B, (SpcKey)KN(2,1), (SpcKey)KS(2,1));       /* ] } */
+    set(0x27, (SpcKey)KN(1,7), (SpcKey)KN(2,0));       /* ; : */
+    set(0x28, (SpcKey)KS(0,7), (SpcKey)KS(0,2));       /* ' " */
+    set(0x29, (SpcKey)KS(1,5), (SpcKey)KS(1,3));       /* ` ~ */
+    set(0x2B, (SpcKey)KN(1,4), (SpcKey)KS(1,4));       /* \ | */
+    set(0x33, (SpcKey)KN(2,2), (SpcKey)KS(2,2));       /* , < */
+    set(0x34, (SpcKey)KN(2,3), (SpcKey)KS(2,3));       /* . > */
+    set(0x35, (SpcKey)KN(2,4), (SpcKey)KS(2,4));       /* / ? */
 
     /* 글자 (Shift는 PC 그대로) */
     static const struct { uint8_t sc; int8_t row, bit; } letters[] = {
@@ -259,49 +259,49 @@ void keymap_init(KeyState *ks)
         {0x15,5,6},{0x2C,5,7},
     };
     for (size_t i = 0; i < sizeof letters / sizeof letters[0]; i++)
-        set1(letters[i].sc, (MsxKey)K(letters[i].row, letters[i].bit));
+        set1(letters[i].sc, (SpcKey)K(letters[i].row, letters[i].bit));
 
     /* 특수키 */
-    set1(0x39, (MsxKey)K(8,0));         /* Space */
-    set1(0x1C, (MsxKey)K(7,7));         /* Enter → RETURN */
-    set1(0x9C, (MsxKey)K(7,7));         /* 키패드 Enter */
-    set1(0x0E, (MsxKey)K(7,5));         /* Backspace → BS */
-    set1(0x0F, (MsxKey)K(7,3));         /* Tab */
-    set1(0x01, (MsxKey)K(7,2));         /* Esc */
-    set1(0x1D, (MsxKey)K(6,1));         /* 왼쪽 Ctrl → CTRL */
-    set1(0x38, (MsxKey)K(6,2));         /* 왼쪽 Alt → GRAPH */
-    set1(0x3A, (MsxKey)K(6,3));         /* Caps Lock → CAPS */
-    set1(0xB8, (MsxKey)K(6,4));         /* 한/영(E0 38) → CODE = DPC-200 한글 전환 (실기 확인 2026-10-01) */
-    set1(0x9D, (MsxKey)K(6,1));         /* 한자(E0 1D) → CTRL */
+    set1(0x39, (SpcKey)K(8,0));         /* Space */
+    set1(0x1C, (SpcKey)K(7,7));         /* Enter → RETURN */
+    set1(0x9C, (SpcKey)K(7,7));         /* 키패드 Enter */
+    set1(0x0E, (SpcKey)K(7,5));         /* Backspace → BS */
+    set1(0x0F, (SpcKey)K(7,3));         /* Tab */
+    set1(0x01, (SpcKey)K(7,2));         /* Esc */
+    set1(0x1D, (SpcKey)K(6,1));         /* 왼쪽 Ctrl → CTRL */
+    set1(0x38, (SpcKey)K(6,2));         /* 왼쪽 Alt → GRAPH */
+    set1(0x3A, (SpcKey)K(6,3));         /* Caps Lock → CAPS */
+    set1(0xB8, (SpcKey)K(6,4));         /* 한/영(E0 38) → CODE = DPC-200 한글 전환 (실기 확인 2026-10-01) */
+    set1(0x9D, (SpcKey)K(6,1));         /* 한자(E0 1D) → CTRL */
     /* 기능키: F1~F5만 MSX로. 원래 MSX처럼 Shift+F1~F5 = F6~F10 (PC Shift 그대로 전달)
      * PC F6~F12는 MSX로 보내지 않음 (blueMSX 단축키, fe.c) */
-    set1(0x3B, (MsxKey)K(6,5));
-    set1(0x3C, (MsxKey)K(6,6));
-    set1(0x3D, (MsxKey)K(6,7));
-    set1(0x3E, (MsxKey)K(7,0));
-    set1(0x3F, (MsxKey)K(7,1));
+    set1(0x3B, (SpcKey)K(6,5));
+    set1(0x3C, (SpcKey)K(6,6));
+    set1(0x3D, (SpcKey)K(6,7));
+    set1(0x3E, (SpcKey)K(7,0));
+    set1(0x3F, (SpcKey)K(7,1));
     /* 편집·방향 */
-    set1(0xC7, (MsxKey)K(8,1));         /* Home */
-    set1(0xD2, (MsxKey)K(8,2));         /* Ins */
-    set1(0xD3, (MsxKey)K(8,3));         /* Del */
-    set1(0xCB, (MsxKey)K(8,4));         /* Left */
-    set1(0xC8, (MsxKey)K(8,5));         /* Up */
-    set1(0xD0, (MsxKey)K(8,6));         /* Down */
-    set1(0xCD, (MsxKey)K(8,7));         /* Right */
-    set1(0xCF, (MsxKey)K(7,4));         /* End → STOP */
-    set1(0xC9, (MsxKey)K(7,6));         /* Page Up → SELECT */
+    set1(0xC7, (SpcKey)K(8,1));         /* Home */
+    set1(0xD2, (SpcKey)K(8,2));         /* Ins */
+    set1(0xD3, (SpcKey)K(8,3));         /* Del */
+    set1(0xCB, (SpcKey)K(8,4));         /* Left */
+    set1(0xC8, (SpcKey)K(8,5));         /* Up */
+    set1(0xD0, (SpcKey)K(8,6));         /* Down */
+    set1(0xCD, (SpcKey)K(8,7));         /* Right */
+    set1(0xCF, (SpcKey)K(7,4));         /* End → STOP */
+    set1(0xC9, (SpcKey)K(7,6));         /* Page Up → SELECT */
     /* 숫자 키패드 (Num Lock과 무관하게 숫자) */
     static const struct { uint8_t sc; int8_t row, bit; } pad[] = {
         {0x52,0,0},{0x4F,0,1},{0x50,0,2},{0x51,0,3},{0x4B,0,4},{0x4C,0,5},{0x4D,0,6},{0x47,0,7},
         {0x48,1,0},{0x49,1,1},
     };
     for (size_t i = 0; i < sizeof pad / sizeof pad[0]; i++)
-        set1(pad[i].sc, (MsxKey)KN(pad[i].row, pad[i].bit));
-    set1(0x4A, (MsxKey)KN(1,2));        /* KP - */
-    set1(0x4E, (MsxKey)KS(1,7));        /* KP + */
-    set1(0x37, (MsxKey)KS(2,0));        /* KP * */
-    set1(0xB5, (MsxKey)KN(2,4));        /* KP / */
-    set1(0x53, (MsxKey)KN(2,3));        /* KP . */
+        set1(pad[i].sc, (SpcKey)KN(pad[i].row, pad[i].bit));
+    set1(0x4A, (SpcKey)KN(1,2));        /* KP - */
+    set1(0x4E, (SpcKey)KS(1,7));        /* KP + */
+    set1(0x37, (SpcKey)KS(2,0));        /* KP * */
+    set1(0xB5, (SpcKey)KN(2,4));        /* KP / */
+    set1(0x53, (SpcKey)KN(2,3));        /* KP . */
 
     if (mkbd != KBD_JP || layout >= KL_DE) { char_layout(); apply_remap(); return; }   /* 2.13: 일본식이 아닌 기종, 3.2.12: 독·프·영 PC 배열은 글자 기준 */
     if (layout == 2) {                  /* 일본 106키: 기호 자리가 MSX 일본식 배열과 같음 → 자리 그대로, Shift도 그대로 */
@@ -310,9 +310,9 @@ void keymap_init(KeyState *ks)
             {0x0C,1,2},{0x0D,1,3},{0x7D,1,4},{0x1A,1,5},{0x1B,1,6},{0x27,1,7},{0x28,2,0},{0x2B,2,1},
             {0x33,2,2},{0x34,2,3},{0x35,2,4},{0x73,2,5},
         };
-        for (size_t i = 0; i < sizeof jp / sizeof jp[0]; i++) set1(jp[i].sc, (MsxKey)K(jp[i].row, jp[i].bit));
-        set1(0x29, (MsxKey)NONE);       /* 半角/全角 */
-        set1(0x70, (MsxKey)K(6,4));     /* かな → KANA/CODE */
+        for (size_t i = 0; i < sizeof jp / sizeof jp[0]; i++) set1(jp[i].sc, (SpcKey)K(jp[i].row, jp[i].bit));
+        set1(0x29, (SpcKey)NONE);       /* 半角/全角 */
+        set1(0x70, (SpcKey)K(6,4));     /* かな → KANA/CODE */
     }
     apply_remap();
 }
@@ -345,7 +345,7 @@ int keymap_press_row(const KeyState *ks, int key)
     key &= 0xFF;
     if (is_shift(key) || key == 0xAA || key == 0xB6) return -1;
     int sh = ks->shift_held[0] || ks->shift_held[1];
-    MsxKey t = ks->altgr_held && alt_table[key].row >= 0 ? alt_table[key] : table[key][sh];
+    SpcKey t = ks->altgr_held && alt_table[key].row >= 0 ? alt_table[key] : table[key][sh];
     return t.row;
 }
 
@@ -355,7 +355,7 @@ void keymap_matrix(const KeyState *ks, uint8_t matrix[16])
     if (spc_mode) {                                      /* x86spc1000: 눌린 키를 그대로, PC Shift = SPC Shift 키 */
         for (int k = 0; k < 256; k++) {
             if (!ks->held[k]) continue;
-            MsxKey t = ks->target[k];
+            SpcKey t = ks->target[k];
             if (t.row >= 0) matrix[t.row] &= (uint8_t)~(1 << t.bit);
         }
         if (ks->shift_held[0] || ks->shift_held[1]) matrix[0] &= (uint8_t)~(1 << 1);
@@ -365,7 +365,7 @@ void keymap_matrix(const KeyState *ks, uint8_t matrix[16])
     uint32_t best = 0;
     for (int k = 0; k < 256; k++) {
         if (!ks->held[k]) continue;
-        MsxKey t = ks->target[k];
+        SpcKey t = ks->target[k];
         if (t.row < 0) continue;
         matrix[t.row] &= (uint8_t)~(1 << t.bit);
         if (t.shift >= 0 && ks->stamp[k] >= best) { best = ks->stamp[k]; override = t.shift; }

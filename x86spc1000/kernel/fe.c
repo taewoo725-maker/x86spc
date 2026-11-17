@@ -46,7 +46,7 @@ static FePlatform P;
 uint32_t fe_now_ms(void) { return P.ms ? P.ms() : 0; }
 #define VS_PC_N 32
 static int vs_pc_lines[VS_PC_N] = { [0 ... VS_PC_N - 1] = 0x7FFF };   /* 8.0.22: 시험 PC 번호마다 화면 맞추기 시점(줄), 0x7FFF = 자동 */   /* 8.0.21: hda.c 진단용 시각 */
-static MSX *M;
+static SpcFront *M;
 
 /* 화면 배치 */
 static uint32_t x0, y0, out_w, out_h;
@@ -2551,10 +2551,10 @@ static void disk_set(int d, uint32_t size, int wp)
 static int disk_drives(void)
 {
     if (M->spc_on) return spcbridge_fdd_present(M) ? 2 : 0;
-    MsxMediaSlots ms; spc_media_slots(M, &ms);          /* 기종의 미디어 자리 (src/media.c) */
+    SpcMediaSlots ms; spc_media_slots(M, &ms);          /* 기종의 미디어 자리 (src/media.c) */
     return ms.disk;
 }
-static int tape_slot(void) { MsxMediaSlots ms; spc_media_slots(M, &ms); return ms.tape; }   /* 카세트 단자 (turbo R 없음) */
+static int tape_slot(void) { SpcMediaSlots ms; spc_media_slots(M, &ms); return ms.tape; }   /* 카세트 단자 (turbo R 없음) */
 
 static int item_state(const MenuItem *it)
 {
@@ -7317,7 +7317,7 @@ int fe_speed_pct(void)
 uint32_t fe_frame_tstates(void) { return (uint32_t)spc_frame_lines(M) * SPC_TPL; }
 static int frame_samples(void) { return (int)(48000u * fe_frame_tstates() / 3579545u); }
 
-void fe_init(const FeDisplay *d, const FePlatform *p, MSX *m, const char *rom_dir, const char *rom_dir_disp)
+void fe_init(const FeDisplay *d, const FePlatform *p, SpcFront *m, const char *rom_dir, const char *rom_dir_disp)
 {
     D = *d;
     P = *p;

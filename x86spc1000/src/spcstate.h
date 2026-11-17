@@ -2,7 +2,7 @@
 /* 도와준이: Lee.J.H */
 /* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
- * msxstate.h - 장치별 상태 저장.
+ * spcstate.h - 장치별 상태 저장.
  *
  * 상태 = 덩이(chunk)들의 줄: [이름 4글자][판 u32][길이 u32][내용, 4바이트 맞춤]
  *  - 장치마다 덩이 하나 (CPU, VDP, PSG, FDC, …) + 자기 판 번호. 불러올 때 판·길이가 지금 빌드와 같은 덩이만 덮고,
@@ -13,10 +13,10 @@
  *    5.2.86 까지의 "CORE"(구조체 통째)는 크기가 지금과 같을 때만 읽음
  *  - 모르는 덩이는 건너뜀 (프런트엔드 덩이 FEHD 등)
  */
-#ifndef MSXSTATE_H
-#define MSXSTATE_H
+#ifndef X86SPC_STATE_H
+#define X86SPC_STATE_H
 #include <stdint.h>
-#include "msx.h"
+#include "spcfront.h"
 
 #define ST_CHUNK_HDR 12u
 
@@ -26,20 +26,20 @@ uint32_t st_put(uint8_t *out, uint32_t max, const char tag[4], uint32_t ver, con
 const uint8_t *st_find(const uint8_t *buf, uint32_t len, const char tag[4], uint32_t *ver, uint32_t *size);
 
 /* 기계 상태를 덩이들로 (돌려줌: 쓴 길이, 0 = 자리 모자람) */
-uint32_t spc_st_save(MSX *m, uint8_t *out, uint32_t max);
+uint32_t spc_st_save(SpcFront *m, uint8_t *out, uint32_t max);
 /* CORE·MRAM 이 이 빌드와 맞는지 (0 = 맞음) — 기종·매체를 바꾸기 전에 확인 */
 int spc_st_check(const uint8_t *buf, uint32_t len);
 /* 기계 상태 덮기: 포인터·설정(채널 음량·R800 속도·주사 주파수)은 지금 것.
  * 돌려줌: 0 = 됨, -1 = CORE 가 맞지 않음(COR2 판이 다르거나 깨짐, 옛 CORE 는 크기가 다름). skipped 에 건너뛴 장치 이름 (쉼표, 크기가 바뀐 CORE 필드는 "CORE.이름") */
-int spc_st_load(MSX *m, const uint8_t *buf, uint32_t len, char *skipped, int skiplen);
+int spc_st_load(SpcFront *m, const uint8_t *buf, uint32_t len, char *skipped, int skiplen);
 
 /* CORE 필드 표 (시험용으로도 씀) */
-typedef struct { const char *name; uint32_t off, size; } MsxStField;
-extern const MsxStField spc_st_core[];
+typedef struct { const char *name; uint32_t off, size; } SpcStField;
+extern const SpcStField spc_st_core[];
 extern const int spc_st_ncore;
 
 /* 시험용: 장치 덩이 표 */
-typedef struct { char tag[4]; uint32_t off, size, ver; } MsxStDev;
-extern const MsxStDev spc_st_devs[];
+typedef struct { char tag[4]; uint32_t off, size, ver; } SpcStDev;
+extern const SpcStDev spc_st_devs[];
 extern const int spc_st_ndevs;
 #endif

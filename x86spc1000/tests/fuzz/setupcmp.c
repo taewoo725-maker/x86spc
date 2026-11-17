@@ -5,7 +5,7 @@
  * 실제 기종 파일 + 형식 번호 × 블록 수 × 파일 있음/없음 × 슬롯 합성 줄을 해석하고, 파일이 있는 영역에 가짜 롬(고정 시드)을 넣어 spc_setup 을 돌린 뒤
  * 결과(돌려준 값, 슬롯 표 칸마다 읽기 내용·쓰기 자리, 카트 자리, FDC·DOS2·펌웨어·한자·매퍼 RAM·영역 롬)를 해시로 찍는다. */
 #define _DEFAULT_SOURCE
-#include "msx.h"
+#include "spcfront.h"
 #include "profile.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,7 +15,7 @@
 static uint64_t h;
 static void hb(const void *p, size_t n) { const uint8_t *b = p; for (size_t i = 0; i < n; i++) { h ^= b[i]; h *= 1099511628211ull; } }
 static void hv(uint64_t v) { hb(&v, sizeof v); }
-static MSX m;
+static SpcFront m;
 static MachineProfile mp;
 #define RMAX (256u << 10)
 static uint8_t rbuf[MAX_REGIONS][RMAX];

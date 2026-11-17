@@ -65,7 +65,7 @@ static int spc_read(MachineRead rd, const char *name, const char *file, uint8_t 
     put(q, sizeof q, file);
     return rd(q, buf, max, size);
 }
-static int spc_machine_load(MSX *m, MachineRead rd, const char *name, MachineProfile *out, char *err, int errlen)
+static int spc_machine_load(SpcFront *m, MachineRead rd, const char *name, MachineProfile *out, char *err, int errlen)
 {
     char romf[128] = "", fontf[128] = "", model[32] = "SPC-1000";
     cfg_value(cfg, (uint32_t)strlen(cfg), "Rom", romf, sizeof romf);
@@ -102,7 +102,7 @@ static int spc_machine_load(MSX *m, MachineRead rd, const char *name, MachinePro
     return 0;
 }
 
-int machine_load(MSX *m, MachineRead rd, const char *name, MachineProfile *out, char *err, int errlen)
+int machine_load(SpcFront *m, MachineRead rd, const char *name, MachineProfile *out, char *err, int errlen)
 {
     char path[512] = "0:\\Machines\\";
     put(path, sizeof path, name);

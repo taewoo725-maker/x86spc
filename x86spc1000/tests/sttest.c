@@ -1,10 +1,10 @@
 /* 만든이: KimTaeWoo */
 /* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
- * sttest.c - 상태 저장 시험 (src/msxstate.c, SPC-1000 판): 저장 → 기계를 바꿔 놓고 → 불러오기 → 같은 상태로 돌아오는지,
+ * sttest.c - 상태 저장 시험 (src/spcstate.c, SPC-1000 판): 저장 → 기계를 바꿔 놓고 → 불러오기 → 같은 상태로 돌아오는지,
  * 모르는 덩이·빠진 덩이·판이 다른 덩이를 안전하게 다루는지, 필드 표가 구조체 안에 들어 있는지.
  */
-#include "../src/msxstate.h"
+#include "../src/spcstate.h"
 #include "../src/spcbridge.h"
 #include "../host/spc_host.h"
 #include <stdio.h>
@@ -14,7 +14,7 @@
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL: " __VA_ARGS__); printf("\n"); } } while (0)
 
-static MSX m;
+static SpcFront m;
 static uint8_t buf[4u << 20], buf2[4u << 20];
 
 static void frames(int n) { for (int i = 0; i < n; i++) spc_run_frame(&m); }
@@ -28,9 +28,9 @@ int main(void)
 
     /* 필드 표 */
     for (int i = 0; i < spc_st_ncore; i++)
-        CHECK(spc_st_core[i].off + spc_st_core[i].size <= sizeof(MSX), "core field %s inside MSX", spc_st_core[i].name);
+        CHECK(spc_st_core[i].off + spc_st_core[i].size <= sizeof(SpcFront), "core field %s inside MSX", spc_st_core[i].name);
     for (int i = 0; i < spc_st_ndevs; i++)
-        CHECK(spc_st_devs[i].off + spc_st_devs[i].size <= sizeof(MSX), "dev %.4s inside MSX", spc_st_devs[i].tag);
+        CHECK(spc_st_devs[i].off + spc_st_devs[i].size <= sizeof(SpcFront), "dev %.4s inside MSX", spc_st_devs[i].tag);
 
     /* 저장 → 검사 */
     uint32_t n = spc_st_save(&m, buf, sizeof buf);

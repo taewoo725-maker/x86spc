@@ -5,7 +5,7 @@
 #ifndef INPUT_H
 #define INPUT_H
 #include "keymap.h"
-#include "../src/msx.h"
+#include "../src/spcfront.h"
 
 #define INPUT_OK      0
 #define INPUT_DEFER   1     /* 이 바이트는 다음 프레임에 다시 넣을 것 */
@@ -24,7 +24,7 @@ typedef struct {
 
 void input_init(Input *in);
 /* 스캔 코드 바이트 하나 처리 */
-int  input_byte(Input *in, const MSX *m, uint8_t c);
+int  input_byte(Input *in, const SpcFront *m, uint8_t c);
 /* 프레임 시작마다: 미뤄 둔 뗌 반영 후 키 매트릭스 갱신 */
-void input_frame(Input *in, MSX *m);
+void input_frame(Input *in, SpcFront *m);
 #endif

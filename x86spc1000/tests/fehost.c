@@ -13,7 +13,7 @@
  *   SHOT: 각 키 처리 뒤 마지막 화면을 SHOT_NN.ppm으로 (SHOTALL=1이면 키마다)
  */
 #include "../kernel/fe.h"
-#include "../src/msx.h"
+#include "../src/spcfront.h"
 #include "../kernel/machine.h"
 #include <dirent.h>
 #include <stdio.h>
@@ -415,7 +415,7 @@ int main(void)
     if (getenv("W")) W = (uint32_t)atoi(getenv("W"));
     if (getenv("H")) H = (uint32_t)atoi(getenv("H"));
     fb = calloc((size_t)W * H, 4);
-    static MSX m;
+    static SpcFront m;
     FeDisplay d = { fb, W * 4, W, H, 4, 1, 2, 2, 0 };
     static uint8_t scratch[32u << 20], xram[4u << 20];
     FePlatform p = { .sys_sample = getenv("FESYS") ? h_sys_sample : 0, .par_run = getenv("FEPAR") ? h_par_run : 0, .ms = h_ms, .now = getenv("FERTC") ? h_now : 0, .set_time = getenv("FERTC") ? h_set_time : 0, .diag_save = h_diag_save, .video_outputs = getenv("FEVO") ? h_vo : 0, .video_diag = getenv("FEVO") ? h_vd : 0, .mouse_read = h_mouse_read, .mouse_dev = h_mouse_dev, .mouse_set = h_mouse_set, .pad_view = h_pad_view, .midi_read = h_midi_read, .midi_write = h_midi_write, .info = getenv("INFO") ? h_info : 0, .make_file = h_make_file, .reboot = h_reboot, .flush = getenv("FLUSHSHOT") ? h_flush_shot : 0, .grow_query = h_grow_query, .grow_run = h_grow_run, .audio = h_audio, .list_dir = h_list, .read_file = h_read,

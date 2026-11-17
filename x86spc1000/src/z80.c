@@ -12,11 +12,11 @@
  * 버스 흐름:
  *   명령 가져오기 fetch_m1 → rd(PC) : R 레지스터 +1, M1 대기(MSX 는 1 T)를 더함
  *   rd(a)  → z->frd[a>>13] 이면 z->rdp[a>>13][a&0x1FFF] (분기 하나, 함수 호출 없음)
- *          → 아니면 z->mem_read(ctx, a)  = msx.c mem_read (특수 장치 사슬·FFFFh)
- *   wr(a)  → z->fwr[a>>13] 이면 z->wrp[...] 에 곧장, 아니면 z->mem_write = msx.c mem_write
- *   in/out → z->io_read / io_write = msx.c I/O 버스 (포트별 장치 사슬)
+ *          → 아니면 z->mem_read(ctx, a)  = spcfront.c mem_read (특수 장치 사슬·FFFFh)
+ *   wr(a)  → z->fwr[a>>13] 이면 z->wrp[...] 에 곧장, 아니면 z->mem_write = spcfront.c mem_write
+ *   in/out → z->io_read / io_write = spcfront.c I/O 버스 (포트별 장치 사슬)
  *   (IX+d)/(IY+d): d 는 부호 있는 8비트 ((int8_t)), 주소 = (uint16_t)(IX + d), WZ = 그 주소.
- *   R800(turbo R): 같은 코어에 r800 = 1, 접근마다 r8_mem() 이 R800 클럭을 셈 (msx.c 가 Z80 시간으로 바꿈).
+ *   R800(turbo R): 같은 코어에 r800 = 1, 접근마다 r8_mem() 이 R800 클럭을 셈 (spcfront.c 가 Z80 시간으로 바꿈).
  */
 #ifdef PC_TRACE
 #include <stdio.h>

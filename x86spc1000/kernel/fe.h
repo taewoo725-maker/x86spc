@@ -11,7 +11,7 @@
 #ifndef FE_H
 #define FE_H
 #include <stdint.h>
-#include "../src/msx.h"
+#include "../src/spcfront.h"
 #include "padview.h"
 
 typedef struct {
@@ -164,7 +164,7 @@ typedef struct {
 #define FE_BAS        FE_STORE "\\BASIC"
 #define FE_ROMS       FE_STORE "\\ROMS"
 /* rom_dir: 카트리지 탐색기가 처음 열 폴더 (FE_ROMS, 표시 FE_DISP_STORE " > ROMS") */
-void fe_init(const FeDisplay *d, const FePlatform *p, MSX *m, const char *rom_dir, const char *rom_dir_disp);
+void fe_init(const FeDisplay *d, const FePlatform *p, SpcFront *m, const char *rom_dir, const char *rom_dir_disp);
 /* 설정 파일을 읽어 언어·음량·카트리지 등 마지막 상태를 되살린다 (기계 조립 뒤 한 번) */
 void fe_restore(void);
 void fe_set_default_machine(const char *name);   /* 4.0.28: 처음 켠 기종 이름 (저장된 기종이 없을 때 화면에 표시되는 이름) */

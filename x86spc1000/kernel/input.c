@@ -41,7 +41,7 @@ static int min_frames(const Input *in, int key)
 
 /* 눌린 뒤 최소 프레임이 지났고, 그 키가 있는 행을 Z80 이 한 번은 읽었어야 뗄 수 있다 (디스크를 읽는 동안처럼 인터럽트가 오래 막혀
  * BIOS 가 키보드를 못 읽으면 짧게 누른 글자가 사라지던 것). 안 읽혀도 20프레임이 지나면 뗌 */
-static int release_ok(const Input *in, const MSX *m, int key)
+static int release_ok(const Input *in, const SpcFront *m, int key)
 {
     if (m->frame - in->press_frame[key] < (uint64_t)min_frames(in, key)) return 0;
     int row = in->press_row[key];
@@ -58,7 +58,7 @@ static void sync_machine(Input *in, int spc_on)
     keymap_init(&in->ks);
 }
 
-int input_byte(Input *in, const MSX *m, uint8_t c)
+int input_byte(Input *in, const SpcFront *m, uint8_t c)
 {
     sync_machine(in, m->spc_on);
     if (c == 0xE0) { in->e0 = 1; return INPUT_OK; }
@@ -95,7 +95,7 @@ int input_byte(Input *in, const MSX *m, uint8_t c)
     return INPUT_OK;
 }
 
-void input_frame(Input *in, MSX *m)
+void input_frame(Input *in, SpcFront *m)
 {
     sync_machine(in, m->spc_on);
     for (int k = 0; k < 256; k++)

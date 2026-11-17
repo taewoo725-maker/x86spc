@@ -4,11 +4,11 @@
 /* vsrc.c - 5.2.19: 화면 소스 표 (vsrc.h) */
 #include "vsrc.h"
 
-static int vdp_present(const MSX *m) { (void)m; return 1; }
-static int v9_present(const MSX *m) { (void)m; return 0; }
-static int v2_present(const MSX *m) { (void)m; return 0; }
-static int v2_active(const MSX *m) { (void)m; return 0; }
-static int v9_active(const MSX *m) { (void)m; return 0; }
+static int vdp_present(const SpcFront *m) { (void)m; return 1; }
+static int v9_present(const SpcFront *m) { (void)m; return 0; }
+static int v2_present(const SpcFront *m) { (void)m; return 0; }
+static int v2_active(const SpcFront *m) { (void)m; return 0; }
+static int v9_active(const SpcFront *m) { (void)m; return 0; }
 
 const VSrcInfo spc_vsrc[VSRC_N] = {
     [VSRC_VDP]   = { "VDP",   "MSX (VDP)",       vdp_present, vdp_present, 0, 0 },
@@ -16,7 +16,7 @@ const VSrcInfo spc_vsrc[VSRC_N] = {
     [VSRC_V9968] = { "V9968", "V9968 (cartridge)", v2_present, v2_active, 0, 1 },
 };
 
-int spc_vsrc_pick(const MSX *m, int pref)
+int spc_vsrc_pick(const SpcFront *m, int pref)
 {
     if (pref >= 0 && pref < VSRC_N && spc_vsrc[pref].present(m)) return pref;
     int best = VSRC_VDP;

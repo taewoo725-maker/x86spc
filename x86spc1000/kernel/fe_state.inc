@@ -5,12 +5,12 @@
  * fe_state.inc - 2.10: 상태 저장·불러오기, 화면 저장(PNG), 소리 저장(WAV).
  * fe.c 안에서 include 한다.
  *
- * 상태 파일 (USB\States\*.sta) — 5.2.18: 장치별 덩이 (src/msxstate.h)
+ * 상태 파일 (USB\States\*.sta) — 5.2.18: 장치별 덩이 (src/spcstate.h)
  *   "X86SPCS2" + FEHD 덩이(프런트엔드: 기종·매체 경로·속도, 늘 맨 앞) + 기계 덩이들 (CORE, CPU, VDP, …, MRAM, …)
  *   장치 구조가 바뀐 덩이만 건너뛰고 나머지는 읽음. CORE(슬롯·매퍼 레지스터 등)는 5.2.87 부터 필드 표(COR2) — 필드를 더해도 옛 파일이 읽힘
  */
 #include <stddef.h>
-#include "../src/msxstate.h"
+#include "../src/spcstate.h"
 
 #define ST_MAGIC "X86SPCS2"
 #define ST_FEHD_VER 1
