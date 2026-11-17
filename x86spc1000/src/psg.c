@@ -105,10 +105,12 @@ static int32_t level(const PSG *p)
         int noise_on = (mix >> (c + 3)) & 1 ? 1 : p->noise_out;
         if (tone_on && noise_on) {
             uint8_t a = p->reg[8 + c];
-            sum += vol_table[(a & 0x10) ? env : (a & 0x0F)];
+            int32_t v = vol_table[(a & 0x10) ? env : (a & 0x0F)];
+            sum += v;
+            /* 음색·잡음 둘 다 꺼 둔 채널(믹서 비트 모두 1)은 일정한 직류라 소리가 아님 — 아이콘·계기에 쓰는 tone_seen 에서 뺀다 */
+            if (v && (!((mix >> c) & 1) || !((mix >> (c + 3)) & 1))) ((PSG *)p)->tone_seen = 1;
         }
     }
-    if (sum) ((PSG *)p)->tone_seen = 1;
     sum = sum * p->vol_tone / 100;
     if (p->click) sum += CLICK_LEVEL * p->vol_click / 100;
     return sum;

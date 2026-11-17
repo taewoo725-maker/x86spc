@@ -117,10 +117,11 @@ static int run_tape_op(Spc *s, int max, int record)
 int main(int argc, char **argv)
 {
     const char *rom = 0, *out = 0, *in = 0, *cmd = 0, *ppm = 0, *font = 0;
-    const char *cmd2 = 0;
+    const char *cmd2 = 0, *cmd3 = 0;
     int extra = 600, extra2 = 900, maxf = 30000;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--cmd2") && i + 1 < argc) { cmd2 = argv[++i]; continue; }
+        if (!strcmp(argv[i], "--cmd3") && i + 1 < argc) { cmd3 = argv[++i]; continue; }
         if (!strcmp(argv[i], "--extra2") && i + 1 < argc) { extra2 = atoi(argv[++i]); continue; }
         if (!strcmp(argv[i], "--cmd") && i + 1 < argc) cmd = argv[++i];            /* 입력할 명령 (\n 은 실제 줄바꿈으로 바꿔서 줄 것) */
         else if (!strcmp(argv[i], "--extra") && i + 1 < argc) extra = atoi(argv[++i]);
@@ -168,8 +169,15 @@ int main(int argc, char **argv)
         frames(&b, extra);
         if (cmd2) {         /* 로드가 끝난 뒤 이어서 입력할 명령 (예: RUN) */
             type_str(&b, cmd2);
-            frames(&b, extra2);
+            if (getenv("PCTRACE")) { for (int f = 0; f < extra2; f += 100) { frames(&b, 100); printf("f%d HL=%04X DE=%04X BC=%04X pc=%04X bit=%llu motor=%d gmode=%02X cyc=%llu fc=%llu\n", f, b.cpu.hl.w, b.cpu.de.w, b.cpu.bc.w, b.cpu.pc, (unsigned long long)b.tape_bit, b.motor, b.gmode, (unsigned long long)b.cpu.cycles, (unsigned long long)b.frame_count); } }
+            else frames(&b, extra2);
+            printf("[cmd2] tape bit %llu motor=%d\n", (unsigned long long)b.tape_bit, b.motor);
+            if (getenv("DUMP")) { unsigned a0 = (unsigned)strtoul(getenv("DUMP"), 0, 16); for (unsigned a = a0; a < a0 + 256; a += 16) { printf("%04X:", a); for (int k = 0; k < 16; k++) printf(" %02X", b.ram[(a + k) & 0xFFFF]); printf("\n"); }
+                printf("PC=%04X SP=%04X\n", b.cpu.pc, b.cpu.sp); }
         }
+        if (getenv("STEPTRACE")) { for (int k = 0; k < 40; k++) { printf("%04X op=%02X HL=%04X DE=%04X BC=%04X A=%02X cyc=%llu\n", b.cpu.pc, b.ram[b.cpu.pc], b.cpu.hl.w, b.cpu.de.w, b.cpu.bc.w, b.cpu.af.b.h, (unsigned long long)b.cpu.cycles); spcm_step(&b); } }
+        if (getenv("PCHIST")) { static unsigned hist[256]; for (long k = 0; k < 30000000; k++) { hist[b.cpu.pc >> 8]++; spcm_step(&b); } for (int i = 0; i < 256; i++) if (hist[i]) printf("page %02X: %u\n", i, hist[i]); }
+        if (cmd3) { type_str(&b, cmd3); frames(&b, 3000); }
         print_screen(&b);
         printf("[cmd] pc=%04X gmode=%02X ipl=%d frame=%llu\n", b.cpu.pc, b.gmode, b.ipl, (unsigned long long)b.frame_count);
         if (ppm) {
