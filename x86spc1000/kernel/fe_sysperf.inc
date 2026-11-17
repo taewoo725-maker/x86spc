@@ -148,7 +148,7 @@ static void draw_sysperf(uint32_t bx, uint32_t bw, uint32_t top, uint32_t bottom
             text_f(SF, 1, cx + 4 * S, cy + 2 * S, lab, k <= nwk ? C_TEXT : C_MUTED, 0xFF, cw - 8 * S, 1);
         }
         uint32_t ly = gb + 4 * S, lx = RX;
-        const char *l1 = grow_t("MSX 본체", "MSX main", "MSX本体"), *l2 = grow_t("화면 확대 코어", "Screen core", "画面コア"), *l3 = grow_t("MIDI 합성 코어", "MIDI core", "MIDIコア");
+        const char *l1 = grow_t("SPC 본체", "SPC main", "SPC本体"), *l2 = grow_t("화면 확대 코어", "Screen core", "画面コア"), *l3 = grow_t("MIDI 합성 코어", "MIDI core", "MIDIコア");
         sp_legend(lx, ly, C_ACC, l1); lx += sp_legend_w(l1);
         sp_legend(lx, ly, C_ACC2, l2); lx += sp_legend_w(l2);
         sp_legend(lx, ly, C_OK, l3);
@@ -156,7 +156,7 @@ static void draw_sysperf(uint32_t bx, uint32_t bw, uint32_t top, uint32_t bottom
         char v[32], t2[24];
         sp_pct_txt(v, sizeof v, cpu_p); sp_stat(RX, sy, sw4 - 6 * S, grow_t("쓰는 코어 평균", "Avg of used cores", "使用コア平均"), v, C_TEXT);
         sp_ghz(v, sizeof v, sp_cur.tsc_hz); sp_stat(RX + sw4, sy, sw4 - 6 * S, grow_t("기준 속도", "Base clock", "基準クロック"), v, C_TEXT);
-        v[0] = 0; num_append(v, sizeof v, (uint32_t)measured_speed, 0, ' '); str_append(v, sizeof v, "%"); sp_stat(RX + 2 * sw4, sy, sw4 - 6 * S, grow_t("MSX 속도", "MSX speed", "MSX速度"), v, measured_speed >= 95 ? C_OK : C_WARN);
+        v[0] = 0; num_append(v, sizeof v, (uint32_t)measured_speed, 0, ' '); str_append(v, sizeof v, "%"); sp_stat(RX + 2 * sw4, sy, sw4 - 6 * S, grow_t("SPC 속도", "SPC speed", "MSX速度"), v, measured_speed >= 95 ? C_OK : C_WARN);
         v[0] = 0; num_append(v, sizeof v, (uint32_t)total, 0, ' '); str_append(v, sizeof v, " / "); num_append(v, sizeof v, (uint32_t)(1 + nwk), 0, ' '); copy_str(t2, sizeof t2, grow_t("코어 / 쓰는 코어", "Cores / in use", "コア／使用中")); sp_stat(RX + 3 * sw4, sy, sw4 - 6 * S, t2, v, C_TEXT);
     } else if (sv_perf_sel == 1) {
         text_f(SF, 1, RX, y, grow_t("사용량 · 최근 60초", "Usage, last 60 s", "使用量・直近60秒"), C_MUTED, 0xFF, RW, 1);

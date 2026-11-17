@@ -79,7 +79,7 @@ LHASRC  = $(addprefix third_party/lhasa/,pm1_decoder.c pm2_decoder.c lh1_decoder
 LHAOBJ  = $(notdir $(LHASRC:.c=.o))
 LHABOBJ = $(addprefix build/,$(LHAOBJ))
 FEHOST  = kernel/fe.c kernel/diag.c kernel/smbios.c kernel/keymap.c kernel/kbdmaps.c kernel/input.c kernel/machine.c kernel/sha1.c kernel/romdb.c kernel/png.c kernel/zipx.c kernel/arcx.c $(LHASRC) kernel/basictxt.c kernel/jpegw.c \
-          kernel/font_data.c kernel/icons.c kernel/icons_hd.c kernel/hidmouse.c kernel/sndlat.c kernel/badges.c kernel/hidpad.c kernel/fat.c kernel/usbgrow.c src/tinf_all.c
+          kernel/font_data.c kernel/icons.c kernel/icons_hd.c kernel/hidmouse.c kernel/sndlat.c kernel/hidpad.c kernel/fat.c kernel/usbgrow.c src/tinf_all.c
 build/fehost: $(CORE) $(FEHOST) tests/fehost.c kernel/*.h kernel/*.inc src/*.h | build
 	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE -Wno-unused-function -o $@ $(CORE) $(FEHOST) tests/fehost.c -lm -lstdc++ -lpthread
 
@@ -213,7 +213,7 @@ UFLAGS  = -target x86_64-unknown-windows -O2 -gcodeview -g -std=c11 -Wall -Wextr
           -mno-red-zone -fno-stack-protector -mno-stack-arg-probe -fno-builtin-memset \
           -nostdinc -isystem $(shell $(UCC) -print-resource-dir)/include -Ikernel/include
 USRC    = src/z80.c src/spc.c src/spcfdd.c src/spcvdp.c src/spcwav.c src/mc6847.c src/spcbridge.c src/d88.c src/vdp.c src/psg.c src/msx.c src/msxstate.c src/vsrc.c src/media.c src/status.c kernel/fe.c kernel/diag.c kernel/smbios.c kernel/keymap.c kernel/kbdmaps.c kernel/input.c \
-          kernel/hda.c kernel/machine.c kernel/usbgrow.c kernel/fat.c kernel/font_data.c kernel/icons.c kernel/icons_hd.c kernel/hidmouse.c kernel/sndlat.c kernel/badges.c kernel/sha1.c kernel/romdb.c kernel/png.c kernel/zipx.c kernel/arcx.c $(LHASRC) kernel/basictxt.c kernel/jpegw.c src/tinf_all.c kernel/libc.c kernel/libm.c kernel/font_t9.c kernel/cp949_tab.c uefi/main.c uefi/usbkbd.c uefi/usbpad.c uefi/i2cdiag.c uefi/amdedid.c uefi/amddisp.c uefi/intelhdmi.c uefi/ivbhdmi.c uefi/amdhdmi.c uefi/hdadiag.c uefi/vtd.c uefi/mpwake.c uefi/vfctdet.c kernel/hidpad.c kernel/amddet.c
+          kernel/hda.c kernel/machine.c kernel/usbgrow.c kernel/fat.c kernel/font_data.c kernel/icons.c kernel/icons_hd.c kernel/hidmouse.c kernel/sndlat.c kernel/sha1.c kernel/romdb.c kernel/png.c kernel/zipx.c kernel/arcx.c $(LHASRC) kernel/basictxt.c kernel/jpegw.c src/tinf_all.c kernel/libc.c kernel/libm.c kernel/font_t9.c kernel/cp949_tab.c uefi/main.c uefi/usbkbd.c uefi/usbpad.c uefi/i2cdiag.c uefi/amdedid.c uefi/amddisp.c uefi/intelhdmi.c uefi/ivbhdmi.c uefi/amdhdmi.c uefi/hdadiag.c uefi/vtd.c uefi/mpwake.c uefi/vfctdet.c kernel/hidpad.c kernel/amddet.c
 
 build/BOOTX64.EFI: build/vdpk_x64_win.obj uefi/mpwake_tramp.inc $(USRC) uefi/*.h kernel/*.h kernel/*.inc src/*.h | build
 	mkdir -p build/uefi && rm -f build/uefi/*.o   # 3.7.0: 지운 소스의 옛 .o가 링크되지 않게

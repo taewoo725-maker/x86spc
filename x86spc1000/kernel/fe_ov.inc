@@ -181,13 +181,9 @@ static void tb_draw(void)
         { OB_POWER, 0, ICON_POWER, T(S_OV_POWER), 0, 0, 0, T_PWR },
     };
     int nl = (int)(sizeof left / sizeof left[0]), nr = (int)(sizeof right / sizeof right[0]);
-    const char *mn = machine_name;                                       /* "MSX2 - " 같은 앞부분은 빼고 */
-    if ((mn[0] | 32) == 'm' && (mn[1] | 32) == 's' && (mn[2] | 32) == 'x')
-        for (const char *q = mn; q[0] && q[1] && q[2]; q++) if (q[0] == ' ' && q[1] == '-' && q[2] == ' ') { mn = q + 3; break; }
-    static const char *const gen_n[4] = { "MSX", "MSX2", "MSX2+", "turbo R" };
+    const char *mn = machine_name;
     char sub[64];
-    copy_str(sub, sizeof sub, gen_n[machine_gen() & 3]);
-    str_append(sub, sizeof sub, r800 ? " · R800" : " · Z80");
+    copy_str(sub, sizeof sub, "Z80");
     if (0) { str_append(sub, sizeof sub, " · "); num_append(sub, sizeof sub, 0 >> 10, 0, ' '); str_append(sub, sizeof sub, "K"); }   /* 매퍼가 없으면 RAM 크기는 모름 */
     const char *spl[4] = { T(S_OV_X1), T(S_OV_X2), T(S_OV_X4), T(S_OV_XMAX) };
     uint32_t gap = 2 * S, sepw = 12 * S, badge_w = 0, spw = 0, vw = 0, need = 0;

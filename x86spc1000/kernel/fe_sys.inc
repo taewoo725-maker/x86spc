@@ -139,7 +139,6 @@ static void help_key(int key)
     }
 }
 
-static uint8_t *dc_pv_mem(void) { return P.scratch + P.scratch_size - (24u << 20); }   /* 파일 미리보기·편집이 쓰는 작업 자리 (예전 디스크 복사 도구에 있던 것) */
 
 /* ================================================================== */
 /* 진단 (3.0.2): 탭 USB · 키보드 · 소리 · 마우스 (소리 진단을 합침)        */
@@ -507,7 +506,7 @@ static void dg_color_overview(uint32_t x, uint32_t y, uint32_t w, uint32_t botto
     static const uint8_t bar[7][3] = { {191,191,191}, {191,191,0}, {0,191,191}, {0,191,0}, {191,0,191}, {191,0,0}, {0,0,191} };      /* 표준 75 % 컬러 바: 회·노·청록·초록·자홍·빨강·파랑 */
     static const uint8_t rev[7][3] = { {0,0,191}, {19,19,19}, {191,0,191}, {19,19,19}, {0,191,191}, {19,19,19}, {191,191,191} };    /* 역순 띠 */
     if (D.bpp != 1) dg_pal_n = 0;
-    text_clip(x, y, "Color bars: MSX 16 colors (0-15) / standard / gray.  Enter or tap: full-screen colors   Tab: next tab   Esc: close", D.bpp == 1 ? 15 : C_MUTED, 0xFF, w);
+    text_clip(x, y, "Color bars: 16 colors / standard / gray.  Enter or tap: full-screen colors   Tab: next tab   Esc: close", D.bpp == 1 ? 15 : C_MUTED, 0xFF, w);
     y += LH + 6 * S;
     if (bottom <= y + 40 * S) return;
     uint32_t H = bottom - y, h1 = H * 40 / 100, h2 = H * 8 / 100, h3 = H * 12 / 100, h4 = H * 14 / 100, h5 = H * 12 / 100, gap = 3 * S;

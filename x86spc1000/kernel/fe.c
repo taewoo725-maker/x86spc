@@ -23,8 +23,6 @@
 #include "font.h"
 #include "lang.h"
 #include "usbgrow.h"
-#include "lang2.h"
-#include "lang_ar.h"                                  /* 3.4.3 LANG3-01 */
 #include "version.h"
 #include "machine.h"
 #include "icons.h"
@@ -32,7 +30,6 @@
 #include <stdio.h>
 #endif
 #include "../src/status.h"
-#include "badges.h"
 #include "keymap.h"
 #include "sha1.h"
 #include "png.h"
@@ -262,21 +259,7 @@ static int hd_top = -1;
 static void hd_flush(void);
 static int browse_full = 1;                 /* 디스크 인터페이스 64/65, 0 = 일반 롬팩 */
 
-static const char *T(StrId id)
-{
-    if (lang >= 3 && lang <= 9) {                       /* 추가 언어: 번역이 없으면 영어 */
-        for (unsigned i = 0; i < sizeof lang2_rows / sizeof lang2_rows[0]; i++)
-            if (lang2_rows[i].id == id) return lang2_rows[i].t[lang - 3];
-        return lang_en[id];
-    }
-    if (lang == 10) {                                   /* 3.4.3 아랍어: 미리 이어 쓰고 뒤집어 둔 문구 (tools/mkarabic.py), 없으면 영어 */
-        for (unsigned i = 0; i < sizeof lang_ar / sizeof lang_ar[0]; i++)
-            if (lang_ar[i].id == id) return lang_ar[i].text;
-        return lang_en[id];
-    }
-    const char *const *t = lang == 1 ? lang_en : lang == 2 ? lang_ja : lang_ko;
-    return t[id];
-}
+static const char *T(StrId id) { return lang_ko[id]; }
 
 /* ------------------------------------------------------------------ */
 /* 그리기                                                               */
@@ -956,24 +939,7 @@ static void icons_load(void)
     }
 }
 
-#define BADGE_PW 512
-#define BADGE_PH 96      /* 4.0.15: 128 → 96 (CPU 아이콘 둘 추가로 늘어난 BSS를 줄임. 기본 배지는 높이 64) */
-static uint8_t badge_png[BADGE_GENS][BADGE_PW * BADGE_PH * 4];
-static uint16_t badge_pw[BADGE_GENS], badge_ph[BADGE_GENS];
-static const char *const badge_file[BADGE_GENS] = { "MSX", "MSX2", "MSX2+", "turboR" };
 
-static void badges_load(void)
-{
-    for (int g = 0; g < BADGE_GENS; g++) {
-        char path[64] = "0:\\Icons\\BADGE_";
-        str_append(path, sizeof path, badge_file[g]);
-        str_append(path, sizeof path, ".png");
-        uint32_t w, h;
-        int mono;
-        badge_pw[g] = 0;
-        if (!load_png_rgba(path, badge_png[g], BADGE_PW, BADGE_PH, &w, &h, &mono)) { badge_pw[g] = (uint16_t)w; badge_ph[g] = (uint16_t)h; }
-    }
-}
 
 /* RGBA 그림(sw x sh)을 dw x dh로 줄여(면적 평균) bg 위에 섞어 그림. mono면 알파를 모양으로 보고 col 색, 아니면 그림 색.
  * dim: 0 그대로, 1 반쯤 흐리게, 2 많이 흐리게 (꺼진·없는 상태) */
@@ -1291,74 +1257,14 @@ static void snd_label_draw(uint32_t xr, uint32_t yb, const char *s, uint8_t fg, 
 }
 
 /* 기종 세대 (배지): 0 MSX, 1 MSX2, 2 MSX2+, 3 turbo R */
-static int mach_gen_of(const char *n);
-static int machine_gen(void)
-{
-    if ((machine_name[0] | 32) == 'm' && (machine_name[1] | 32) == 's' && (machine_name[2] | 32) == 'x') return mach_gen_of(machine_name);   /* 2.11: 기종 이름 앞의 세대 */
-    if (msx_dev(M, MDEV_S1990) || strstr_ci(machine_name, "turboR") || strstr_ci(machine_name, "turbo R")) return 3;
-    if (M->vdp.v9958) return 2;
-    if (M->vdp.v9938) return 1;
-    return 0;
-}
-static int badge_vis(void) { return !icons_off && !(M && M->spc_on) && (status_show_all() || 1); }   /* x86spc1000: MSX 세대 배지는 SPC 기종에 없음 */
 /* 2.17 배지: 높이 48줄 그림 하나를 원하는 높이로 줄여 카드 색 위에 그린다.
  * badge_fit: 높이 th 이하, 폭 w 이하로 맞춘 크기 (*bw = 폭). 못 그리면 0 */
-static uint32_t badge_fit(uint32_t w, uint32_t th, uint32_t *bw)
-{
-    if (M && M->spc_on) return 0;                       /* x86spc1000: MSX 세대 배지 그림은 SPC 기종에 쓰지 않음 */
-    int g = machine_gen();
-    uint32_t W = badge_pw[g] ? badge_pw[g] : (uint32_t)badges[0][g].w, H = badge_pw[g] ? badge_ph[g] : (uint32_t)badges[0][g].h;
-    uint32_t h = th > H ? H : th;
-    if (W * h / H > w) h = w * H / W;
-    if (h < 10) return 0;
-    *bw = W * h / H;
-    return h;
-}
-static void draw_badge_at(uint32_t x, uint32_t y, uint32_t bw, uint32_t bh)
-{
-    int g = machine_gen();
-    if (badge_pw[g]) { draw_rgba_scaled(x, y, bw, bh, badge_png[g], badge_pw[g], badge_ph[g], 0, 0, C_CARD, 0); return; }   /* USB Icons 폴더의 그림 */
-    static uint8_t src[48 * 256 * 3];
-    static int src_g = -1;
-    const Badge *b = &badges[0][g];
-    uint32_t W = (uint32_t)b->w, H = (uint32_t)b->h;
-    if (W > 256 || H > 48 || !bw || !bh) return;
-    if (src_g != g) {                                   /* 줄마다 [개수 R G B] 풀기 */
-        const uint8_t *p = b->rle;
-        for (uint32_t r = 0; r < H; r++)
-            for (uint32_t c = 0; c < W; ) {
-                uint32_t n = *p++;
-                for (uint32_t i = 0; i < n && c < W; i++, c++) { uint8_t *d = &src[(r * W + c) * 3]; d[0] = p[0]; d[1] = p[1]; d[2] = p[2]; }
-                p += 3;
-            }
-        src_g = g;
-    }
-    for (uint32_t oy = 0; oy < bh; oy++) {
-        uint32_t sy0 = oy * H / bh, sy1 = (oy + 1) * H / bh;
-        if (sy1 <= sy0) sy1 = sy0 + 1;
-        uint32_t run_x = 0, run_c = 0xFFFFFFFFu;
-        for (uint32_t ox = 0; ox <= bw; ox++) {
-            uint32_t col = 0xFFFFFFFFu;
-            if (ox < bw) {
-                uint32_t sx0 = ox * W / bw, sx1 = (ox + 1) * W / bw, t[3] = { 0, 0, 0 }, n = 0;
-                if (sx1 <= sx0) sx1 = sx0 + 1;
-                for (uint32_t sy = sy0; sy < sy1; sy++)
-                    for (uint32_t sx = sx0; sx < sx1; sx++, n++) { const uint8_t *q = &src[(sy * W + sx) * 3]; t[0] += q[0]; t[1] += q[1]; t[2] += q[2]; }
-                col = (t[0] / n) << 16 | (t[1] / n) << 8 | (t[2] / n);
-            }
-            if (col != run_c) {
-                if (run_c != 0xFFFFFFFFu && ox > run_x) fe_fill_rgb(x + run_x, y + oy, ox - run_x, 1, run_c >> 16, (run_c >> 8) & 255, run_c & 255);
-                run_c = col; run_x = ox;
-            }
-        }
-    }
-}
 /* 파나소닉 스위치가 실제로 있는 기종인가: 프런트(펌웨어) 스위치 = 파나소닉 MSX2+·turbo R, 일시 정지 = turbo R */
 static int pana_has(int i)
 {
     if (!strstr_ci(machine_name, "Panasonic")) return 0;
     if (i == LED_PPAUSE) return msx_dev(M, MDEV_TRPAUSE);
-    return machine_gen() >= 2;
+    return 0;
 }
 
 /* 왼쪽·오른쪽 여백을 줄마다 그 줄의 테두리 색으로 (실제 TV처럼 테두리도 줄별 색) */
@@ -2688,53 +2594,17 @@ static int item_state(const MenuItem *it)
 
 static uint32_t bar_h(void) { return LH + 10 * S + (uint32_t)font_small.height; }   /* 3.7.2: 배지 밑 기종 이름 자리만큼 높게 */
 /* 3.7.2: 기종 이름 (배지와 겹치는 "MSX - " 앞부분은 뺌) */
-static const char *mach_short_name(void)
-{
-    const char *mn = machine_name;                      /* "MSX - ", "MSX2 - " 등 앞부분은 배지와 겹치므로 뺌 */
-    if ((mn[0] | 32) == 'm' && (mn[1] | 32) == 's' && (mn[2] | 32) == 'x')
-        for (const char *q = mn; q[0] && q[1] && q[2]; q++) if (q[0] == ' ' && q[1] == '-' && q[2] == ' ') { mn = q + 3; break; }
-    return mn;
-}
 /* 3.7.2: 메뉴 막대 왼쪽 끝 기종 배지 = 네 색 줄 + 세대 배지, 그 밑에 기종 이름 (작은 글씨 한 줄, 넘치면 가로로 줄임) */
-#define BB_NMAX (150 * S)
-static uint32_t bb_icon_h(void) { return bar_h() - 4 * S - (uint32_t)font_small.height - 7 * S; }
-static uint32_t bb_name_w(void)
-{
-    uint32_t w = text_f(&font_small, 1, 0, 0, mach_short_name(), 0, 0, 0, 0);
-    return w > BB_NMAX ? BB_NMAX : w;
-}
-static uint32_t bar_badge_w(void)
-{
-    if (icons_off) return 0;
-    uint32_t bw = 0;
-    if (!badge_fit(200 * S, bb_icon_h(), &bw)) return 0;
-    uint32_t iw = 4 * 3 * S + 6 * S + bw, nw = bb_name_w();
-    return 8 * S + (iw > nw ? iw : nw) + 8 * S + 8 * S;      /* 마지막 8S = 메뉴와 사이 */
-}
-static void draw_bar_badge(uint32_t x)
-{
-    uint32_t bh = bar_h(), th = bb_icon_h(), bw = 0, w = bar_badge_w();
-    if (!w || !badge_fit(200 * S, th, &bw)) return;
-    uint32_t y = 2 * S, h = bh - 4 * S, cw = w - 8 * S;
-    ui_rframe(x, y, cw, h, 6 * S, C_LINE, C_CARD);
-    static const uint8_t band[4] = { C_BAD, C_WARN, C_OK, C_ACC };
-    uint32_t iw = 4 * 3 * S + 6 * S + bw, bx = x + (cw - iw) / 2, by = y + 3 * S;
-    for (int i = 0; i < 4; i++) ui_rrect(bx + (uint32_t)i * 3 * S, by, 2 * S, th, S, band[i]);
-    draw_badge_at(bx + 4 * 3 * S + 6 * S, by, bw, th);
-    uint32_t nw = bb_name_w();
-    text_fit(&font_small, x + (cw - nw) / 2, by + th + S, mach_short_name(), C_TEXT, BB_NMAX);
-    hit_add(hc_none, 0, 9, 0, 0, x, y, cw, h);
-}
 static uint32_t bar_x(int i)
 {
     if (RTL) {                                          /* 3.4.4: 오른쪽부터 (i = BAR_N이면 맨 왼쪽 항목의 왼쪽 끝) */
-        uint32_t r = D.w - 18 * S - bar_badge_w();     /* 3.7.2: 오른쪽 끝 = 기종 배지 */
+        uint32_t r = D.w - 18 * S - 0;     /* 3.7.2: 오른쪽 끝 = 기종 배지 */
         for (int k = 0; k < i && k < bar_n; k++) r -= text_w(T(bar_label[k])) + 28 * S;
         if (i >= bar_n) return r + 18 * S;
         uint32_t tw = text_w(T(bar_label[i]));
         return r > tw ? r - tw : 0;
     }
-    uint32_t x = 18 * S + bar_badge_w();                /* 3.7.2: 왼쪽 끝 = 기종 배지 */
+    uint32_t x = 18 * S + 0;                /* 3.7.2: 왼쪽 끝 = 기종 배지 */
     for (int k = 0; k < i; k++) x += text_w(T(bar_label[k])) + 28 * S;
     return x;
 }
@@ -2773,7 +2643,6 @@ static void draw_bar(void)
     uint32_t bh = bar_h();
     fe_fill(0, 0, D.w, bh, C_HEAD);
     fe_fill(0, bh - S, D.w, S, C_LINE);
-    draw_bar_badge(RTL ? D.w - bar_badge_w() : 8 * S);   /* 3.7.2: 기종 배지 (메뉴와 함께) */
     for (int i = 0; i < bar_n; i++) {
         uint32_t x = bar_x(i), w = text_w(T(bar_label[i])) + 20 * S;
         int sel = i == bar_sel;
@@ -4364,13 +4233,13 @@ static void about_build(void)
     about_add("# "); about_add(T(S_EMULATION)); about_add("\n");
     char l[200];
 #define ABL(k, v) do { copy_str(l, sizeof l, k); str_append(l, sizeof l, ":  "); str_append(l, sizeof l, v); str_append(l, sizeof l, "\n"); about_add(l); } while (0)
-    ABL(T(S_MSX_MACHINE), "MSX1 · MSX2 · MSX2+ · MSX turbo R");
-    ABL("CPU", "Z80 · R800");
-    ABL(T(S_VIDEO), "TMS9918A · V9938 · V9958");
-    ABL(T(S_AB_SND), "PSG · SCC · MSX-MUSIC · MSX-AUDIO · MoonSound · OPM/OPP · PCM · MIDI");
-    ABL(T(S_OV_MEDIA), T(S_AB_MEDIA_V));
+    ABL("기종", "SPC-1000 · SPC-1500(구현 전)");
+    ABL("CPU", "Z80");
+    ABL(T(S_VIDEO), "MC6847 · TMS9928A (VDP-UNIT)");
+    ABL(T(S_AB_SND), "AY-3-8910 (PSG) · 카세트");
+    ABL(T(S_OV_MEDIA), "디스크 (SD-725) · 카세트");
     about_add("\n# "); about_add(T(S_AB_PC)); about_add("\n");
-    ABL(T(S_MSX_MACHINE), machine_name);
+    ABL("기종", machine_name);
     char scr[32] = ""; num_append(scr, sizeof scr, D.w, 0, ' '); str_append(scr, sizeof scr, " x "); num_append(scr, sizeof scr, D.h, 0, ' ');
     ABL(T(S_AB_SCREEN), scr);
     if (wc_status[0]) ABL(T(S_VIDEO), wc_status);
@@ -4378,16 +4247,13 @@ static void about_build(void)
 #undef ABL
     about_add("\n# Credits\n");
     about_add("Font: Galmuri (c) Lee Minseo, SIL Open Font License 1.1\n");
-    about_add("Machine profiles, ROM database and shortcuts follow blueMSX.\n");
-    about_add(T(S_AB_TM)); about_add("\n");
     about_add("made in Kim taewoo\n");
     about_add("\n# "); about_add(T(S_AB_LICENSE)); about_add("\n");
     about_add("x86spc1000 \xC2\xA9 2026  Kim Taewoo\n\n");
-    about_add("x86spc1000는 GNU GPL 버전 3(또는 그 이후 버전)의 자유 소프트웨어입니다. 소스는 X86SPC_src 파일에 있고, 보증은 없습니다. 전문은 USB 맨 위의 LICENSE.txt, 함께 쓰는 다른 사람의 소프트웨어(emu2413·emu8950·tinf·Galmuri·DejaVu·C-BIOS·TimGM6mb·Nextor 등)와 그 조건은 THIRD-PARTY-NOTICES.txt에 있습니다. Nextor 파일은 GPL이 아니며 LICENSE-Nextor.txt 조건(무료 배포, 판매 금지)을 따릅니다. 도움말 → x86spc1000에 대하여 맨 아래에도 요약이 있습니다.\n\n");
+    about_add("x86spc1000는 GNU GPL 버전 3(또는 그 이후 버전)의 자유 소프트웨어입니다. 소스는 X86SPC_src 파일에 있고, 보증은 없습니다. 전문은 USB 맨 위의 LICENSE.txt, 함께 쓰는 다른 사람의 소프트웨어(tinf·Galmuri·DejaVu 등)와 그 조건은 THIRD-PARTY-NOTICES.txt에 있습니다. 도움말 → x86spc1000에 대하여 맨 아래에도 요약이 있습니다.\n\n");
     about_add("# English\n");
-    about_add("x86spc1000 \xC2\xA9 2026 Kim Taewoo\nFree software under the GNU GPL v3 or later. Provided WITHOUT ANY WARRANTY.\nMSX BIOS and game ROMs belong to their respective owners and are not covered by this license.\n\n");
+    about_add("x86spc1000 \xC2\xA9 2026 Kim Taewoo\nFree software under the GNU GPL v3 or later. Provided WITHOUT ANY WARRANTY.\nROM files and disk images belong to their respective owners and are not covered by this license.\n\n");
     about_add("# THIRD-PARTY-NOTICES\nTHIRD-PARTY-NOTICES 파일은 USB memory에 있습니다.\n\n");
-    about_add("# LICENSE-Nextor\nLICENSE-Nextor 파일은 USB memory에 있습니다.\n\n");
     about_add("# LICENSE (GNU GPL v3)\n");
     { unsigned int dl = (unsigned)(sizeof about_txt - 1 - (size_t)about_len);     /* 원문은 줄여 두었다가 여기서 펴서 붙임 */
       if (dl >= GPL3_RAW && tinf_uncompress(about_txt + about_len, &dl, gpl3_z, sizeof gpl3_z) == TINF_OK) { about_len += (int)dl; about_txt[about_len] = 0; } }
@@ -4870,7 +4736,6 @@ static void mach_insert_sorted(const char *name)
 /* 기종 목록: SPC-1000 과 SPC-1500 만 (폴더가 없어도 이름은 보임 — 켤 수 없는 이유는 줄 옆에 표시) */
 static char mach_all[MACH_MAX][64];
 static int nmach_all;
-static int mach_gen_of(const char *n) { (void)n; return 0; }
 static void mach_filter(void)
 {
     nmach = 0; mach_sel = 0; mach_top = 0;
@@ -6182,7 +6047,7 @@ static void send_msx(int key, int press)
     if (press && msx_held[key & 0xFF]) return;          /* 4.0.14: 이미 눌린 키의 자동 반복은 큐에 쌓지 않음 (여러 키를 누른 채 있으면 큐가 넘쳐 뗌을 잃고 키가 계속 반복됨) */
     if ((uint8_t)(mq_head + 3) == mq_tail || (uint8_t)(mq_head + 2) == mq_tail) { if (press) return; }   /* 큐가 거의 차면 눌림만 버림 (뗌은 지킴) */
     msx_held[key & 0xFF] = (uint8_t)(press != 0);
-    if (press) klog_note("MSX로 키 보냄");
+    if (press) klog_note("SPC로 키 보냄");
     if (key & 0x80) mq[mq_head++] = 0xE0;
     mq[mq_head++] = (uint8_t)((key & 0x7F) | (press ? 0 : 0x80));
 }
@@ -7421,7 +7286,6 @@ static void dg_sw_file_load(void)
 void fe_restore(void)
 {
     icons_load();
-    badges_load();
     romdb_load();                                       /* 첫 롬 삽입 때 멈추지 않게 미리 읽음 */
     uint32_t size = 0;
     if (!P.read_file) return;
@@ -8005,7 +7869,6 @@ static void fe_frame_body(void)
         static uint32_t vis_sig;
         uint32_t vs = 0;
         for (int i = 0; i < LED_COUNT; i++) if (led_vis(i)) vs |= 1u << i;
-        if (badge_vis()) vs |= 1u << 30;
         static uint32_t chip_vsig;
         uint32_t cv = 0;
         for (int c = 0; c < MIX_MASTER; c++) if (snd_is_src(c)) {   /* 3.7.0: 음원 표 (보임·노랑), 따로 서명 */

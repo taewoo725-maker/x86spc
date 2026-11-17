@@ -147,7 +147,7 @@ static void draw_sced(void)
     int n = sced_rows(idx, SC_MAX);
     if (n && sced_sel >= n) sced_sel = n - 1;
     char chip[24] = ""; num_append(chip, sizeof chip, (uint32_t)n, 0, ' '); str_append(chip, sizeof chip, " keys");
-    UiRect b = ui_full_card(title, "blueMSX shortcuts", chip, &o);
+    UiRect b = ui_full_card(title, "단축키", chip, &o);
     uint32_t pad = 14 * S, X = b.x + pad, W = b.w - 2 * pad, rh = list_rh();
     uint32_t hy = b.y + 10 * S, y0 = hy + SLH + 14 * S, by = dlg_cmd_y() - 8 * S;
     uint32_t vx = X + W * 11 / 20;
