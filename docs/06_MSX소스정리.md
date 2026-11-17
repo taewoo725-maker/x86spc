@@ -1,6 +1,6 @@
 # MSX 전용 소스 정리 (2026-11-17 시작)
 
-SPC-1000 에 쓰지 않는 x86MSX 소스를 단계별로 걷어낸다. **원칙**: 한 단계마다 UEFI 빌드(`make build/BOOTX64.EFI`)·`fehost`·SPC 시험(`sttest` `spcvdp` `spcfddw` `spcwav` `spctapesnd`)이 통과해야 다음으로. 걷어낸 파일은 지우지 않고 `H:\SPC-1000\removed_stageN\` 에 옮겨 둠(필요하면 되돌릴 수 있게). 시작 전 백업: `H:\SPC-1000\backup_before_cleanup.tgz`(소스·시험·도구, third_party 제외).
+SPC-1000 에 쓰지 않는 x86MSX 소스를 단계별로 걷어낸다. **원칙**: 한 단계마다 UEFI 빌드(`make build/BOOTX64.EFI`)·`fehost`·SPC 시험(`sttest` `spcvdp` `spcfddw` `spcwav` `spctapesnd`)이 통과해야 다음으로. 걷어낸 파일은 지우지 않고 `H:\SPC-1000\자료보관\제거한소스\removed_stageN\` 에 옮겨 둠(필요하면 되돌릴 수 있게). 시작 전 백업: `H:\SPC-1000\backup_before_cleanup.tgz`(소스·시험·도구, third_party 제외).
 
 ## 1단계 — 멀티미디어(영상·MP3) 카트리지 ✅ (2026-11-17)
 - 옮긴 것: `src/` 의 `mmvid mmv9 mmtext mmusb mp4info mp4play mp4skip mp4limits avi jpegdec mvsnd mvflac v9_conv h264oh oh_wp` (.c/.h/.asm/.cpp), `third_party/h264bsd` `faad2` `openh264`, 이들의 시험 14개(`tests/`)와 Makefile 시험 대상.
