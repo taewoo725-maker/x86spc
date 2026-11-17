@@ -2094,7 +2094,7 @@ static void bas_feed(void);
 static void bas_stop(int user);
 static void bas_open(void);
 #define CTRL_HOLD 700                         /* 4.0.31: 리셋 뒤 CTRL을 누르는 프레임 수 (MSX2+는 디스크 롬이 600프레임쯤에야 키를 봄. 450으론 모자랐음) */
-static int disk_accel = 1;                              /* FDD·HDD 접근 중에는 속도 제한 없이 (기본 켜짐) */
+static int disk_accel = 1;                              /* FDD 접근 중에는 속도 제한 없이 (기본 켜짐) */
 static int auto_ctrl = 1, auto_tried, auto_busy, auto_stuck; static uint32_t auto_age;   /* 켠 지 얼마 안 됐을 때만 (아무 때나 재시작하던 것 수정) */   /* 4.0.31: 게임이 제자리 점프(JP $)에서 멈추면 CTRL을 누르고 한 번 다시 시작 */
 static int boot_ctrl;                        /* 4.0.31: 켤 때마다 CTRL을 누름 (디스크 롬이 둘째 드라이브를 만들지 않아 메모리가 늘어남) */
 static int ctrl_hold;                        /* 3.2.0: 남은 프레임 동안 MSX CTRL을 누름 */
@@ -5288,16 +5288,12 @@ static int props_items(int tab, PropItem *it)
         break;
     case 5: break;                                      /* MIDI = 5.2.54 부터 새 탭(fe_miditab.inc)이 그림 — 옛 줄 목록은 5.2.121 에서 지움 */
     case 0: {                                           /* 카드 배치 — 순서 = 위아래 키 이동 순서 (draw_emu_tab) */
-        static char fsw[64], psw[64];
-        copy_str(fsw, sizeof fsw, T(S_FRONT_SW));
-        copy_str(psw, sizeof psw, T(S_PAUSE_SW));
         prop_grp = 0;
-        ADD(1, 1, M->spc_on ? nt("기종", "Machine", "機種") : T(S_MSX_MACHINE), machine_name, 0, 1);
+        ADD(1, 1, "기종", machine_name, 0, 1);
         prop_grp = 6;                                   /* 슬롯 확장 = 기종 아래 한 줄, 세 칸 버튼 */
         prop_grp = 1;
         prop_grp = 1;
         ADDSLIDE(3, 1);
-        if (msx_dev(M, MDEV_S1990)) ADDSLIDE(9, 1);      /* turbo R: R800 = R800 % × 배수 (실제 클럭 7.159 MHz 기준) */
         prop_grp = 2;
         ADD(2, 4, T(S_SPEED_MAX), "", speed_max, 1);
         ADDSLIDE(117, 1);                               /* 3.6.6: 속도 배수 게이지 1배·2배·4배·최대 */
@@ -5307,12 +5303,7 @@ static int props_items(int tab, PropItem *it)
         ADDO(267, 1);                                   /* 8.0.117 기종 상태 저장 2 */
         ADD(4, 0, T(S_RESUME2_INFO), "", 0, 1);
         prop_grp = 4;
-        ADDO(171, 1);                                   /* 4.0.31 */
-        ADDO(170, 1);
-        ADDO(175, 1);   /* blueMSX의 'FDD 접근 시 가속'처럼 — FDD·HDD를 읽고 쓰는 동안 제한 없이 */
-        if ((msx_dev(M, MDEV_MATSU) || machine_has_fw) && !pana_has(LED_PFRONT)) ADD(2, 112, fsw, "", fw_switch, 1);   /* 3.4.0 내셔널 등. 4.0: 프런트 스위치가 있는 기종은 아래 항목과 같은 스위치라 하나만 */
-        if (pana_has(LED_PFRONT)) ADD(2, 5, fsw, "", fw_switch, 1);
-        if (pana_has(LED_PPAUSE)) ADD(2, 6, psw, "", pana_pause, 1);
+        ADDO(175, 1);   /* blueMSX의 'FDD 접근 시 가속'처럼 — FDD를 읽고 쓰는 동안 제한 없이 */
         prop_grp = 5;
         break;
     }
@@ -5455,10 +5446,10 @@ static void emu_layout(const PropItem *it, int n, uint32_t X, uint32_t W, uint32
     y += (uint32_t)cnt[1] * rhh;
     for (int i = 0; i < n && i < 32; i++) if (it[i].grp == 2) { emu_r[i].x = X + (uint32_t)emu_r[i].ord * (hw + gap); emu_r[i].y = y; emu_r[i].w = hw; emu_r[i].h = rhh; }
     y += (cnt[2] ? rhh : 0) + gap + gx + q4;
-    static const uint32_t wt[3] = { 9, 12, 11 };
+    static const uint32_t wt[3] = { 16, 16, 0 };
     uint32_t tw = W - 2 * gap, sx = X;
     for (int c = 0; c < 3; c++) { emu_card_x[c] = sx; emu_card_w[c] = tw * wt[c] / 32; sx += emu_card_w[c] + gap; }
-    emu_card_w[2] = X + W - emu_card_x[2];
+    emu_card_w[1] = X + W - emu_card_x[1]; emu_card_w[2] = 0;
     uint32_t cpad = gx / 2;
     emu_card_y = y; emu_card_h = ct + cpad + (uint32_t)cr * rhh + q8 + cpad / 2;
     for (int i = 0; i < n && i < 32; i++) if (it[i].grp >= 3 && it[i].grp <= 5) {
@@ -5472,8 +5463,8 @@ static void draw_emu_tab(PropItem *it, int n, int selidx, uint32_t X, uint32_t W
     emu_layout(it, n, X, W, top, bottom > top ? bottom - top : 0);
     ui_rframe(emu_top_x, emu_top_y, emu_top_w, emu_top_h, 8 * S, C_LINE, C_HEAD);
     ui_section(X + 6 * S, emu_spd_y, W - 12 * S, T(S_GRP_SPEED));
-    static const StrId ct[3] = { S_GRP_STATE, S_GRP_FUNC, S_GRP_FLASH };
-    for (int c = 0; c < 3; c++) {
+    static const StrId ct[2] = { S_GRP_STATE, S_GRP_FUNC };
+    for (int c = 0; c < 2; c++) {
         ui_rframe(emu_card_x[c], emu_card_y, emu_card_w[c], emu_card_h, 8 * S, C_LINE, C_HEAD);
         ui_section(emu_card_x[c] + 6 * S, emu_card_y + 2 * S, emu_card_w[c] - 12 * S, T(ct[c]));
     }
@@ -5972,7 +5963,6 @@ static void draw_props(void)
         top = b.y + 4 * S + ui_tabs_h() + 10 * S;
     }
     uint32_t cy = dlg_cmd_y(), bottom = cy - 10 * S;
-    if (props_tab == 0) bottom -= 2 * (SLH + 10 * S) + 30 * S;
     if (props_tab == 6) { draw_mixer(b.x + pad, top, b.w - 2 * pad, bottom - top - SLH - 6 * S); mix_desc(b.x + pad, bottom - SLH, b.w - 2 * pad); }
     else {
         static PropItem it[32];
@@ -5988,9 +5978,6 @@ static void draw_props(void)
         else draw_item_list2(it, n, props_sel[props_tab], b.x + pad, b.w - 2 * pad, top, bottom);
         if (dd_on) dd_draw(b.x + b.w / 2 - pad, top, bottom, props_sel[props_tab], b.w / 2);
         }
-    }
-    if (props_tab == 0) {
-        ui_section(b.x + pad + 6 * S, bottom + 6 * S, b.w - 2 * pad - 12 * S, T(S_SLOT_MAP));
     }
     ui_cmdbar(o.x + S, cy, o.w - 2 * S, props_tab == 6 ? T(S_MIXER_KEYS) : props_tab == 5 ? (mt_fx >= 0 ? nt("1/2/Tab 탭 이동   ↑/↓ 항목 이동   +/- 값   Enter 켜기·기본값·시험음   T 시험음   Esc 닫기", "1/2/Tab switch tab   Up/Down move   +/- value   Enter toggle/default/test   T test   Esc close", "1/2/Tab タブ移動   ↑/↓ 移動   +/- 値   Enter 切替   T テスト   Esc 閉じる") : nt("1/2/Tab 탭 이동   ↑/↓ 기계   ←/→ 칸   Enter 열기·조절   Esc 나오기   T 시험음   M 믹서   Ins 꽂기   Del 빼기   F5 다시 찾기", "1/2/Tab switch tab   Up/Down device   Left/Right field   Enter open/adjust   Esc leave   T test   M mixer   Ins plug   Del remove   F5 rescan", "1/2/Tab タブ移動   ↑/↓ 機器   ←/→ 欄   Enter 開く·調整   Esc 戻る   T テスト   M ミキサー   Ins 接続   Del 外す   F5 再検索")) : T(S_PROPS_KEYS));
 }

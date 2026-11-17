@@ -8,8 +8,7 @@
 /* 도움말                                                               */
 /* ================================================================== */
 static int help_sel, help_scroll, help_total;
-static const StrId help_topic[HELP_TOPICS] = { S_HT_START, S_HT_KEYS, S_HT_MOUSE, S_HT_ROM, S_HT_MEDIA, S_HT_IMAGE, S_HT_MACHINE,
-                                               S_HT_STATE, S_HT_AV, S_HT_JOY, S_HT_USB, S_HT_SHORTCUTS, S_HT_TROUBLE };
+static const char *const help_topic[HELP_TOPICS] = { "시작하기", "키보드로 다루기", "디스크·테이프", "이미지 만들기", "상태·화면·소리 저장", "소리·화면·속도", "조이스틱", "단축키", "문제가 생기면" };
 static char help_sc[12288];                             /* 단축키 주제 본문 (열 때 지금 단축키 표로 만듦) */
 
 static void help_build_shortcuts(void)
@@ -105,7 +104,7 @@ static void draw_help(void)
         if (y + rh > bottom) break;
         int sel = i == help_sel;
         ui_list_row_bg(LX, y, lw, rh, sel, 0, 1);
-        text_clip(LX + 12 * S, ui_ty(y, rh), T(help_topic[i]), sel ? 15 : C_TEXT, 0xFF, lw - 20 * S);
+        text_clip(LX + 12 * S, ui_ty(y, rh), help_topic[i], sel ? 15 : C_TEXT, 0xFF, lw - 20 * S);
         hit_add(hc_sel, (intptr_t)&help_sel, i, 1, 0x1C, LX, y, lw, rh);
     }
     fe_fill(LX + lw + 12 * S, top, S, bottom - top, C_LINE);
@@ -116,7 +115,7 @@ static void draw_help(void)
     int maxs = help_total > (int)(bottom - top) ? help_total - (int)(bottom - top) : 0;
     if (help_scroll > maxs) help_scroll = maxs;
     if (help_scroll < 0) help_scroll = 0;
-    text_clip(TX, top, T(help_topic[help_sel]), C_ACC, 0xFF, TW);
+    text_clip(TX, top, help_topic[help_sel], C_ACC, 0xFF, TW);
     uint32_t t2 = top + LH + 14 * S;
     help_render(TX, TW, t2, bottom, help_scroll, s, 1);
     if (maxs) ui_sbar(b.x + b.w - pad - 4 * S, t2, bottom - t2, &help_scroll, 0, (int)(bottom - t2), maxs + (int)(bottom - t2));   /* 3.4.4: 끌기 (픽셀 단위) */
