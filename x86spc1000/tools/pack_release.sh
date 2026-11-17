@@ -1,80 +1,28 @@
 #!/bin/bash
-# 만든이: KimTaeWoo
-# 도와준이: Lee.J.H
-# usage: pack.sh PREV NEW "row text" "req line (optional)"
 set -e
-A=$1; B=$2; ROW=$3; REQ=$4
-cd /home/claude/msxemu
-for f in build/BOOTX64.EFI; do grep -q "$B" $f || { echo "STALE $f (판 $B 없음)"; exit 1; }; done
-O=/mnt/user-data/outputs/v${B//./}; I=/mnt/user-data/outputs/v${A//./}
-mkdir -p $O
-mkdir -p /tmp/pk/usb/Icons/Keyboard; cp assets/keyboard/*.png /tmp/pk/usb/Icons/Keyboard/
-mkdir -p /tmp/pk/usb/Icons/Machines; cp assets/machines/* /tmp/pk/usb/Icons/Machines/   # 5.3.19 시스템 보기 본체 사진
-mkdir -p /tmp/pk/usb/Icons/Sysview; cp assets/sysview/* /tmp/pk/usb/Icons/Sysview/   # 5.3.48 시스템 보기 주변기기 그림 (모니터·드라이브·하드·MIDI·조이스틱·확장 박스·카트리지)
-mkdir -p /tmp/pk/usb/fonts; cp third_party/noto/NotoSansKR.x8f /tmp/pk/usb/fonts/; cp third_party/noto/LICENSE.txt /tmp/pk/usb/fonts/LICENSE-NotoSansCJK.txt; cp third_party/gothic/GothicKR.x8f /tmp/pk/usb/fonts/; cp third_party/gothic/OFL.txt /tmp/pk/usb/fonts/LICENSE-GothicKR.txt; cp third_party/happy/HappyKR.x8f /tmp/pk/usb/fonts/; cp third_party/happy/README.txt /tmp/pk/usb/fonts/LICENSE-HappyKR.txt; cp third_party/happy/LICENSE-HappyKR.pdf /tmp/pk/usb/fonts/
-cp build/BOOTX64.EFI /tmp/pk/usb/EFI/BOOT/BOOTX64.EFI
-cp build/BOOTX64.EFI $O/; cp $I/RTW.INI $O/
-if [ -z "$SKIPIMG" ]; then cp build/msx1.img /tmp/pk/X86SPC_v$B.img; (cd /tmp/pk && rm -f $O/X86SPC_v$B.img.zip && zip -q $O/X86SPC_v$B.img.zip X86SPC_v$B.img && rm -f X86SPC_v$B.img); fi   # SKIPIMG=1: 이미지 없이 묶기 (mkfs.fat 없는 환경)
-# USB추가파일 에는 지난 판과 달라진 파일만 넣는다 (전체 = FULL=1 이면 USB전체파일.zip 도 따로). 기준 = 지난 판 USB추가파일.zip 안 파일들의 SHA-1
-rm -f /tmp/pk/usb/BOOTX64.EFI                           # 옛 찌꺼기 (EFI/BOOT/BOOTX64.EFI 만 쓰임)
-python3 - "$A" "$B" "$I" "$O" <<'PY2'
-import zipfile,hashlib,os,sys,json
-A,B,I,O=sys.argv[1:5]
-I=I.rstrip('/')+'/'; O=O.rstrip('/')+'/'
-usb='/tmp/pk/usb'
-base={}
-mf='/mnt/user-data/outputs/.usb_manifest_v%s.json'%A.replace('.','')
-if os.path.exists(mf): base=json.load(open(mf))
-else:
-    zp='%sX86SPC_v%s_USB추가파일.zip'%(I,A)
-    if os.path.exists(zp):
-        for it in zipfile.ZipFile(zp).infolist():
-            if not it.filename.endswith('/'): base[it.filename]=hashlib.sha1(zipfile.ZipFile(zp).read(it.filename)).hexdigest()
-cur={}
-for r,_,fs in os.walk(usb):
-    for f in fs:
-        fp=os.path.join(r,f); rel=os.path.relpath(fp,usb).replace(os.sep,'/')
-        cur[rel]=hashlib.sha1(open(fp,'rb').read()).hexdigest()
-json.dump(cur,open('/mnt/user-data/outputs/.usb_manifest_v%s.json'%B.replace('.',''),'w'))
-ch=sorted(k for k in cur if base.get(k)!=cur[k]); gone=sorted(k for k in base if k not in cur)
-zo=zipfile.ZipFile(O+'X86SPC_v%s_USB추가파일.zip'%B,'w',zipfile.ZIP_DEFLATED)
-for k in ch: zo.write(os.path.join(usb,k),k)
-note='x86spc1000 %s USB 추가파일 (바뀐 파일만)\n지난 판 %s 과 달라졌거나 새로 생긴 파일 %d개만 들어 있습니다. USB에 폴더째 덮어 복사하세요.\n\n'%(B,A,len(ch))+'\n'.join(ch)
-if gone: note+='\n\n지난 판에는 있었지만 지금은 없는 파일 (지워도 됨):\n'+'\n'.join(gone)
-zo.writestr('변경목록.txt',note); zo.close()
-if os.environ.get('FULL'):
-    zf=zipfile.ZipFile(O+'X86SPC_v%s_USB전체파일.zip'%B,'w',zipfile.ZIP_DEFLATED)
-    for k in sorted(cur): zf.write(os.path.join(usb,k),k)
-    zf.close()
-print('USB 변경 %d / 전체 %d 파일'%(len(ch),len(cur)))
-PY2
-(cd /home/claude && rm -f $O/X86SPC_src_v$B.zip && zip -qr $O/X86SPC_src_v$B.zip msxemu -x 'msxemu/build/*' -x 'msxemu/*.o' -x 'msxemu/tests/regress/local/*.rom' -x 'msxemu/tests/regress/local/machines/*' -x 'msxemu/tests/regress/local/configs/*')
-python3 - "$A" "$B" "$ROW" "$REQ" <<'PY'
-import zipfile,os,json,sys,datetime
-A,B,row,req=sys.argv[1:5]
-I='/mnt/user-data/outputs/v'+A.replace('.','')+'/'; O='/mnt/user-data/outputs/v'+B.replace('.','')+'/'
-d=datetime.date.today().strftime('%Y%m%d')
-row='| **%s** | %s | 판올림 %s — %s |\n'%(B,datetime.date.today().isoformat(),B,row)
-for n in ('X86SPC_설계서_v%s.md','X86SPC_요구사항서_v%s.md'):
-    s=open(I+n%A,encoding='utf-8').read().replace('**문서 버전:** '+A,'**문서 버전:** '+B,1)
-    i=s.index('| **%s** |'%A); s=s[:i]+row+s[i:]
-    if '요구사항서' in n and req:
-        j=s.index('| ARCH-0'); s=s[:j]+req+'\n'+s[j:]
-    open(O+n%B,'w',encoding='utf-8').write(s)
-open(O+'X86SPC_구성도_v%s.html'%B,'w',encoding='utf-8').write(open(I+'X86SPC_구성도_v%s.html'%A,encoding='utf-8').read().replace(A,B))
-for n,e in (('미비점목록','xlsx'),('사용설명서','docx')):
-    zi=zipfile.ZipFile(f'{I}X86SPC_{n}_v{A}.{e}'); zo=zipfile.ZipFile(f'{O}X86SPC_{n}_v{B}.{e}','w',zipfile.ZIP_DEFLATED)
-    for it in zi.infolist():
-        dd=zi.read(it.filename)
-        if it.filename.endswith('.xml'): dd=dd.replace(A.encode(),B.encode())
-        zo.writestr(it,dd)
-    zo.close()
-out=[]
-for f in sorted(os.listdir(O)):
-    n=f
-    if f not in('BOOTX64.EFI','X86SPC.BIN','RTW.INI'):
-        b,e=os.path.splitext(f); n=f[:-8]+'.img_%s.zip'%d if f.endswith('.img.zip') else b+'_'+d+e
-    out.append({"devicePath":'H:\\msx\\x86spc1000 %s\\'%B+n,"stagedPath":O+f})
-json.dump(out,open('/tmp/commit.json','w'),ensure_ascii=False)
-print(len(out),'files ready')
-PY
+cd /mnt/h/SPC-1000
+# 사용법: WSL 에서 tools/pack_release.sh 지난판 새판   (예: 0.6.2 0.6.3)
+# 먼저 빌드·make test 통과, 이미지(/tmp/x86spc_새판.img = tools/mkimage.py --no-roms), 커밋·태그(vX.Y.Z) 를 끝내 둘 것.
+# 만드는 것: BOOTX64.EFI, img zip, src zip, 기획안·설계서 md, 문서 zip, 변경파일 zip(지난 태그 이후 바뀐 파일만)
+P=$1; V=$2
+D="X86SPC1000 $V"
+rm -rf "$D"; mkdir -p "$D"
+cp x86spc1000/build/BOOTX64.EFI "$D/"
+cp /tmp/x86spc_$V.img /tmp/X86SPC1000_v$V.img
+(cd /tmp && zip -q "/mnt/h/SPC-1000/$D/X86SPC1000_v$V.img.zip" X86SPC1000_v$V.img)
+git archive --format=zip -o "$D/X86SPC1000_src_v$V.zip" v$V
+cp docs/01_기획안.md "$D/X86SPC1000_기획안_v$V.md"
+cp docs/02_설계서.md "$D/X86SPC1000_설계서_v$V.md"
+zip -q -r "$D/X86SPC1000_문서_v$V.zip" docs X86SPC1000_진행상황.md
+# 변경 파일만 (지난 판 태그 이후)
+git -c core.quotepath=off diff --name-only --diff-filter=d v$P v$V > /tmp/chg.txt
+git -c core.quotepath=off diff --name-only --diff-filter=D v$P v$V > /tmp/del.txt
+rm -rf /tmp/full /tmp/chg; mkdir -p /tmp/full /tmp/chg
+git archive v$V | tar -x -C /tmp/full
+while IFS= read -r f; do mkdir -p "/tmp/chg/$(dirname "$f")"; cp "/tmp/full/$f" "/tmp/chg/$f"; done < /tmp/chg.txt
+if [ -s /tmp/del.txt ]; then cp /tmp/del.txt /tmp/chg/삭제된파일.txt; fi
+cp /tmp/chg.txt /tmp/chg/변경된파일목록.txt
+(cd /tmp/chg && zip -q -r "/mnt/h/SPC-1000/$D/X86SPC1000_변경파일_v$V.zip" .)
+echo "changed: $(wc -l < /tmp/chg.txt) deleted: $(wc -l < /tmp/del.txt)"
+unzip -l "/mnt/h/SPC-1000/$D/X86SPC1000_변경파일_v$V.zip" | tail -12
+ls -la "$D"
