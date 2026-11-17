@@ -71,6 +71,7 @@ static int spc_machine_load(MSX *m, MachineRead rd, const char *name, MachinePro
     cfg_value(cfg, (uint32_t)strlen(cfg), "Rom", romf, sizeof romf);
     cfg_value(cfg, (uint32_t)strlen(cfg), "Font", fontf, sizeof fontf);
     cfg_value(cfg, (uint32_t)strlen(cfg), "Model", model, sizeof model);
+    if (!strncmp(model, "SPC-1500", 8)) { err[0] = 0; put(err, errlen, "SPC-1500 is not implemented yet"); return -1; }
     if (!romf[0]) { err[0] = 0; put(err, errlen, "SPC config.ini: Rom= missing"); return -1; }
     int np = !pool_cur;
     uint8_t *buf = rom_pools[np];
@@ -135,6 +136,9 @@ int machine_check(MachineRead rd, const char *name, char *miss, int misslen)
     if (is_spc_cfg(ccfg, n)) {                          /* x86spc1000: ROM 파일이 있는지만 본다 */
         char romf[128] = "";
         uint32_t sz = 0;
+        char model[32] = "";
+        cfg_value(ccfg, n, "Model", model, sizeof model);
+        if (!strncmp(model, "SPC-1500", 8)) { put(miss, misslen, "SPC-1500"); return 2; }   /* 아직 구현 전: 목록에는 보임 */
         cfg_value(ccfg, n, "Rom", romf, sizeof romf);
         if (!romf[0] || spc_read(rd, name, romf, probe, sizeof probe, &sz)) { put(miss, misslen, romf[0] ? romf : "Rom="); return 1; }
         return 0;

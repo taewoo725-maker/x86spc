@@ -94,10 +94,9 @@ static uint32_t v9x, v9y, v9w, v9h;        /* 나란히일 때 V9990 그림 자�
 static int vcomp;                          /* 0 하나만 보임, 1 겹치기 (V9990 을 MSX 위에 50 %), 2 나란히 */
 #define v9_show (vsrc_cur != VSRC_VDP)       /* VDP 가 아닌 소스 — 여백은 테두리 색 줄 없이 */
 static int aspect_mode;                    /* 3.2.15 VID-08: 0 4:3 (5.2.125: 정사각 점에서 바꿈), 1 TV(점 1.14:1), 2 화면 가득 */     /* 3.2.11 화면 효과 0~100 (openMSX blur·glow·noise) */
-static int spr_hide, spr_nolimit;                  /* 3.2.0 VID-03 */
-static const int snd_out_order[3] = { 0, 1, 2 };            /* 4.0.93: 목록 순서 = 자동, 스피커, 이어폰 출력, HDMI 출력 (값: 0 자동, 1 스피커, 3 이어폰, 2 HDMI) */
-static StrId snd_out_str(int v) { return v == 1 || v == 3 ? S_SND_SPK : v == 2 ? S_SND_HDMI : S_AUDIO_AUTO; }
-static int snd_out_pos(int v) { if (v == 3) v = 1; for (int i = 0; i < 3; i++) if (snd_out_order[i] == v) return i; return 0; }
+static const int snd_out_order[2] = { 0, 3 };            /* 4.0.93: 목록 순서 = 자동, 스피커, 이어폰 출력, HDMI 출력 (값: 0 자동, 1 스피커, 3 이어폰, 2 HDMI) */
+static const char *snd_out_str(int v) { return v == 3 ? "이어폰 출력" : "오디오 출력"; }   /* 오디오 출력 = 본체 소리(0), 이어폰 출력 = 3 */
+static int snd_out_pos(int v) { return v == 3 ? 1 : 0; }
 static int audio_out;               /* 0 자동, 1 스피커·라인 출력, 2 HDMI */
 static uint8_t mon_rgb[16][3];      /* 모니터 종류를 적용한 MSX 색 (8비트 DAC에도 씀) */
 
@@ -2090,7 +2089,6 @@ static int vhd_reset_insert = 1;            /* 3.9.9: 가상 하드 연결 뒤 M
 static int vhd_progress_on = 1;             /* 8.0.137 ini VhdProgress: 1 = 가상 하드 폴더를 오래 훑으면 "읽는 중" 안내를 그림 (기본), 0 = 예전처럼 조용히 (fe_vhd.inc) */
 static int hd_reset_eject = 0;              /* 3.9.0: 하드 디스크를 꺼낸 뒤 MSX 다시 시작 (기본 꺼짐) */
 static void menu_open_tpos(void);
-static void menu_open_lang(void);
 static int bas_len, bas_pos, bas_lines;                 /* 3.2.7: 넣는 중인 BASIC 텍스트 (0 = 없음) */
 static void bas_feed(void);
 static void bas_stop(int user);
@@ -2178,7 +2176,7 @@ static int net_wired_cart_present(void), net_wifi_cart_present(void);   /* 8.0.4
 static int net_has_wifi(void);
 static int net_has_wired(void);
 static void netdlg_key(int key);
-static void open_langwin(void); static void langwin_test_open(void); static void draw_langwin(void); static void langwin_key(int key);   /* 5.2.192 fe_langwin.inc */
+   /* 5.2.192 fe_langwin.inc */
 static void open_midimix(void); static void draw_midimix(void); static void midimix_key(int key);   /* 5.2.53 fe_midimix.inc */
 static void draw_miditab(uint32_t X, uint32_t W, uint32_t top, uint32_t bottom); static void miditab_key(int key); static void mt_dd_apply(int i);   /* 5.2.54 fe_miditab.inc */
 static void open_machines_edit(void);
@@ -2388,10 +2386,7 @@ static void do_action(int a)
         else { prn_set_mode(2); toast(T(S_PRN_RAW_ON), 0); }
         break;
     case A_PRN_END: prn_flush(1); break;
-    case A_LANG_MENU: menu_open_lang(); break;
-    case A_LANG_WIN: open_langwin(); break;
     case A_STEREO: snd_stereo = !snd_stereo; mix_apply(); settings_changed(); toast(T(snd_stereo ? S_STEREO_ON : S_MONO), 0); break;   /* 3.3.3 */
-    case A_SPR_TOGGLE: spr_hide = !spr_hide; M->vdp.spr_hide = (uint8_t)spr_hide; settings_changed(); { char t[64]; copy_str(t, sizeof t, T(S_SPR_SHOW)); str_append(t, sizeof t, spr_hide ? ": OFF" : ": ON"); toast(t, 0); } break;   /* 3.3.1 VID-03 */
     case A_ICONS_TOGGLE:                                /* 보이기(3초) → 계속 보이기 → 숨기기 → 보이기 */
         if (icons_off) { icons_off = 0; icons_always = 0; } else if (!icons_always) icons_always = 1; else { icons_always = 0; icons_off = 1; }
         margin_bd = -1; full_redraw(); settings_changed(); toast(T(icons_off ? S_ICONS_OFF : icons_always ? S_ICONS_ALWAYS : S_ICONS_ON), 0); break;
@@ -2410,10 +2405,10 @@ static void do_action(int a)
 
     case A_PROPS_VIDEO: open_props(1); break;
     case A_PROPS_EFFECTS: open_props(2); break;
-    case A_PROPS_SOUND: open_props(3); break;
+    case A_PROPS_SOUND: open_props(4); break;
     case A_PROPS_OUTPUT: open_props(4); break;      /* 4.0.134 */
     case A_PROPS_MIX: open_props(6); break;
-    case A_PROPS_KB: open_props(7); break;
+    case A_PROPS_KB: open_props(8); break;
     case A_POP_JOY: open_props(8); break;
     case A_POP_MOUSE: break;   /* x86spc1000: 마우스 창 없음 */
     case A_RESET_AFTER_INSERT: reset_after_insert = !reset_after_insert; settings_changed(); break;
@@ -2425,12 +2420,6 @@ static void do_action(int a)
     case A_DISK_RESET_AFTER: disk_reset_after_insert = !disk_reset_after_insert; settings_changed(); break;
     case A_ABOUT: about_len = 0; open_dialog(3); break;
     case A_HELP: open_help(); break;
-    case A_LANG_KO: lang = 0; fx_apply_lang(); full_redraw(); settings_changed(); break;
-    case A_LANG_EN: lang = 1; fx_apply_lang(); full_redraw(); settings_changed(); break;
-    case A_LANG_JA: lang = 2; fx_apply_lang(); full_redraw(); settings_changed(); break;
-    case A_LANG_DE: case A_LANG_FR: case A_LANG_ES: case A_LANG_SV: case A_LANG_RU: case A_LANG_PT: case A_LANG_ET:
-        lang = 3 + (a - A_LANG_DE); fx_apply_lang(); full_redraw(); settings_changed(); break;
-    case A_LANG_AR: lang = 10; fx_apply_lang(); full_redraw(); settings_changed(); break;   /* 3.4.3 */
     default: break;
     }
 }
@@ -2448,12 +2437,6 @@ static int action_state(int a)
     case A_MON_COLOR: case A_MON_BW: case A_MON_GREEN: case A_MON_AMBER: return monitor_kind == a - A_MON_COLOR ? 2 : 1;
     case A_SCANLINE_TOGGLE: return scanlines ? 2 : 1;
     case A_RUN_PAUSE: return run_state == RUN_PAUSED ? 2 : 1;
-    case A_LANG_KO: return lang == 0 ? 2 : 1;
-    case A_LANG_EN: return lang == 1 ? 2 : 1;
-    case A_LANG_JA: return lang == 2 ? 2 : 1;
-    case A_LANG_DE: case A_LANG_FR: case A_LANG_ES: case A_LANG_SV: case A_LANG_RU: case A_LANG_PT: case A_LANG_ET:
-        return lang == 3 + (a - A_LANG_DE) ? 2 : 1;
-    case A_LANG_AR: return lang == 10 ? 2 : 1;
     case A_SCALE_AUTO: return 2;
     case A_USB_GROW: return P.grow_query ? 1 : 0;
     case A_VID_REC: return !P.vbuf ? 0 : vrec_on ? 2 : 1;
@@ -2514,8 +2497,7 @@ struct Menu { int n; const MenuItem *items; };
 
 RECENT_MENU(m_rc5, 5); RECENT_MENU(m_rc6, 6);
 RECENT_MENU(m_rc4, 4);
-MENU(m_sound, { S_SOUND_SET, A_PROPS_SOUND, 0, "RShift+F8" }, SEP,
-     { S_VOL_UP, A_VOL_UP, 0, "LAlt+↑" }, { S_VOL_DOWN, A_VOL_DOWN, 0, "LAlt+↓" }, { S_MUTE, A_MUTE, 0, "LAlt+↑↓" }, SEP, { S_VOLUME, A_INFO_VOLUME, 0, 0 });
+MENU(m_sound, { S_VOL_UP, A_VOL_UP, 0, "LAlt+↑" }, { S_VOL_DOWN, A_VOL_DOWN, 0, "LAlt+↓" }, { S_MUTE, A_MUTE, 0, "LAlt+↑↓" }, SEP, { S_VOLUME, A_INFO_VOLUME, 0, 0 });
 MENU(m_diska, { S_INSERT, A_DISKA_INSERT, 0, "LCtrl+F9" }, { S_INSERT_DIR, A_DISKA_DIR, 0, 0 }, { S_RECENT, 0, &m_rc4, 0 }, { S_DISK_NEXT, A_DISKA_NEXT, 0, "LAlt+F9" }, { S_EJECT, A_DISKA_EJECT, 0, "RCtrl+F9" }, { S_WRITE_PROTECT, A_DISKA_WP, 0, 0 },
      { S_RESET_AFTER_INSERT, A_DISK_RESET_AFTER, 0, "LCtrl+LAlt+F9" },
      SEP, { S_CUR_DISK, A_INFO_DISKA, 0, 0 });
@@ -2548,8 +2530,7 @@ MENU(m_run_spc,
      { S_RUN_PAUSE, A_RUN_PAUSE, 0, "F9" }, SEP,
      { S_HARD_RESET, A_HARD_RESET, 0, "F12" }, { S_SOFT_RESET, A_SOFT_RESET, 0, "LCtrl+F12" }, { S_FULL_RESET, A_FULL_RESET, 0, "LCtrl+LAlt+F12" });
 MENU(m_options_spc, { S_EMULATION, A_PROPS_EMU, 0, "RShift+F6" }, { S_VIDEO, A_PROPS_VIDEO, 0, "RShift+F7" },
-     { S_EFFECTS, A_PROPS_EFFECTS, 0, "RShift+F10" }, { S_SOUND, 0, &m_sound, 0 }, { S_OUTPUT, A_PROPS_OUTPUT, 0, 0 },
-     SEP, { S_LANGUAGE, A_LANG_WIN, 0, "RCtrl+RShift+L" });
+     { S_EFFECTS, A_PROPS_EFFECTS, 0, "RShift+F10" }, { S_SOUND, 0, &m_sound, 0 }, { S_OUTPUT, A_PROPS_OUTPUT, 0, 0 });
 MENU(m_tools_spc, { S_SHORTCUT_EDITOR, A_SC_EDIT, 0, "RCtrl+RShift+S" }, { S_KEYMAP_EDITOR, A_KEYMAP_EDIT, 0, 0 }, SEP,
      { S_MIXER_MENU, A_PROPS_MIX, 0, "LCtrl+LAlt+M" }, { S_INPUT_DEV, A_PROPS_KB, 0, "RCtrl+RShift+K" });
 MENU(m_system_spc, { S_SYSVIEW, A_SYSVIEW, 0, "RCtrl+RShift+V" }, SEP, { S_USB_GROW, A_USB_GROW, 0, 0 }, { S_DIAG, A_DIAG, 0, 0 });
@@ -3018,7 +2999,6 @@ static void menu_open_path(const Menu *const *chain, int n)
         open_level(chain[k]);
     }
 }
-static void menu_open_lang(void) { open_langwin(); }   /* 3.3.1 RCtrl+RShift+L */
 static void menu_open_tpos(void) { const Menu *c[4] = { &m_file_spc, &m_media_spc, &m_tape, &m_tpos }; tape_scan(); menu_open_path(c, M->tape && tape_nfile ? 4 : 3); }   /* 테이프가 없으면 카세트 메뉴까지 */
 
 static void menu_show(void)
@@ -3946,11 +3926,9 @@ void fe_test_menu_dump(void (*out)(const char *))
         menu_dump_rec(bar_menus[b], k, b);
     }
 }
-static int sv_demo_req;
 static int sv_tab, sv_perf_sel;                     /* 8.0.34: 시스템 보기 탭 (0 성능 / 1 배치, 8.0.36), 성능 탭에서 고른 항목 (fe_sysperf.inc) */
-static void scr_clobber_test(void) { if (P.scratch) memset(P.scratch, 0x5A, 4u << 20); }                                 /* fe_sysview.inc: 시험용 "모든 주변기기" 그림 */
 static void settings_flush(void); static int settings_dirty;
-void fe_test_action(const char *n) { if (!strcmp(n, "inisave")) { settings_dirty = 1; settings_flush(); return; } if (!strcmp(n, "mixall")) { mix_test_all = 1; do_action(A_PROPS_MIX); return; } if (!strcmp(n, "net")) { do_action(A_NET); return; } if (!strncmp(n, "dzip:", 5)) { insert_disk_file(0, n + 5, n + 5, 0); return; } if (!strcmp(n, "disknext")) { disk_next(0); return; } if (!strncmp(n, "tape:", 5)) { uint32_t ts = 0; char tn[64] = ""; if (!tape_load_file(n + 5, &ts, tn, sizeof tn, 1)) { copy_str(tape_path, sizeof tape_path, n + 5); copy_str(tape_name, sizeof tape_name, n + 5); msx_tape_insert(M, tape_buf, ts, TAPE_MAX); } return; } if (!strncmp(n, "mach:", 5)) { char e[96]; switch_machine(n + 5, e, sizeof e); return; } if (!strcmp(n, "sced")) { do_action(A_SC_EDIT); return; } if (!strcmp(n, "soft")) { do_action(A_SOFT_RESET); return; } if (!strcmp(n, "hard")) { do_action(A_HARD_RESET); return; } if (!strcmp(n, "prnview")) do_action(A_PRN_VIEW); if (!strcmp(n, "vhd")) do_action(A_VHD_C); if (!strcmp(n, "diskcopy")) do_action(A_DISK_COPY); else if (!strcmp(n, "redraw")) { full_redraw(); } else if (!strcmp(n, "mixer")) do_action(A_PROPS_MIX); else if (!strcmp(n, "midimix")) do_action(A_MIDI_MIX); else if (!strcmp(n, "media")) do_action(A_MEDIA); else if (!strcmp(n, "exit")) do_action(A_EXIT); else if (!strcmp(n, "reboot")) do_action(A_REBOOT); else if (!strcmp(n, "keymap")) do_action(A_KEYMAP_EDIT); else if (!strcmp(n, "about")) do_action(A_ABOUT); else if (!strcmp(n, "hdeject")) do_action(A_HD_EJECT); else if (!strcmp(n, "ejectall")) do_action(A_EJECT_ALL); else if (!strcmp(n, "rombrowse")) open_browser(0); else if (!strcmp(n, "tapebrowse")) open_browser(12); else if (!strcmp(n, "diskbrowse")) open_browser(10); else if (!strcmp(n, "hdbrowse")) open_browser(13); else if (!strcmp(n, "basbrowse")) open_browser(14); else if (!strcmp(n, "diagjoy")) open_diag(4); else if (!strcmp(n, "diag")) open_diag(0); else if (!strcmp(n, "diagsum")) open_diag(9); else if (!strcmp(n, "diagsw")) open_diag(10); else if (!strcmp(n, "diagcolor")) open_diag(8); else if (!strcmp(n, "image")) do_action(A_IMAGE_MAKE); else if (!strcmp(n, "usbgrow")) do_action(A_USB_GROW); else if (!strcmp(n, "sysview")) do_action(A_SYSVIEW); else if (!strcmp(n, "vrec")) do_action(A_VID_REC); else if (!strcmp(n, "shotfull0")) shot_full = 0; else if (!strcmp(n, "vrecn")) { shot_full = 0; do_action(A_VID_REC); } else if (!strncmp(n, "svperf", 6)) { do_action(A_SYSVIEW); sv_tab = 0; sv_perf_sel = n[6] ? n[6] - '0' : 0; } else if (!strcmp(n, "svshot")) { sv_demo_req = 1; do_action(A_SYSVIEW); scr_clobber_test(); do_action(A_SCREENSHOT); }   /* 5.3.25 시험: 창을 연 채 스크린샷이 작업 메모리 앞쪽을 덮어쓴 것처럼 */ else if (!strcmp(n, "svdemo")) { sv_demo_req = 1; do_action(A_SYSVIEW); } else if (!strcmp(n, "lang")) open_langwin(); else if (!strcmp(n, "langopen")) langwin_test_open(); else if (!strncmp(n, "props:", 6)) open_props(n[6] - '0');   /* 속성 창 탭 번호로 열기 (선택형 설정 시험) */ else if (!strcmp(n, "mouseprops")) open_props(9); else if (!strcmp(n, "kbprops")) open_props(7); else if (!strcmp(n, "joyprops")) open_props(8); else if (!strcmp(n, "emuprops")) open_props(0); else if (!strcmp(n, "vidprops")) open_props(1); else if (!strcmp(n, "sndprops")) open_props(3);    /* 시험 — V9990 이 초록 화면을 내보내게 하고 화면 소스를 고름 */ else if (!strncmp(n, "vsrc:", 5)) { vsrc_pref = n[5] - '0' - 1; } else if (!strncmp(n, "aspect:", 7)) { aspect_mode = n[7] - '0'; layout(); full_redraw(); }   /* 5.2.42 */    /* 5.2.43 */ }   /* 3.7.0: 시험 틀 (5.2.19 vidprops·gfx9000·vsrc:0~2) */
+void fe_test_action(const char *n) { if (!strcmp(n, "inisave")) { settings_dirty = 1; settings_flush(); return; } if (!strcmp(n, "mixall")) { mix_test_all = 1; do_action(A_PROPS_MIX); return; } if (!strcmp(n, "net")) { do_action(A_NET); return; } if (!strncmp(n, "dzip:", 5)) { insert_disk_file(0, n + 5, n + 5, 0); return; } if (!strcmp(n, "disknext")) { disk_next(0); return; } if (!strncmp(n, "tape:", 5)) { uint32_t ts = 0; char tn[64] = ""; if (!tape_load_file(n + 5, &ts, tn, sizeof tn, 1)) { copy_str(tape_path, sizeof tape_path, n + 5); copy_str(tape_name, sizeof tape_name, n + 5); msx_tape_insert(M, tape_buf, ts, TAPE_MAX); } return; } if (!strncmp(n, "mach:", 5)) { char e[96]; switch_machine(n + 5, e, sizeof e); return; } if (!strcmp(n, "sced")) { do_action(A_SC_EDIT); return; } if (!strcmp(n, "soft")) { do_action(A_SOFT_RESET); return; } if (!strcmp(n, "hard")) { do_action(A_HARD_RESET); return; } if (!strcmp(n, "prnview")) do_action(A_PRN_VIEW); if (!strcmp(n, "vhd")) do_action(A_VHD_C); if (!strcmp(n, "diskcopy")) do_action(A_DISK_COPY); else if (!strcmp(n, "redraw")) { full_redraw(); } else if (!strcmp(n, "mixer")) do_action(A_PROPS_MIX); else if (!strcmp(n, "midimix")) do_action(A_MIDI_MIX); else if (!strcmp(n, "media")) do_action(A_MEDIA); else if (!strcmp(n, "exit")) do_action(A_EXIT); else if (!strcmp(n, "reboot")) do_action(A_REBOOT); else if (!strcmp(n, "keymap")) do_action(A_KEYMAP_EDIT); else if (!strcmp(n, "about")) do_action(A_ABOUT); else if (!strcmp(n, "hdeject")) do_action(A_HD_EJECT); else if (!strcmp(n, "ejectall")) do_action(A_EJECT_ALL); else if (!strcmp(n, "rombrowse")) open_browser(0); else if (!strcmp(n, "tapebrowse")) open_browser(12); else if (!strcmp(n, "diskbrowse")) open_browser(10); else if (!strcmp(n, "hdbrowse")) open_browser(13); else if (!strcmp(n, "basbrowse")) open_browser(14); else if (!strcmp(n, "diagjoy")) open_diag(4); else if (!strcmp(n, "diag")) open_diag(0); else if (!strcmp(n, "diagsum")) open_diag(9); else if (!strcmp(n, "diagsw")) open_diag(10); else if (!strcmp(n, "diagcolor")) open_diag(8); else if (!strcmp(n, "image")) do_action(A_IMAGE_MAKE); else if (!strcmp(n, "usbgrow")) do_action(A_USB_GROW); else if (!strcmp(n, "sysview")) do_action(A_SYSVIEW); else if (!strcmp(n, "vrec")) do_action(A_VID_REC); else if (!strcmp(n, "shotfull0")) shot_full = 0; else if (!strcmp(n, "vrecn")) { shot_full = 0; do_action(A_VID_REC); } else if (!strncmp(n, "svperf", 6)) { do_action(A_SYSVIEW); sv_tab = 0; sv_perf_sel = n[6] ? n[6] - '0' : 0; } else if (!strncmp(n, "props:", 6)) open_props(n[6] - '0');   /* 속성 창 탭 번호로 열기 (선택형 설정 시험) */ else if (!strcmp(n, "mouseprops")) open_props(9); else if (!strcmp(n, "kbprops")) open_props(7); else if (!strcmp(n, "joyprops")) open_props(8); else if (!strcmp(n, "emuprops")) open_props(0); else if (!strcmp(n, "vidprops")) open_props(1); else if (!strcmp(n, "sndprops")) open_props(3);    /* 시험 — V9990 이 초록 화면을 내보내게 하고 화면 소스를 고름 */ else if (!strncmp(n, "vsrc:", 5)) { vsrc_pref = n[5] - '0' - 1; } else if (!strncmp(n, "aspect:", 7)) { aspect_mode = n[7] - '0'; layout(); full_redraw(); }   /* 5.2.42 */    /* 5.2.43 */ }   /* 3.7.0: 시험 틀 (5.2.19 vidprops·gfx9000·vsrc:0~2) */
 
 static const char sc_ascii[0x40] = {
     0, 0, '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 0, 0, 0, 0,
@@ -4889,45 +4867,29 @@ static void mach_insert_sorted(const char *name)
     copy_str(mach[i], 64, name);
 }
 
-/* 세대: 0 MSX1, 1 MSX2, 2 MSX2+, 3 MSXturboR — 기종 폴더 이름 맨 앞("MSX2+ - …")으로만 (2.11: 이름 안의 "Turbo"로 잘못 나누던 것 고침) */
+/* 기종 목록: SPC-1000 과 SPC-1500 만 (폴더가 없어도 이름은 보임 — 켤 수 없는 이유는 줄 옆에 표시) */
 static char mach_all[MACH_MAX][64];
-static int nmach_all, mach_gen;
-static int mach_gen_of(const char *n)
-{
-    char p[16];
-    int k = 0;
-    while (n[k] && n[k] != ' ' && k < 15) { p[k] = (char)lower_c((uint8_t)n[k]); k++; }   /* 첫 낱말: msx, msx2, msx2+, msxturbor */
-    p[k] = 0;
-    if (!strcmp(p, "msxturbor") || !strcmp(p, "msxtr")) return 3;
-    if (!strcmp(p, "msx2+")) return 2;
-    if (!strcmp(p, "msx2")) return 1;
-    return 0;
-}
-
-static void mach_filter(void)                           /* 고른 세대의 기종만 목록에 */
+static int nmach_all;
+static int mach_gen_of(const char *n) { (void)n; return 0; }
+static void mach_filter(void)
 {
     nmach = 0; mach_sel = 0; mach_top = 0;
-    for (int i = 0; i < nmach_all; i++)
-        if (mach_gen_of(mach_all[i]) == mach_gen) { mach_ci[nmach] = mc_find(mach_all[i]); copy_str(mach[nmach++], sizeof mach[0], mach_all[i]); }
+    for (int i = 0; i < nmach_all; i++) { mach_ci[nmach] = mc_find(mach_all[i]); copy_str(mach[nmach++], sizeof mach[0], mach_all[i]); }
     for (int i = 0; i < nmach; i++) if (!strcmp(mach[i], machine_name)) { mach_sel = i; mach_st(i) = 1; }
-    /* 2.11: 여기서 모든 기종을 검사하지 않는다 (BIOS가 없는 기종이 많으면 느렸음). 보이는 줄을 한 프레임에 하나씩 검사 */
 }
 
 static void open_machines(void);
-static void mach_scan(void)                              /* Machines 폴더의 기종 이름을 정렬해 mach[]에 (전체) */
+static void mach_scan(void)
 {
     nmach = 0; mach_sel = 0; mach_top = 0; mach_msg[0] = 0;
-    int n = P.list_dir ? P.list_dir("0:\\Machines", entries, DIR_MAX) : -1;
-    for (int i = 0; i < n; i++)
-        if (entries[i].is_dir && !strncmp(entries[i].key[0] ? entries[i].key : entries[i].name, "MSX", 3))
-            mach_insert_sorted(entries[i].key[0] ? entries[i].key : entries[i].name);
+    mach_insert_sorted("SPC-1000");
+    mach_insert_sorted("SPC-1500");
     nmach_all = nmach;
     for (int i = 0; i < nmach; i++) copy_str(mach_all[i], sizeof mach_all[0], mach[i]);
 }
 static void open_machines(void)
 {
     mach_scan();
-    mach_gen = mach_gen_of(machine_name);
     mach_filter();
     open_dialog(5);
 }
@@ -5014,9 +4976,6 @@ static void machines_key(int key)
     int rows = list_rows();
     menu_dirty = 1;
     switch (key) {
-    case 0xCB: case 0xCD: mach_gen = (mach_gen + (key == 0xCD ? 1 : 3)) % 4; mach_filter(); full_redraw(); break;   /* ←/→ 세대 */
-    case 0x02: case 0x03: case 0x04: case 0x05: mach_gen = key - 0x02; mach_filter(); full_redraw(); break;          /* 2.16: 1~4 세대 */
-    case 0x0F: mach_gen = (mach_gen + ((mods & 0x03) ? 3 : 1)) % 4; mach_filter(); full_redraw(); break;           /* 2.17: Tab / Shift+Tab 세대 */
     case 0xC8: if (mach_sel > 0) mach_sel--; break;     /* 2.11: 켤 수 없는 기종에도 커서가 감 (검사 때문에 느리지 않게) */
     case 0xD0: if (mach_sel < nmach - 1) mach_sel++; break;
     case 0xC9: case 0xD1: {
@@ -5064,9 +5023,7 @@ static void draw_machines(void)
     num_append(chip, sizeof chip, (uint32_t)nmach, 0, ' ');
     str_append(chip, sizeof chip, " machines");
     UiRect b = ui_full_card(T(S_MACHINE_SELECT), machine_name, chip, &o);
-    static const char *const gn[4] = { "MSX1", "MSX2", "MSX2+", "MSXturboR" };
     uint32_t pad = 14 * S, X = b.x + pad, W = b.w - 2 * pad, rh = list_rh();
-    ui_tabs(b.x, b.y + 6 * S, b.w, gn, 4, mach_gen, 1);
     uint32_t ly = list_y0();
     int rows = list_rows();
     if (mach_sel < mach_top) mach_top = mach_sel;
@@ -5191,7 +5148,6 @@ static void card_caps(uint32_t *w, uint32_t *h)
     case 11: cw = 880; ch = 700; break;                 /* 이미지 만들기 */
     case 12: cw = 1080; break;                          /* 도움말 */
     case 15: cw = 640; ch = 300; break;
-    case 20: cw = 640; ch = 300; break;                 /* 5.2.192 언어 · 글꼴 */                 /* 끝내기·재시작 확인 */
     case 18: cw = 760; ch = 600; break;                 /* 네트워크 — 가운데 팝업 (MSX 화면이 뒤에 계속 보임). 8.0.53: 설정 줄 화면은 아래에서 내용만큼으로 줄임 */
     default: break;
     }
@@ -5294,29 +5250,14 @@ static int props_items(int tab, PropItem *it)
             ADD(1, 41, T(S_MON_EMU), D.bpp == 1 ? T(S_MEMU_NONE) : mv, 0, D.bpp != 1);
         }
         ADDSEL(57, 1);                                  /* 3.2.15 */
-        {   /* 화면 소스 (V9990 이 꽂혀 있을 때만 고를 수 있음) */
-            char v[64]; copy_str(v, sizeof v, vsrc_pref < 0 ? T(S_VSRC_AUTO) : sel_lab_vsrc(vsrc_pref >= VSRC_N + 2 ? 0 : vsrc_pref + 1));
-            if (vsrc_pref < 0 && 0) { str_append(v, sizeof v, " ("); str_append(v, sizeof v, msx_vsrc[vsrc_cur].key); str_append(v, sizeof v, ")"); }
-            ADD(1, 160, T(S_VSRC), v, 0, 0 != 0 || 0 != 0);
-        }
-        {                                               /* 2.14: 주사 주파수 (자동 = 기종대로) */
-            char v[32];
-            if (0) copy_str(v, sizeof v, 0 == 2 ? "50 Hz" : "60 Hz");
-            else { copy_str(v, sizeof v, T(S_VSYNC_AUTO)); str_append(v, sizeof v, msx_is_pal(M) ? " (50 Hz)" : " (60 Hz)"); }
-            ADD(1, 50, T(S_VSYNC), v, 0, 1);
-        }
-        ADDO(266, 1);                                   /* 5.3.29 전체화면 스크린샷 (주사 주파수 밑) */
+        ADDO(266, 1);                                  /* 5.3.29 전체화면 스크린샷 (주사 주파수 밑) */
         ADD(0, 0, T(S_VID_ADJUST), "", 0, 1);           /* 2.12: 밝기·대비·채도·감마 */
         ADDO(45, 1); ADDO(46, 1); ADDO(47, 1); ADDO(48, 1);   /* 밝기·대비·채도·감마 — 설정 표 */
         ADD(1, 49, T(S_VIDEO_RESET), "", 0, 1);
-        ADD(0, 0, "VDP", "", 0, 1);
-        ADDO(58, M->vdp.v9938);                         /* 3.2.15 VID-04 (V9938 이상) */
         break;
     case 2:                                             /* 효과 */
         ADD(0, 0, T(S_EFFECTS), "", 0, 1);
         ADDO(53, D.bpp != 1); ADDO(54, D.bpp != 1); ADDO(55, D.bpp != 1);   /* 3.2.11: openMSX처럼 흐림·잔상·잡음 세기 (32비트 색 화면). 5.2.41 설정 표 */
-        ADD(0, 0, T(S_SPR_GROUP), "", 0, 1);              /* 3.2.0 VID-03 */
-        ADDO(51, 1); ADDO(52, 1);
         ADD(0, 0, T(S_MON_GROUP), "", 0, 1);              /* 3.6.1: 모니터 유형·스캔라인 (스프라이트 아래) */
         ADDSEL(40, 1);
         ADDSLIDE(42, 1);
@@ -5341,9 +5282,8 @@ static int props_items(int tab, PropItem *it)
             else { int sel = video_out >= 0 && video_out < vn ? video_out : 0; char v[96]; copy_str(v, sizeof v, ln[sel]); if (sel != act) { str_append(v, sizeof v, "  ("); str_append(v, sizeof v, T(S_VID_OUT_NOTE)); str_append(v, sizeof v, ")"); } ADD(1, 59, T(S_VID_OUT), v, 0, 1); }
         }
         ADD(0, 0, T(S_BACKEND), "", 0, 1);
-        ADD(1, 43, T(S_SND_OUT), T(snd_out_str(audio_out)), 0, P.audio_select != 0);
+        ADD(1, 43, T(S_SND_OUT), snd_out_str(audio_out), 0, P.audio_select != 0);
         ADD(2, 44, T(S_AUDIO_RESCAN), "", 0, P.audio_select != 0);
-        ADD(1, 0, T(S_AUDIO_USB), "", 0, 0);
         ADD(1, 0, "HD Audio", snd_status, 0, 0);
         break;
     case 5: break;                                      /* MIDI = 5.2.54 부터 새 탭(fe_miditab.inc)이 그림 — 옛 줄 목록은 5.2.121 에서 지움 */
@@ -5376,24 +5316,6 @@ static int props_items(int tab, PropItem *it)
         prop_grp = 5;
         break;
     }
-    case 7:
-        ADD(0, 0, T(S_KB_LAYOUT), "", 0, 1);
-        ADD(2, 10, T(S_KB_KR), "", key_layout == 0, 1);
-        ADD(2, 11, T(S_KB_US), "", key_layout == 1, 1);
-        ADD(2, 12, T(S_KB_JP), "", key_layout == 2, 1);
-        ADD(2, 16, T(S_KB_DE), "", key_layout == KL_DE, 1);
-        ADD(2, 17, T(S_KB_FR), "", key_layout == KL_FR, 1);
-        ADD(2, 18, T(S_KB_UK), "", key_layout == KL_UK, 1);
-        ADD(4, 0, T(S_KB_NOTE), "", 0, 0);
-        ADD(4, 0, T(S_KB_NOTE2), "", 0, 0);
-        {                                               /* 2.13: 기종의 MSX 키보드 (자동 판별) */
-            static char kbt[64];
-            copy_str(kbt, sizeof kbt, M->spc_on ? "SPC-1000" : T(S_MSX_KBD));
-            str_append(kbt, sizeof kbt, ": ");
-            str_append(kbt, sizeof kbt, M->spc_on ? nt("기본 키보드", "built-in keyboard", "内蔵キーボード") : keymap_name(keymap_machine_get()));
-            ADD(4, 0, kbt, "", 0, 0);
-        }
-        break;
     case 8:
         ADD(0, 0, T(S_TAB_JOY), "", 0, 1);
         for (int p = 0; p < 2; p++) {                   /* 2.13: 없음 / 키보드 / 게임패드 1 / 게임패드 2 */
@@ -5920,9 +5842,6 @@ static void draw_mixpop(void)
     ui_cmdbar(o.x + S, cy, o.w - 2 * S, T(S_MIXER_KEYS));
 }
 
-/* x86spc1000: 입력장치 탭 순서 = 키보드(7), 조이스틱(8). 마우스 탭은 없음 */
-static int input_idx(int tab) { return tab == 7 ? 0 : 1; }
-static int input_tab(int idx) { static const int t[2] = { 7, 8 }; return t[(idx % 2 + 2) % 2]; }
 /* 4.0.34: 드롭다운 — 화면 출력·모니터 에뮬레이션·SoundFont 파일에서 Enter를 치면 목록이 펼쳐짐 (↑/↓ 고르기, Enter 정하기, Esc 닫기) */
 #define DD_MAX 64
 static int dd_on, dd_id, dd_n, dd_sel, dd_top;
@@ -5942,9 +5861,8 @@ static void dd_open(int id)
         for (int i = 0; i < MON_EMU_N; i++) copy_str(dd_txt[i], sizeof dd_txt[i], i == 6 ? "Scale 2x" : i == 7 ? "Hq2x" : T(mn[i % 6]));
         dd_n = MON_EMU_N; dd_sel = mon_emu >= 0 && mon_emu < MON_EMU_N ? mon_emu : 0;
     } else if (id == 43 && P.audio_select) {
-        int hd = P.hdmi_active && P.hdmi_active();
-        dd_n = hd ? 3 : 2;                                  /* 4.0.93: HDMI 화면이 아니면 HDMI 출력 항목은 목록에 없음 */
-        for (int i = 0; i < dd_n; i++) copy_str(dd_txt[i], sizeof dd_txt[i], T(snd_out_str(snd_out_order[i])));
+        dd_n = 2;
+        for (int i = 0; i < dd_n; i++) copy_str(dd_txt[i], sizeof dd_txt[i], snd_out_str(snd_out_order[i]));
         dd_sel = snd_out_pos(audio_out); if (dd_sel >= dd_n) dd_sel = 0;
     }
     dd_on = dd_n > 0;
@@ -5977,7 +5895,7 @@ static void dd_apply(void)
         rep_key = -1; break;
     case 41: mon_emu = i; full_redraw(); settings_changed(); break;
     case 43:                                            /* 4.0.66: 소리 출력 풀다운 */
-        audio_out = snd_out_order[i & 3];                    /* 4.0.93: 목록 위치 → 값 */
+        audio_out = snd_out_order[i & 1];                    /* 4.0.93: 목록 위치 → 값 */
         if (P.audio_select && P.audio_select(audio_out, snd_status, sizeof snd_status)) { audio_out = 0; P.audio_select(0, snd_status, sizeof snd_status); toast(T(S_AUDIO_FALLBACK), 0); }
         settings_changed(); rep_key = -1; break;
     }
@@ -6049,13 +5967,8 @@ static void draw_props(void)
     UiRect b = ui_full_card(outg_is(props_tab) ? T(S_OUTPUT) : props_tab < PROPS_TABS ? T(tab_label[props_tab]) : T(S_INPUT_DEV), sub, props_tab < PROPS_TABS ? "x86spc1000" : 0, &o);
     uint32_t pad = 14 * S, top = b.y + 8 * S;
     if (outg_is(props_tab)) {                           /* 화면 · 효과 · 소리 출력 탭 */
-        const char *lab[3] = { T(S_VIDEO), T(S_EFFECTS), lang == 0 ? "소리 출력" : T(S_OUTPUT) };
+        const char *lab[3] = { T(S_VIDEO), T(S_EFFECTS), "오디오 출력" };
         ui_tabs(b.x, b.y + 4 * S, b.w, lab, 3, outg_idx(props_tab), 0);
-        top = b.y + 4 * S + ui_tabs_h() + 10 * S;
-    }
-    if (props_tab > 6) {                                /* 4.0: 입력장치 = 키보드(6)·마우스(8)·조이스틱(7) 탭 */
-        const char *lab[2] = { T(S_TAB_KEYBOARD), T(S_TAB_JOY) };
-        ui_tabs(b.x, b.y + 4 * S, b.w, lab, 2, input_idx(props_tab), 0);
         top = b.y + 4 * S + ui_tabs_h() + 10 * S;
     }
     uint32_t cy = dlg_cmd_y(), bottom = cy - 10 * S;
@@ -6079,7 +5992,7 @@ static void draw_props(void)
     if (props_tab == 0) {
         ui_section(b.x + pad + 6 * S, bottom + 6 * S, b.w - 2 * pad - 12 * S, T(S_SLOT_MAP));
     }
-    ui_cmdbar(o.x + S, cy, o.w - 2 * S, props_tab == 6 ? T(S_MIXER_KEYS) : props_tab > 6 ? T(S_POPUP_KEYS) : props_tab == 5 ? (mt_fx >= 0 ? nt("1/2/Tab 탭 이동   ↑/↓ 항목 이동   +/- 값   Enter 켜기·기본값·시험음   T 시험음   Esc 닫기", "1/2/Tab switch tab   Up/Down move   +/- value   Enter toggle/default/test   T test   Esc close", "1/2/Tab タブ移動   ↑/↓ 移動   +/- 値   Enter 切替   T テスト   Esc 閉じる") : nt("1/2/Tab 탭 이동   ↑/↓ 기계   ←/→ 칸   Enter 열기·조절   Esc 나오기   T 시험음   M 믹서   Ins 꽂기   Del 빼기   F5 다시 찾기", "1/2/Tab switch tab   Up/Down device   Left/Right field   Enter open/adjust   Esc leave   T test   M mixer   Ins plug   Del remove   F5 rescan", "1/2/Tab タブ移動   ↑/↓ 機器   ←/→ 欄   Enter 開く·調整   Esc 戻る   T テスト   M ミキサー   Ins 接続   Del 外す   F5 再検索")) : T(S_PROPS_KEYS));
+    ui_cmdbar(o.x + S, cy, o.w - 2 * S, props_tab == 6 ? T(S_MIXER_KEYS) : props_tab == 5 ? (mt_fx >= 0 ? nt("1/2/Tab 탭 이동   ↑/↓ 항목 이동   +/- 값   Enter 켜기·기본값·시험음   T 시험음   Esc 닫기", "1/2/Tab switch tab   Up/Down move   +/- value   Enter toggle/default/test   T test   Esc close", "1/2/Tab タブ移動   ↑/↓ 移動   +/- 値   Enter 切替   T テスト   Esc 閉じる") : nt("1/2/Tab 탭 이동   ↑/↓ 기계   ←/→ 칸   Enter 열기·조절   Esc 나오기   T 시험음   M 믹서   Ins 꽂기   Del 빼기   F5 다시 찾기", "1/2/Tab switch tab   Up/Down device   Left/Right field   Enter open/adjust   Esc leave   T test   M mixer   Ins plug   Del remove   F5 rescan", "1/2/Tab タブ移動   ↑/↓ 機器   ←/→ 欄   Enter 開く·調整   Esc 戻る   T テスト   M ミキサー   Ins 接続   Del 外す   F5 再検索")) : T(S_PROPS_KEYS));
 }
 
 static void hc_slide(const UiHit *h, int ev)             /* 속도 막대 누르기·끌기 (a = 항목 번호, b = 줄 번호, c = 막대 너비) */
@@ -6133,8 +6046,8 @@ static void props_change(int id, int dir)
     case 43:
         if (!P.audio_select) break;
         if (dir == 0) { dd_open(43); break; }               /* 4.0.66: Enter = 풀다운 */
-        { int hd = P.hdmi_active && P.hdmi_active(), np = snd_out_pos(audio_out) + (dir < 0 ? -1 : 1);   /* 4.0.76: 끝에서 돌지 않고 멈춤 */
-          if (np < 0 || np > (hd ? 2 : 1)) break;
+        { int np = snd_out_pos(audio_out) + (dir < 0 ? -1 : 1);   /* 4.0.76: 끝에서 돌지 않고 멈춤 */
+          if (np < 0 || np > 1) break;
           audio_out = snd_out_order[np]; }
         rep_key = -1;                                          /* 4.0.76: 전환이 느려도 키 반복이 계속 돌지 않게 */
         if (P.audio_select(audio_out, snd_status, sizeof snd_status)) {
@@ -6164,13 +6077,6 @@ static void props_key(int key)
     if (key == 0x01 && props_tab == 5 && mt_edit) { mt_edit = 0; return; }   /* 소리·좌우 조절에서만 빠져나옴 */
     if (key == 0x01) { dialog_back(); return; }
     /* 속성 창의 탭이 없어짐 — 옵션 메뉴의 항목마다 자기 창 */
-    if (props_tab > 6) {                                    /* 4.0: 입력장치 탭 바꾸기 */
-        int ix = input_idx(props_tab);
-        if (key == 0x0F) { props_tab = input_tab(ix + 1); props_fix_sel(); return; }
-        if (key == 0xD1) { props_tab = input_tab(ix + 1); props_fix_sel(); return; }
-        if (key == 0xC9) { props_tab = input_tab(ix + 1); props_fix_sel(); return; }
-        if (key >= 0x02 && key <= 0x03) { props_tab = input_tab(key - 0x02); props_fix_sel(); return; }
-    }
     if (outg_is(props_tab)) {                               /* 출력장치 창 탭 바꾸기 */
         int ix = outg_idx(props_tab), nt = -1;
         if (key == 0x0F) nt = outg_tab(ix + ((mods & 0x03) ? 2 : 1));
@@ -6261,7 +6167,6 @@ static void draw_dialog(void)
     else if (dialog == 15) draw_power_ask();
     else if (dialog == 16) draw_pv();
     else if (dialog == 17) draw_edit();
-    else if (dialog == 20) draw_langwin();              /* 5.2.192 */
 }
 
 /* ------------------------------------------------------------------ */
@@ -6362,8 +6267,8 @@ static const Shortcut sc_def[] = {
     { 0, 0, A_TAPE_POSMENU }, { 0x78, 0x0A, A_TAPE_NEW },   /* 옛 LCtrl+LAlt+F10 없앰 */   /* 3.2.14 MED-09: LCtrl+LAlt+F10 테이프 위치, LCtrl+LShift+F11 새 테이프 */
     { 0x76, 0x20, A_PRN_END },                          /* 3.3.0 MENU3-01: LCtrl+LShift+P 인쇄 끝내기 */
     { 0, 0, A_PROPS_EFFECTS }, { 0, 0, A_PROPS_MIDI }, { 0, 0, A_NONE },   /* 4.0.34: 조이스틱 = F12 */   /* 3.3.1 MENU3-05: RShift+F10/F11/F12 */
-    { 0, 0, A_LANG_MENU }, { 0, 0, A_MACHINE_EDIT }, { 0, 0, A_SC_EDIT }, { 0, 0, A_NONE },   /* RCtrl+RShift+L/M/S (4.0.30: 포트 메뉴 P 없앰, 저장된 단축키 순서를 지키려고 빈 자리) */
-    { 0x76, 0x08, A_SPR_TOGGLE },                       /* 3.3.1 VID-03: LCtrl+LShift+S 스프라이트 보이기/숨기기 */
+    { 0, 0, A_NONE }, { 0, 0, A_MACHINE_EDIT }, { 0, 0, A_SC_EDIT }, { 0, 0, A_NONE },   /* RCtrl+RShift+L/M/S (4.0.30: 포트 메뉴 P 없앰, 저장된 단축키 순서를 지키려고 빈 자리) */
+    { 0, 0, A_NONE },
     { 0, 0, A_NONE },                                  /* 3.6.6: 디스크 시간 흉내 없앰 (저장된 단축키 순서를 지키려고 빈 자리) */
     { 0x7B, 0x20, A_STEREO },                          /* 3.3.3 SND3-01: RAlt+F6 모노/스테레오 */                      /* 3.3.1 MENU3-06: LCtrl+LShift+F 디스크 시간 흉내 */
     { 0, 0, A_NONE },                                  /* 3.6.6: 되감기 없앰 (빈 자리) */
@@ -6690,7 +6595,6 @@ static void key_event(int key, int press)
     if (dialog == 8) { sced_key(key); return; }        /* 단축키 편집기: 단축키보다 먼저 (2.9) */
     if (dialog == 2 && diag_kbd_tab()) { diag_key(key); return; }   /* 3.0.2 진단 키보드 탭: 모든 키를 시험으로 */
     if (dialog == 17) { ed_key(key); return; }
-    if (dialog == 20) { langwin_key(key); return; }          /* 5.2.192 언어 · 글꼴 */
     if (dialog == 1 && (key == 0x3D || key == 0x3E || (key == 0x3F && 0)) && !browse_vhd() && !browse_dir()) { browser_key(key); return; }   /* 4.0.29: F3 모든 파일, F4 편집 */
     if (dialog == 6 && joy_cap) {                       /* 조이스틱 키 잡기 */
         if (key == 0x01) joy_cap = 0;
@@ -6913,7 +6817,6 @@ static const char *nt(const char *ko, const char *en, const char *ja) { return l
 #include "fe_prnview.inc"
 #include "fe_prn.inc"
 #include "fe_edit.inc"                                  /* 4.0.29 텍스트 편집기 */
-#include "fe_langwin.inc"                               /* 5.2.192 언어 · 글꼴 창 (창 20) */
 
 /* ------------------------------------------------------------------ */
 /* 기종별 실행 환경 (요구 8): 슬롯 확장, 특수 카트리지 (하드 디스크는 2.8)   */
@@ -7088,7 +6991,6 @@ static const FeOpt fe_opts[] = {
     { "FxGlow", &fx_glow, OPT_CLAMP, 0, 100, 0, 1, 54, 10, OU_C32|OU_REDRAW|OU_HAND, S_FX_GLOW, OF_PCT_OFF },
     { "FxNoise", &fx_noise, OPT_CLAMP, 0, 100, 0, 1, 55, 10, OU_C32|OU_REDRAW|OU_HAND, S_FX_NOISE, OF_PCT_OFF },
     { "Aspect", &aspect_mode, OPT_RANGE, 0, 2, 0, 1, 0, 0, 0 },
-    { "VdpCmdTiming", &msx_vdp_cmd_timing, OPT_BOOL, 0, 0, 0, 1, 58, 0, 0, S_VDP_TIMING, OF_NONE },
     { "VdpAsm", &vdpk_asm_on, OPT_BOOL, 0, 0, 0, 0, 0, 0, 0 },
     { "MpPresent", &mp_present, OPT_BOOL, 0, 0, 0, 0, 0, 0, 0 },
     { "MpMidi", &msx_mp_midi, OPT_BOOL, 0, 0, 0, 0, 0, 0, 0 },   /* 8.0.25: MIDI 음원(GM·MT-32) 합성을 일꾼 코어가 (다른 음원 섞는 동안, 늦어짐 없음) */
@@ -7113,11 +7015,9 @@ static const FeOpt fe_opts[] = {
     { "MpTest", &mp_test_on, OPT_BOOL, 0, 0, 0, 0, 0, 0, 0 },   /* 8.0.1 다중CPU 4-1: 다른 코어에 숫자 세기를 시키는 시험 (처음 기본 켬, 8.0.76) */   /* 5.3.37 7단계: VDP 그리기 점 커널 어셈블러판 (기본 끔 = C판) */
     { "PrnMode", &prn_mode, OPT_RANGE, 0, 2, 0, 1, 0, 0, 0 },
     { "PrnPreview", &prn_preview, OPT_RANGE, 0, 2, 1, 0, 0, 0, 0 },
-    { "SpriteHide", &spr_hide, OPT_BOOL, 0, 0, 0, 1, 51, 0, OU_SPR, S_SPR_SHOW, OF_INV },
     { "HideIcons", &icons_off, OPT_BOOL, 0, 0, 0, 0, 0, 0, 0 },
     { "IconsAlways", &icons_always, OPT_BOOL, 0, 0, 0, 0, 0, 0, 0 },   /* 5.2.141 */
     { "PcClockSet", &pcclock_set, OPT_BOOL, 0, 0, 0, 0, 0, 0, 0 },
-    { "SpriteNoLimit", &spr_nolimit, OPT_BOOL, 0, 0, 0, 1, 52, 0, OU_SPR, S_SPR_NOLIMIT, OF_NONE },
     { "RomTop", &rom_top, OPT_INT, 0, 0, 0, 0, 0, 0, 0 },
     { "DiskTop", &disk_top, OPT_INT, 0, 0, 0, 0, 0, 0, 0 },
     { "BasTop", &bas_top, OPT_INT, 0, 0, 0, 0, 0, 0, 0 },
@@ -7168,7 +7068,6 @@ static void opt_after(const FeOpt *o)                   /* 속성 창에서 바�
     if (o->ui & OU_PAL) { recompute_palette(); if (P.set_palette) P.set_palette(); full_redraw(); }
     if (o->ui & OU_REDRAW) full_redraw();
     if (o->ui & OU_MIX) mix_apply();
-    if (o->ui & OU_SPR) { M->vdp.spr_hide = (uint8_t)spr_hide; M->vdp.spr_nolimit = (uint8_t)spr_nolimit; }
     settings_changed();
 }
 /* 속성 창 항목 바꾸기 — 켜기/끄기는 Enter(OU_ANYDIR 면 ←/→ 도), 막대는 ←/→ 한 칸. 표에 없거나 손 코드면 0 */
@@ -7242,8 +7141,6 @@ static void settings_flush(void)
     ini_num(b, "VideoOut", video_out);
     
     opt_tab_save(b);                                    /* 5.2.35 설정 표 */
-    if (fx_seen || fx_name[0]) ini_put(b, "Font", fx_pref[0] ? fx_pref : "-");
-    ini_put(b, "Language", lang == 1 ? "en" : lang == 2 ? "ja" : lang >= 3 && lang <= 9 ? lang2_codes[lang - 3] : lang == 10 ? "ar" : "ko");
     
     
     
@@ -7437,7 +7334,6 @@ static void ini_parse_lines(char *line)                /* 4.0.34: ini 본문(또
             else if (!strcmp(k, "Shortcuts2")) sc_load(v);
             else if (!strcmp(k, "ShortcutsVer")) sc_ver = (int)ini_long(v);
             else if (!strcmp(k, "KeyRemap")) { km_load(v); input_init(&in); }
-            else if (!strcmp(k, "KeyViewDef")) copy_str(km_defset, sizeof km_defset, v);
             else if (!strcmp(k, "Shortcuts")) sc_load_old(v);
             else if (!strncmp(k, "Balance", 7)) { for (int c = 0; c < MIX_N - 1; c++) if (mix_key_is(k + 7, c)) { long x = ini_long(v); mix_pan[c] = x < -100 ? -100 : x > 100 ? 100 : (int)x; } }
             else if (!strcmp(k, "DriveSound")) mix_mute[MIX_IO] = ini_long(v) == 0;
@@ -7448,12 +7344,6 @@ static void ini_parse_lines(char *line)                /* 4.0.34: ini 본문(또
                         long x = ini_long(v);
                         if (mute) { if (c != MIX_IO) mix_mute[c] = x != 0; } else mix_vol[c] = x < 0 ? 0 : x > 100 ? 100 : (int)x;   /* I-O 끄기는 DriveSound (3.4.3) */
                     }
-            }
-            else if (!strcmp(k, "Font")) { copy_str(fx_pref, sizeof fx_pref, !strcmp(v, "-") ? "" : v); fx_seen = 1; }
-            else if (!strcmp(k, "Language")) {
-                lang = !strcmp(v, "en") ? 1 : !strcmp(v, "ja") ? 2 : 0;
-                for (int q = 0; q < 7; q++) if (!strcmp(v, lang2_codes[q])) lang = 3 + q;
-                if (!strcmp(v, "ar")) lang = 10;
             }
             else if (!strncmp(k, "Env", 3) && k[3] >= '1' && k[3] <= '8' && !k[4]) env_parse(v);
             else if (!strncmp(k, "Cmos", 4) && k[4] >= '1' && k[4] <= '8' && !k[5]) cmos_parse(v);
@@ -7471,7 +7361,7 @@ static int opt_key(const char *k)
 {
     { int i = opt_tab_find(k); if (i >= 0) return fe_opts[i].per_machine; }   /* 5.2.35 설정 표 */
     static const char *const ex[] = { "ResetAfterInsert", "HdResetEject", "HdResetInsert", "VhdResetInsert", "DiskResetAfterInsert", "Monitor", "Scanlines", "MonitorEmu2",
-        "FxBlur", "FxGlow", "FxNoise", "Aspect", "VdpCmdTiming", "PrnMode", "SpriteHide", "SpriteNoLimit", "Bright", "Contrast", "Satur", "Gamma", "Vsync", "Joy1", "Joy2",
+        "FxBlur", "FxGlow", "FxNoise", "Aspect", "PrnMode", "Bright", "Contrast", "Satur", "Gamma", "Vsync", "Joy1", "Joy2",
         "Volume", "Stereo", "MidiOutMode", "MidiInternal", "MidiIn", "MidiSynth", "SoundFont", "GsSoundFont", "DriveSound", "PanaFront", "PanaPause", "AutoCtrl", "BootCtrl", "KeyLayout", 0 };
     for (int i = 0; ex[i]; i++) if (!strcmp(k, ex[i])) return 1;
     if (!strncmp(k, "Mix", 3) || !strncmp(k, "Balance", 7)) return 1;
@@ -8100,7 +7990,6 @@ static void fe_frame_body(void)
     bgw_step(6);                                        /* 화면·소리·영상 파일을 프레임마다 6 ms 만큼 조금씩 */
     menu_out_ms = 0;                                    /* 4.0.15: 메뉴는 저절로 닫히지 않음 (옛 5초 자동 숨김·포인터가 밖에 0.8초면 닫힘 제거) — Esc나 선택으로만 닫음 */
     int running = run_state == RUN_ON && (((!dialog || live_mixer()) && (menu_under || (!depth && !bar_visible))) || live_pop());   /* 미디어 팝업도 */   /* 메뉴가 보이는 동안 정지 (3.3.3: 믹서 창은 계속) */
-    M->vdp.spr_hide = (uint8_t)spr_hide; M->vdp.spr_nolimit = (uint8_t)spr_nolimit;   /* 3.2.0: 기종을 바꾸거나 상태를 불러와도 설정대로 */
     prn_frame(now);                                    /* 3.3.0 프린터 → 파일 */
                  /* 3.4.0 */
     if (running && bas_len) bas_feed();                /* 3.2.7: BASIC 텍스트를 키 버퍼로 */

@@ -151,6 +151,8 @@ def main():
         files = ['config.ini'] + ([] if no_roms else sorted(f for f in os.listdir(profile) if f.lower().endswith('.rom') or f.lower().endswith('.bin') or f.startswith('LICENSE')))   # .bin: SPC-1000 디스크 카드 펌웨어(sd725a.bin)
         for name in files:
             mt('mcopy', '-i', part, os.path.join(profile, name), '::/Machines/' + machine + '/' + name)
+        mt('mmd', '-i', part, '::/Machines/SPC-1500')                 # SPC-1500: 아직 구현 전 — 기종 목록에만 나타남 (config.ini 만)
+        mt('mcopy', '-i', part, os.path.join(ROOT, 'machines', 'SPC-1500', 'config.ini'), '::/Machines/SPC-1500/config.ini')
         if test_carts:
             names = {'konami.rom': 'TEST-Konami mapper.ROM', 'konamiscc.rom': 'TEST-Konami SCC mapper.ROM',
                      'ascii8.rom': 'TEST-ASCII8 mapper.ROM', 'ascii16.rom': 'TEST-ASCII16 mapper.ROM',
@@ -201,10 +203,6 @@ def main():
             d_ = os.path.join(ROOT, 'assets', sub)
             for f in sorted(os.listdir(d_)) if os.path.isdir(d_) else []:
                 mt('mcopy', '-i', part, os.path.join(d_, f), '::/Icons/' + f)
-        mt('mmd', '-i', part, '::/Icons/Keyboard')                   # 기종 키보드 그림 (키 편집기)
-        kd_ = os.path.join(ROOT, 'assets', 'keyboard')
-        for f in sorted(os.listdir(kd_)) if os.path.isdir(kd_) else []:
-            mt('mcopy', '-i', part, os.path.join(kd_, f), '::/Icons/Keyboard/' + f)
         readme = os.path.join(tmp, 'README.txt')                     # 3.0.1: assets/icons_readme.txt (CRLF, BOM)
         with open(readme, 'wb') as rf:
             rf.write(open(os.path.join(ROOT, 'assets', 'icons_readme.txt'), encoding='utf-8').read().replace('\n', '\r\n').encode('utf-8-sig'))

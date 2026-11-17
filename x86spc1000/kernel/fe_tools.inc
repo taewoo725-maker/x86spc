@@ -39,7 +39,7 @@ static void action_name(int a, char *out, int max)
         { A_TURBO_HOLD, S_SC_TURBO },
         { A_SPEED_NORMAL, S_SPEED_NORMAL }, { A_SPEED_UP, S_SPEED_UP }, { A_SPEED_DOWN, S_SPEED_DOWN }, { A_SPEED_MAX, S_SPEED_MAX },
         { A_PANA_FRONT, S_PANA_FRONT }, { A_PANA_PAUSE, S_PANA_PAUSE }, { A_ICONS_TOGGLE, S_ICONS_MENU },
-        { A_LANG_MENU, S_LANGUAGE }, { A_SPR_TOGGLE, S_SPR_SHOW }, { A_STEREO, S_STEREO },   /* 3.3.1 */
+        { A_STEREO, S_STEREO },   /* 3.3.1 */
     };
     if (a == A_MEDIA) { copy_str(out, max, "미디어(마우스)"); return; }   /* 4.0.34: #126 이름 */
     if (a == A_TAPE_POSMENU) { copy_str(out, max, "카셋트 삽입"); return; }   /* 4.0.34: #109 이름 */

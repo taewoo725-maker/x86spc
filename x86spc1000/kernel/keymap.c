@@ -217,7 +217,7 @@ static void spc_layout(void)
         {0x39,1,2},{0x1C,1,3},{0x9C,1,3},{0x0E,3,0},{0x01,3,2},                                                          /* Space Enter KPEnter BS Esc */
         {0xCB,5,2},{0xCD,4,2},{0xC8,7,2},{0xD0,8,2},                                                                     /* ← → ↑ ↓ */
         {0x3B,5,1},{0x3C,6,1},{0x3D,7,1},{0x3E,8,1},{0x3F,9,1},                                                          /* F1~F5 */
-        {0x1D,0,2},{0x9D,0,2},{0x38,0,6},{0x46,0,4},{0xCF,9,0},                                                          /* Ctrl, Graph(Alt), Break(ScrollLock), IPL(End) */
+        {0x29,4,3},{0x1D,0,2},{0x9D,0,2},{0x38,0,6},{0x46,0,4},{0xCF,9,0},                                                          /* Ctrl, Graph(Alt), Break(ScrollLock), IPL(End) */
     };
     for (size_t i = 0; i < sizeof m / sizeof m[0]; i++) set1(m[i].sc, (MsxKey)K(m[i].row, m[i].bit));
 }
