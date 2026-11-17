@@ -5158,7 +5158,7 @@ static int props_items(int tab, PropItem *it)
     }
     case 8:
         ADD(0, 0, T(S_TAB_JOY), "", 0, 1);
-        for (int p = 0; p < 2; p++) {                   /* 2.13: 없음 / 키보드 / 게임패드 1 / 게임패드 2 */
+        for (int p = 0; p < 1; p++) {                   /* SPC-1000 은 조이스틱 단자 하나: 없음 / 키보드 / 게임패드 1 / 게임패드 2 */
             static char jt[2][48];
             int jm = joy_mode[p];
             if (jm >= 2) {
@@ -5168,12 +5168,12 @@ static int props_items(int tab, PropItem *it)
                 str_append(jt[p], sizeof jt[p], " ");
                 str_append(jt[p], sizeof jt[p], st < 0 ? T(S_PAD_NONE) : nm);
             } else copy_str(jt[p], sizeof jt[p], T(jm ? S_JOY_KEYS : S_JOY_NONE));
-            ADD(1, 20 + p, T(p ? S_PORT2 : S_PORT1), jt[p], 0, 1);
+            ADD(1, 20 + p, "조이스틱", jt[p], 0, 1);
         }
-        for (int p = 0; p < 2; p++) {                   /* 2.9: 버튼마다 키 */
+        for (int p = 0; p < 1; p++) {                   /* 2.9: 버튼마다 키 */
             if (joy_mode[p] != 1) continue;
             static const StrId jn[6] = { S_JOY_UP, S_JOY_DOWN, S_JOY_LEFT, S_JOY_RIGHT, S_JOY_BA, S_JOY_BB };
-            ADD(0, 0, T(p ? S_PORT2_KEYS : S_PORT1_KEYS), "", 0, 1);
+            ADD(0, 0, "조이스틱 키 (버튼마다 PC 키)", "", 0, 1);
             for (int k = 0; k < 6; k++) {
                 char kn[24];
                 int id = 60 + p * 6 + k;
@@ -6110,7 +6110,7 @@ static void key_resync(void)
 static void update_joystick(void)
 {
     static uint8_t pad_prev[2];
-    for (int p = 0; p < 2; p++) {                       /* 포트마다 정한 키 (2.9): 위 아래 왼쪽 오른쪽 A B */
+    for (int p = 0; p < 1; p++) {                       /* 조이스틱 한 개 (SPC-1000 단자): 위 아래 왼쪽 오른쪽 버튼1 버튼2 */
         uint8_t j = 0;
         if (joy_mode[p] == 1)
             for (int k = 0; k < 6; k++) if (joy_keys[p][k] && key_down[joy_keys[p][k]]) j |= (uint8_t)(1 << k);

@@ -63,6 +63,7 @@ typedef struct Spc {
     uint8_t psg_reg[16];            /* AY-3-8910 레지스터 (읽기용 사본. 소리는 psg 가 만든다) */
     PSG psg;                        /* AY-3-8910 소리 (src/psg.c, 클럭 CPU/2). 프레임 시작에 psg.buf_n = 0, 끝에 psg_sync 후 psg.buf[0..buf_n) 를 가져감 */
     uint8_t kbd[16];                /* 키보드 라인. 눌림 = 비트 0. 10~15는 0xFF */
+    uint8_t joy;                    /* 조이스틱 (눌림 = 1): 비트 0 버튼 1, 1 오른쪽, 2 왼쪽, 3 위, 4 아래, 5 버튼 2. PSG 포트 A 읽기에서 0 으로 보임 */
     uint32_t kbd_reads[16];         /* 라인별 읽힌 횟수 (프런트엔드 입력 계층이 "BIOS 가 읽었는지" 판단에 씀) */
     uint8_t cass_out;               /* 0x6000 마지막 쓴 값 */
     int motor;                      /* 카세트 모터: bit1 하강 에지마다 토글 */

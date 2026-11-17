@@ -166,9 +166,10 @@ tests/zex/zexdoc.com tests/zex/zexall.com:
 
 # 빠른 시험: 타이밍 단위 시험 + DPC-200 BASIC 부팅 확인
 # x86spc1000 시험 묶음 (SPC-1000 전용). 예전 MSX 시험은 removed_stage*/ 에 옮겼거나 이 Makefile 의 개별 대상으로만 남음(대부분 더는 빌드되지 않음)
-test: build/sttest build/spcvdp build/spcwav build/spctapesnd build/spcfdd build/spcfddw
+test: build/sttest build/spcjoy build/spcvdp build/spcwav build/spctapesnd build/spcfdd build/spcfddw
 	./build/sttest | tail -1
 	./build/spcvdp | tail -1
+	./build/spcjoy | tail -1
 	./build/spcwav | tail -1
 	./build/spctapesnd | tail -1
 	@python3 tools/mkfddtest.py build/fddtest.dsk >/dev/null
@@ -251,6 +252,10 @@ build/corefuzz: tests/corefuzz/corefuzz.c tests/corefuzz/cf_wrap.c tests/corefuz
 	$(CC) -O2 -std=c11 -w -Itests/ref $(COREFUZZ_REN) -c tests/ref/z80_ref.c -o build/cf_z80r.o
 	$(CC) -O2 -std=c11 -w -Itests/corefuzz -o $@ tests/corefuzz/corefuzz.c build/cf_cur.o build/cf_ref.o build/cf_z80.o build/cf_z80r.o
 
+
+# 조이스틱 시험 (PSG R14 읽기의 조이스틱 비트)
+build/spcjoy: src/z80.c src/spc.c src/psg.c src/spcfdd.c src/mc6847.c host/spc_joytest.c src/spc.h | build
+	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/spc.c src/psg.c src/spcfdd.c src/mc6847.c host/spc_joytest.c
 
 # WAV 카세트 변환 시험 (src/spcwav.c): 비트열 → WAV 합성 → 되읽어 비교
 build/spcwav: src/spcwav.c host/spc_wavtest.c src/spcwav.h | build

@@ -261,6 +261,16 @@ void spcbridge_run_frame(SpcFront *m)
         v->pal_nsnap = 1;
         v->pal_dirty = 1;
     }
+    {   /* 프런트엔드 조이스틱(비트 0 위 1 아래 2 왼쪽 3 오른쪽 4 A 5 B) → SPC-1000 PSG 포트 A 비트. 본체 조이스틱 단자는 하나라 두 포트를 합침 */
+        uint8_t j = (uint8_t)(m->joy[0] | m->joy[1]), v = 0;
+        if (j & 1)  v |= 0x08;      /* 위 */
+        if (j & 2)  v |= 0x10;      /* 아래 */
+        if (j & 4)  v |= 0x04;      /* 왼쪽 */
+        if (j & 8)  v |= 0x02;      /* 오른쪽 */
+        if (j & 16) v |= 0x01;      /* 버튼 1 */
+        if (j & 32) v |= 0x20;      /* 버튼 2 */
+        g_spc.joy = v;
+    }
     for (int l = 0; l < 10; l++) g_spc.kbd[l] = m->kbd[l];   /* 프런트엔드가 PC 키를 매트릭스로 바꿔 m->kbd 에 써 둠 */
 
     /* 카세트: 프런트엔드의 테이프 버퍼·위치(감기·위치 메뉴)와 맞춤 */

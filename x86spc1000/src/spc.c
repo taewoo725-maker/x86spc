@@ -22,6 +22,7 @@ static uint8_t io_psg_rd(Spc *s, uint16_t p)
         uint8_t v = 0x3F;
         if (s->tape_in) v |= 0x80;
         if (!s->motor) v |= 0x40;
+        v &= (uint8_t)~(s->joy & 0x3F);     /* 조이스틱 눌림 = 0 (MAME spc1000 porta_r 와 같은 비트 배치) */
         return v;
     }
     return s->psg_reg[s->psg_sel & 15];
