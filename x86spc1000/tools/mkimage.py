@@ -21,41 +21,30 @@ IMAGE_MIB = 64
 PART_LBA = 2048
 KERNEL_LOAD = 0x100000
 
-README = """x86spc1000 - MSX 에뮬레이터 부팅 USB
-====================================
+README = """x86spc1000 - 삼성 SPC-1000 에뮬레이터 부팅 USB
+==============================================
 
-이 USB로 PC를 켜면 x86spc1000가 시작되어 마지막으로 쓰던 기종으로 부팅합니다.
-처음 기종은 SPC-1000 입니다. 카세트(.cas/.tap)와 디스크(.dsk/.d88)를 메뉴에서 꽂아 쓰세요.
+이 USB로 PC를 켜면 x86spc1000가 시작되어 SPC-1000 으로 부팅합니다.
+카세트(.cas/.tap/.wav)와 디스크(.dsk/.d88)를 메뉴에서 꽂아 쓰세요.
   UEFI 부팅: EFI\\BOOT\\BOOTX64.EFI (펌웨어 설정에서 Secure Boot 끄기)
 
 폴더
-  Machines\\<기종 이름>\\    기종 프로필 (blueMSX의 Machines 폴더와 같은 구조)
-  Machines\\Shared Roms\\    blueMSX의 Machines\\Shared Roms를 그대로 복사해 넣는 곳
-  Databases\\              blueMSX 롬 데이터베이스 (롬 형식 자동 판별)
-  Storage Device\\         MSX에 넣어 쓰는 파일을 모아 두는 곳 (아래 폴더가 모두 여기에 있음)
-    ROMS\\  DISK\\  CAS\\  HARDDISK\\   롬팩, 디스크, 테이프, 하드 디스크 이미지
-    DISK\\DirFolder\\       이미지 파일 관리의 USB 쪽 기본 폴더 (DISK\\TEMP는 임시 폴더)
-      NEXTORA\\    NEXTOR.SYS(들어 있음)와 COMMAND2.COM을 넣으면 Nextor로 부팅
-    BASIC\\                BASIC 텍스트(TXT) 넣기·저장 (파일 메뉴)
-  (예전 버전의 최상위 ROMS·DISK·CAS·HARDDISK·BASIC·VMFolder 폴더는 Storage Device 안으로 옮겨 두세요. 설정(ini)의 옛 경로는 자동으로 바뀝니다.)
-  SRAM\\                   카트리지 SRAM, CMOS 백업
+  Machines\\SPC-1000\\    기종 프로필 (config.ini 가 가리키는 파일을 여기에 둠)
+  Machines\\SPC-1500\\    SPC-1500 (아직 구현 전, 기종 목록에만 보임)
+  Storage Device\\         DISK\\ CAS\\ BASIC\\ 디스크·테이프·BASIC 텍스트
   States\\                 상태 저장 (F8 저장, F7 불러오기)
   Screenshots\\  Audio\\  Video\\   화면 저장, 소리 저장, 영상 녹화
-  MidiSound\\SoundFont\\  MIDI 음원 .sf2 (TimGM6mb.sf2 기본 포함) / MidiSound\\MT32\\ MT-32 롬 / MidiSound\\SC55\\ SC-55 롬 (5.2.61)
-  Printer\\               프린터 출력 (TXT·PRN)
-  Icons\\                  상태 표시 아이콘·기종 배지 그림 (바꿔 쓸 수 있음, Icons\\README.txt)
-  Keyboard Config\\        키보드 설정
+  Icons\\                  상태 표시 아이콘 (바꿔 쓸 수 있음, Icons\\README.txt)
   x86spc.ini              설정과 마지막 상태 (자동으로 씀)
 
-메뉴는 F11, 단축키는 blueMSX와 같습니다. 모든 창은 키보드로 조작합니다:
-  Tab / Shift+Tab 탭 바꾸기, 숫자 키 탭, ↑/↓ 항목, ←/→ 값, Enter 고르기·목록, Esc 닫기
-  창 아래 명령 줄에 그 창에서 쓰는 키가 나옵니다.
+메뉴는 F10 입니다. 모든 창은 키보드로 조작합니다:
+  ↑/↓ 항목, ←/→ 값, Enter 고르기·목록, Esc 닫기. 창 아래 명령 줄에 그 창에서 쓰는 키가 나옵니다.
 
 큰 USB 메모리에 이 이미지를 기록하면 처음에는 64 MB만 쓰입니다.
-x86spc1000에서 F11 → 도움말 → "USB 전체 용량 사용"을 한 번 실행하면
+x86spc1000에서 F10 → 도움말 → 시스템 → "USB 전체 용량 사용"을 한 번 실행하면
 파일은 그대로 두고 USB 전체 크기로 늘린 뒤 다시 시작합니다.
 라이선스: x86spc1000는 GNU GPL v3 자유 소프트웨어입니다 (LICENSE.txt). 제3자 소프트웨어와 자료는
-THIRD-PARTY-NOTICES.txt, LICENSE-Nextor.txt를 보세요. 본인이 넣은 ROM은 본인 기기에서만 쓰고 배포하지 마세요.
+THIRD-PARTY-NOTICES.txt 를 보세요. 본인이 넣은 ROM은 본인 기기에서만 쓰고 배포하지 마세요.
 """
 
 
