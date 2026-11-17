@@ -29,7 +29,6 @@ int media_accepts(int kind, const char *name);
 /* 미디어 자리 — 기종(장치)에 실제로 있는 자리. 없는 자리는 메뉴에서 흐리게 (마스터님 결정) */
 #include "spcfront.h"
 typedef struct {
-    unsigned char cart[SPC_CART_SLOTS];   /* 카트 자리 연결됨 (기종의 슬롯 A~E) */
     unsigned char disk;                   /* 디스크 드라이브 수 0~2 (FDC 와 기종 파일의 드라이브 수) */
     unsigned char tape;                   /* 카세트 단자 (turbo R 에는 없음) */
 } SpcMediaSlots;

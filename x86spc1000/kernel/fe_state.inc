@@ -73,8 +73,6 @@ static int state_save_to_x(const char *path, int cfg_only)   /* cfg_only = 8.0.1
         h->disk_wp[d] = disk_wp[d];
     }
     if (M->tape) { copy_str(h->tape_path, sizeof h->tape_path, tape_path); copy_str(h->tape_name, sizeof h->tape_name, tape_name); }
-    copy_str(h->hd_path, sizeof h->hd_path, hd_path);
-    copy_str(h->hd_name, sizeof h->hd_name, hd_name);
     h->pana_front = pana_front; h->pana_pause = pana_pause;
     h->speed = speed; h->speed_max = speed_max;
     memcpy(b, ST_MAGIC, 8);

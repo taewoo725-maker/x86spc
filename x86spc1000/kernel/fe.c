@@ -13,7 +13,6 @@
 #include "../src/midipkt.h"
 #include "../src/vsrc.h"
 #include "../src/vdpk.h"
-#include "../src/persist.h"
 #include "../src/media.h"
 #include "../src/spcwav.h"                              /* x86spc1000: WAV 카세트 */
 #include "../src/spcbridge.h"                         /* x86spc1000: 디스크 카드 연결 */
@@ -246,11 +245,6 @@ static void midi_frame(uint32_t now);
 static void tape_flush(void);
 static void tape_eject(void);
 /* 하드 디스크 (2.8): USB의 이미지 파일을 섹터 단위로 (Sunrise IDE 카트리지에 연결) */
-static char hd_path[FE_PATH_MAX], hd_name[64];
-static uint32_t hd_secs, hd_last_ms, hd_write_ms;
-static char hd2_path[FE_PATH_MAX], hd2_name[64];              /* 3.4.3 DEV-15: IDE 슬레이브 */
-static uint32_t hd2_secs;
-static int hd_dirty;
 static char hd_dir[FE_PATH_MAX] = FE_HDD, hd_dir_disp[FE_PATH_MAX] = FE_DISP_STORE " > HARDDISK", hd_sel[FE_KEY_MAX];
 static int hd_top = -1;
 static void hd_flush(void);
@@ -863,7 +857,7 @@ static void read_leds(void)
         led_now[LED_FDD1 + d] = v;
     }
     led_now[LED_CAS] = (uint8_t)(ms_st[MS_CAS] == SS_BUSY ? blink : ms_st[MS_CAS]);   /* 있음 노랑, 모터 깜박임, 단자 없음 회색 */
-    led_now[LED_HD] = (uint8_t)(!hd_secs && !hd2_secs ? ms_st[MS_HD] : P.ms() - hd_last_ms < 200 ? blink : 2);   /* 이미지를 넣었으면 노랑, 읽고 쓰면 깜박임 */
+    led_now[LED_HD] = (uint8_t)ms_st[MS_HD];   /* 이미지를 넣었으면 노랑, 읽고 쓰면 깜박임 */
     for (int k = 0; k < 5; k++) led_now[LED_SLOT1 + k] = ms_st[MS_SLOT1 + k] == SS_NONE && k < 4 ? 0 : ms_st[MS_SLOT1 + k];   /* 1~4 는 예전처럼 0 */
     led_now[LED_PFRONT] = (uint8_t)(fw_switch && pana_has(LED_PFRONT) ? 2 : 0);
     led_now[LED_PPAUSE] = (uint8_t)(pana_pause && pana_has(LED_PPAUSE) ? 2 : 0);
@@ -1381,7 +1375,7 @@ static int md_busy_now(int k)
     if ((k == 5 || k == 6) && M->spc_on) return disk_size[k - 5] && disk_motor();
     if (k == 5 || k == 6) return disk_size[k - 5] && 0 && M->cpu.cycles - 0 < 3579545u / 6;
     if (k == 7) return M->tape && M->tape_motor;
-    if (k == 8) return (hd_secs || hd2_secs) && P.ms() - hd_last_ms < 200;
+    if (k == 8) return 0;
     if (k == 9) return prn_printing();
     return 0;
 }
@@ -1393,7 +1387,7 @@ static uint32_t md_present_sig(int k)
     else if (k <= 6) { if (!disk_size[k - 5]) return 0; n = disk_name[k - 5]; }
     else if (k == 7) { if (!M->tape) return 0; n = tape_name; }
     else if (k == 9) return prn_printing() ? 1 : 0;      /* 4.0.3: 프린터가 켜져 있고 받은 글이 쌓이는 동안 */
-    else { if (!hd_secs && !hd2_secs) return 0; n = hd_secs ? hd_name : hd2_name; }
+    else return 0;
     for (; n && *n; n++) h = (h ^ (uint8_t)*n) * 16777619u;
     return h | 1;
 }
@@ -2052,9 +2046,6 @@ static int mouse_offmask, mouse_ndev = -1, touchpad_pref = -1;   /* touchpad_pre
 static int mouse_is_ps2(const char *n) { return (n[0] == 'P' && n[1] == 'S' && n[2] == '/') || (n[0] == 'F' && n[1] == 'i' && n[2] == 'r') || (n[0] == 'I' && n[1] == '2' && n[2] == 'C'); }   /* PS/2 · 펌웨어 터치패드: 처음엔 다른 마우스가 있을 때만 끔 */
 static int mouse_count;                             /* 연결된 마우스 수 */
 static char mouse_name[40];
-static int env_changed;
-static void env_save_current(void);
-static void env_apply(void);
 
 static Input in;
 static void settings_changed(void);
@@ -2348,7 +2339,7 @@ static int action_state(int a)
     case A_DISK_RESET_AFTER: return disk_reset_after_insert ? 2 : 1;
     case A_INFO_CART1: case A_INFO_CART2: case A_INFO_VOLUME: case A_INFO_MACHINE: case A_INFO_DISKA: case A_INFO_DISKB: case A_INFO_TAPE: return 3;
     case A_TAPE_EJECT: case A_TAPE_REWIND: return M->tape ? 1 : 0;
-    case A_EJECT_ALL: { int any = M->tape ? 1 : 0; for (int n = 0; n < 5; n++) if (0) any = 1; if (disk_ok() && (disk_size[0] || disk_size[1])) any = 1; if (!vhd_any() && (hd_secs || hd2_secs)) any = 1; return any; }   /* 5.3.31 */
+    case A_EJECT_ALL: { int any = M->tape ? 1 : 0; for (int n = 0; n < 5; n++) if (0) any = 1; if (disk_ok() && (disk_size[0] || disk_size[1])) any = 1; return any; }   /* 5.3.31 */
     case A_TAPE_INSERT: case A_TAPE_NEW: return tape_slot() ? 1 : 0;   /* 5.2.36 */
     case A_INFO_HD: case A_INFO_HD2: return vhd_any() ? 0 : 3;   /* 3.9.10: 가상 하드를 쓰는 동안은 비활성 */
     case A_DISKA_INSERT: case A_DISKB_INSERT: return disk_ok() ? 1 : 0;
@@ -2518,8 +2509,8 @@ static const char *item_text(const MenuItem *it, char *buf, int max)
             if (tape_title[0]) { str_append(buf, max, "  "); str_append(buf, max, tape_title); }   /* 3.3.2 카세트 DB */
         }
     }
-    else if (it->action == A_INFO_HD) str_append(buf, max, hd_secs && hd_name[0] ? hd_name : T(S_NONE));
-    else if (it->action == A_INFO_HD2) str_append(buf, max, hd2_secs && hd2_name[0] ? hd2_name : T(S_NONE));
+    else if (it->action == A_INFO_HD) str_append(buf, max, T(S_NONE));
+    else if (it->action == A_INFO_HD2) str_append(buf, max, T(S_NONE));
     else if (it->action == A_INFO_DISKA || it->action == A_INFO_DISKB) {
         const char *n = disk_name[it->action == A_INFO_DISKB];
         str_append(buf, max, disk_size[it->action == A_INFO_DISKB] && n[0] ? n : T(S_NONE));
@@ -3824,7 +3815,7 @@ static int list_rows(void) { uint32_t b = dlg_cmd_y() - LH - 22 * S, y = list_y0
 static int path_in_use(const char *p)
 {
     size_t n = strlen(p);
-    const char *use[8] = { disk_size[0] ? disk_path[0] : "", disk_size[1] ? disk_path[1] : "", M->tape ? tape_path : "", hd_secs ? hd_path : "", hd2_secs ? hd2_path : "", "", "", "" };
+    const char *use[8] = { disk_size[0] ? disk_path[0] : "", disk_size[1] ? disk_path[1] : "", M->tape ? tape_path : "", "", "", "", "", "" };
     for (int i = 0; i < 5; i++) if (use[i][0] && !strncmp(use[i], p, n) && (use[i][n] == 0 || use[i][n] == '\\')) return 1;
     return 0;
 }
@@ -4775,7 +4766,6 @@ static void kbd_apply(void)
     keymap_machine(keymap_detect(kl, b2c));
     input_init(&in);
 }
-static int cmos_capture(void);
 static void update_has_fw(void)
 {
     machine_has_fw = 0 ? 1 : 0;
@@ -4784,17 +4774,13 @@ static void update_has_fw(void)
 static int switch_machine(const char *name, char *err, int errlen)
 {
     if (strcmp(name, machine_name)) resume_save();     /* 4.0.34: 떠나는 기종의 상태를 그 기종 이름으로 저장 */
-    cmos_capture();                                     /* 지금 기종의 배터리 백업 내용 */
-    env_save_current();
     static MachineProfile prof;
     uint32_t tape_keep = M->tape_size;                  /* 4.0.34: 기종을 바꾸면 M을 새로 만들어 테이프 길이가 0이 되던 것 (RUN"CAS:" 장치 오류) */
     if (machine_load(M, P.read_file, name, &prof, err, errlen)) return -1;
-    env_changed = strcmp(name, machine_name) != 0;
     copy_str(machine_name, sizeof machine_name, name);
     update_has_fw();
     layout();
     fe_fill(0, 0, D.w, D.h, 1);
-    env_apply();                                        /* 새 기종의 환경 (일반 롬팩은 빠짐) */
     x86midi_check(1);                                   /* GT 가 아닌 기종 + MIDI 기계 → x86spc1000 MIDI 카트리지 */
     if (tape_path[0]) spc_tape_insert(M, tape_buf, tape_keep, TAPE_MAX);   /* 처음 위치부터 */
     disks_reinsert();
@@ -6622,106 +6608,6 @@ static const char *nt(const char *ko, const char *en, const char *ja) { return l
 #include "fe_prn.inc"
 #include "fe_edit.inc"                                  /* 4.0.29 텍스트 편집기 */
 
-/* ------------------------------------------------------------------ */
-/* 기종별 실행 환경 (요구 8): 슬롯 확장, 특수 카트리지 (하드 디스크는 2.8)   */
-/* ------------------------------------------------------------------ */
-typedef struct {
-    char machine[64]; int expand; int special[SPC_CART_SLOTS];
-    int has_cmos; uint8_t rtc[3][13], s1985[16];        /* 배터리 백업 내용 (RP5C01 블록 1~3, S1985 RAM) */
-    char hd[FE_PATH_MAX];                               /* 하드 디스크 이미지 경로 (2.8) */
-    char hd2[FE_PATH_MAX];                                     /* 3.4.3: 슬레이브 */
-} Env;
-static Env envs[8];
-static int env_changed;                                 /* 8.0.104: 이번 env_apply 가 다른 기종으로 바꾼 것인지 (같은 기종 다시 켜기는 0) */
-static int nenv;
-
-static Env *env_find(const char *name, int create)
-{
-    for (int e = 0; e < nenv; e++) if (!strcmp(envs[e].machine, name)) return &envs[e];
-    if (!create) return 0;
-    if (nenv < 8) { memset(&envs[nenv], 0, sizeof envs[0]); copy_str(envs[nenv].machine, sizeof envs[0].machine, name); return &envs[nenv++]; }
-    memmove(&envs[0], &envs[1], sizeof envs[0] * 7);    /* 가장 오래된 것을 밀어냄 */
-    memset(&envs[7], 0, sizeof envs[0]);
-    copy_str(envs[7].machine, sizeof envs[0].machine, name);
-    return &envs[7];
-}
-
-static void env_save_current(void)
-{
-    Env *e = env_find(machine_name, 1);
-    if (!resume_any()) return;                             /* 8.0.104: 기종 상태 저장이 꺼져 있으면 특수 카트리지·하드 디스크는 기종별로 저장하지 않음 (켜 둔 때 값 그대로 보관) */
-    copy_str(e->hd, sizeof e->hd, hd_secs ? hd_path : "");
-    copy_str(e->hd2, sizeof e->hd2, hd2_secs ? hd2_path : "");
-}
-
-/* 지금 기종의 환경을 적용 (특수 카트리지 다시 꽂기). 일반 롬팩은 모두 빠진 상태가 된다 */
-static void env_apply(void)
-{
-    Env *e = env_find(machine_name, 0);
-    if (e && e->has_cmos) {                             /* 배터리 백업 내용 되살림 (아이큐2000 SET SYSTEM 등) */
-    }
-
-    /* 8.0.63: 가상 하드(폴더)를 연결해 둔 채 기종을 바꾸면, 새 기종 환경에 가상 하드 카트리지(Nextor)가 없어도 꽂아 둠.
-       가상 하드 연결은 기종과 무관한 설정이라 카트리지만 기종마다 빠져 있었음 (연결은 그대로인데 드라이브가 안 보임) */
-}
-
-static void env_parse(const char *v)
-{
-    if (nenv >= 8) return;
-    Env *e = &envs[nenv];
-    memset(e, 0, sizeof *e);
-    int f = 0, k = 0;
-    for (const char *p = v; ; p++) {
-        if (*p == '|' || !*p) {
-            if (f == 0) e->machine[k < 63 ? k : 63] = 0;
-            f++; k = 0;
-            if (!*p) break;
-            continue;
-        }
-        if (f == 0) { if (k < 63) e->machine[k++] = *p; }
-        else if (f == 1) e->expand = e->expand * 10 + (*p - '0');
-        else if (f - 2 < 4) e->special[f - 2] = e->special[f - 2] * 10 + (*p - '0');   /* 카트리지 1~4 (자리 번호는 3.6.6까지와 같음) */
-        else if (f == 6 && k < (int)sizeof e->hd - 1) { e->hd[k++] = *p; e->hd[k] = 0; }   /* 하드 디스크 경로 */
-        else if (f == 7 && k < (int)sizeof e->hd2 - 1) { e->hd2[k++] = *p; e->hd2[k] = 0; }   /* 3.4.3 슬레이브 */
-        else if (f == 8) e->special[4] = e->special[4] * 10 + (*p - '0');   /* 3.6.7: 카트리지 5 (맨 뒤) */
-    }
-    e->expand %= 10;   /* 3.4.3, 3.4.4 */
-    if (e->machine[0]) nenv++;
-}
-
-
-static int hex_val(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : c >= 'a' && c <= 'f' ? c - 'a' + 10 : 0; }
-
-/* 배터리 백업 내용: 지금 기계의 값을 환경에 담음. 바뀌었으면 1 */
-static int cmos_backed(void) { return 0; }
-static int cmos_capture(void)
-{
-    if (!cmos_backed()) return 0;
-    Env *e = env_find(machine_name, 1);
-    uint8_t rtc[3][13], sr[16];
-    memset(rtc, 0, sizeof rtc); memset(sr, 0, sizeof sr);
-    if (e->has_cmos && !memcmp(rtc, e->rtc, sizeof rtc) && !memcmp(sr, e->s1985, sizeof sr)) return 0;
-    if (!e->has_cmos) {                                 /* 처음: 기본 환경도 지금 값으로 */
-    }
-    e->has_cmos = 1;
-    memcpy(e->rtc, rtc, sizeof rtc); memcpy(e->s1985, sr, sizeof sr);
-    return 1;
-}
-/* "Cmos1=기종|RTC 39자(16진 한 자리씩)|S1985 32자" */
-static void cmos_parse(const char *v)
-{
-    const char *bar = 0;
-    for (const char *p = v; *p; p++) if (*p == '|') { bar = p; break; }
-    if (!bar || bar - v >= 64) return;
-    char name[64]; int k = (int)(bar - v);
-    memcpy(name, v, (size_t)k); name[k] = 0;
-    Env *e = env_find(name, 1);
-    const char *p = bar + 1;
-    for (int i = 0; i < 39 && *p && *p != '|'; i++, p++) e->rtc[i / 13][i % 13] = (uint8_t)hex_val(*p);
-    if (*p == '|') p++;
-    for (int i = 0; i < 16 && p[0] && p[1]; i++, p += 2) e->s1985[i] = (uint8_t)(hex_val(p[0]) << 4 | hex_val(p[1]));
-    e->has_cmos = 1;
-}
 
 /* ------------------------------------------------------------------ */
 /* 설정과 마지막 상태: 0:\x86spc.ini (4 KiB 고정, 같은 자리 덮어쓰기). 없으면 예전 이름 msxemulator.ini */
@@ -6969,35 +6855,6 @@ static void settings_flush(void)
     
     
     /* 롬팩·디스크·카세트는 저장하지 않는다 (요구 3). 기종별 환경(슬롯 확장, 특수 카트리지)만 */
-    env_save_current();
-    for (int e = 0; e < nenv; e++) {
-        char k[8] = "Env1", v[2 * FE_PATH_MAX + 64];
-        k[3] = (char)('1' + e);
-        copy_str(v, sizeof v, envs[e].machine);
-        for (int q = 0; q < 1 + 4; q++) {
-            str_append(v, sizeof v, "|");
-            int x = q ? envs[e].special[q - 1] : envs[e].expand;
-            num_append(v, sizeof v, (uint32_t)x, 0, ' ');
-        }
-        int s5 = envs[e].special[4];                    /* 3.6.7: 카트리지 5는 하드 디스크 두 칸 뒤 (옛 ini와 자리 맞춤) */
-        if (envs[e].hd[0] || s5) { str_append(v, sizeof v, "|"); str_append(v, sizeof v, envs[e].hd); }
-        if ((envs[e].hd[0] && envs[e].hd2[0]) || s5) { str_append(v, sizeof v, "|"); str_append(v, sizeof v, envs[e].hd[0] ? envs[e].hd2 : ""); }
-        if (s5) { str_append(v, sizeof v, "|"); num_append(v, sizeof v, (uint32_t)s5, 0, ' '); }
-        ini_put(b, k, v);
-    }
-    for (int e = 0; e < nenv; e++) {                    /* 배터리 백업 내용 (기종별) */
-        if (!envs[e].has_cmos) continue;
-        static const char hx[] = "0123456789ABCDEF";
-        char k[8] = "Cmos1", v[160];
-        k[4] = (char)('1' + e);
-        copy_str(v, sizeof v, envs[e].machine);
-        str_append(v, sizeof v, "|");
-        char t[2] = "0";
-        for (int i = 0; i < 39; i++) { t[0] = hx[envs[e].rtc[i / 13][i % 13] & 15]; str_append(v, sizeof v, t); }
-        str_append(v, sizeof v, "|");
-        for (int i = 0; i < 16; i++) { t[0] = hx[envs[e].s1985[i] >> 4]; str_append(v, sizeof v, t); t[0] = hx[envs[e].s1985[i] & 15]; str_append(v, sizeof v, t); }
-        ini_put(b, k, v);
-    }
     ini_put(b, "ImgDir", img_dir); ini_put(b, "ImgDirName", img_dir_disp);   /* 3.8.1 이미지 만들기 저장 폴더 */
     ini_put(b, "DirInsDir", dir_dir); ini_put(b, "DirInsDirName", dir_dir_disp); ini_put(b, "DirInsSel", dir_sel); ini_num(b, "DirInsTop", dir_top);   /* 3.8.1 */
     ini_put(b, "VhdDirPos", vbr_dir); ini_put(b, "VhdDirPosName", vbr_dir_disp); ini_put(b, "VhdSel", vbr_sel); ini_num(b, "VhdTop", vbr_top);
@@ -7128,8 +6985,6 @@ static void ini_parse_lines(char *line)                /* 4.0.34: ini 본문(또
                         if (mute) { if (c != MIX_IO) mix_mute[c] = x != 0; } else mix_vol[c] = x < 0 ? 0 : x > 100 ? 100 : (int)x;   /* I-O 끄기는 DriveSound (3.4.3) */
                     }
             }
-            else if (!strncmp(k, "Env", 3) && k[3] >= '1' && k[3] <= '8' && !k[4]) env_parse(v);
-            else if (!strncmp(k, "Cmos", 4) && k[4] >= '1' && k[4] <= '8' && !k[5]) cmos_parse(v);
             else if (!strcmp(k, "RomDir") && v[0]) copy_str(rom_path, sizeof rom_path, v);
             else if (!strcmp(k, "RomDirName") && v[0]) copy_str(rom_disp, sizeof rom_disp, v);
         }
@@ -7263,7 +7118,6 @@ void fe_restore(void)
     }
     /* 롬팩·디스크·카세트는 비어 있는 상태로 시작, 기종 환경(슬롯 확장·특수 카트리지)만 되살림 */
     int any = 1;
-    env_apply();
     x86midi_check(1);                                   /* GT 가 아닌 기종 + MIDI 기계 → x86spc1000 MIDI 카트리지 */
     update_has_fw();
     for (int d = 0; d < 2; d++) { disk_path[d][0] = 0; disk_name[d][0] = 0; }
@@ -7309,7 +7163,6 @@ int fe_speed_pct(void)
     if (disk_accel && run_state == RUN_ON && M->spc_on && ((M->tape && M->tape_motor) || ((disk_size[0] || disk_size[1]) && disk_motor()))) return 0;   /* x86spc1000: 카세트 모터가 도는 동안(LOAD·SAVE) 제한 없이 (ionique 의 CASTURBO) */
     if (disk_accel && run_state == RUN_ON) {            /* 플로피 모터가 돌며 접근했거나 하드 디스크를 읽고 쓰는 중이면 제한 없이 */
         for (int d = 0; d < 2; d++) if (disk_size[d] && 0 && M->cpu.cycles - 0 < 3579545u / 6) return 0;
-        if ((hd_secs || hd2_secs) && P.ms() - hd_last_ms < 200) return 0;
     }
     return (turbo_hold || speed_max || (prn_printing() && run_state == RUN_ON)) ? 0 : speed;   /* 4.0.4: 인쇄하는 동안은 제한 없이 (프린터는 느릴 이유가 없음) */
 }
@@ -7572,7 +7425,6 @@ static void fe_frame_body(void)
         if (!tape_due) tape_due = now + 2000;
         if ((int32_t)(now - tape_due) >= 0) { tape_flush(); tape_due = 0; }
     } else tape_due = 0;
-    if (hd_dirty && now - hd_write_ms >= 2000)   /* 하드 디스크: 마지막 쓰기 2초 뒤 장치에 */
     for (int d = 0; d < 2; d++) {                       /* 디스크: 마지막 쓰기 2초 뒤 저장 */
         if (!disk_dirty(d)) { disk_due[d] = 0; continue; }   /* (가상 디스크가 쓴 플로피도 같은 길) */
         if (!disk_due[d]) disk_due[d] = now + 2000;
@@ -7631,7 +7483,6 @@ static void fe_frame_body(void)
     if (memcmp(led_now, led_drawn, sizeof led_now)) margin_bd = -1;
     uint8_t bd = run_state == RUN_STOPPED ? 1 : vdp_backdrop(&M->vdp);
 
-    if (running && (M->frame & 31) == 0 && cmos_capture()) settings_changed();   /* 배터리 백업 내용이 바뀌면 저장 */
 
     if (dialog == 5) {                                  /* 기종 선택: 보이는 줄 중 아직 검사 안 한 것을 프레임마다 몇 개씩 (2.11) */
         int rows = list_rows(), done = 0;

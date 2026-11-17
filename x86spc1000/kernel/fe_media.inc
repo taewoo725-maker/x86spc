@@ -375,11 +375,6 @@ static void mdp_draw(uint32_t x, uint32_t y, uint32_t pw, const int *it, int n, 
     for (int i = 0; i < n; i++) {
         int k = it[i], gk = k <= 4 ? 0 : k <= 6 ? 1 : 2;
         if (gk != grp) { if (grp >= 0) cy += 7 * S; text_f(SF, 1, x + ip, cy, gname[gk], C_MUTED, 0xFF, 0, 1);
-            if (gk == 2 && (hd_secs || hd2_secs) && (hd_secs ? hd_name : hd2_name)[0]) {   /* 하드디스크는 제목 줄 오른쪽에 이름 */
-                char hb[64]; (void)0; uint32_t gw = text_f(SF, 1, 0, 0, gname[gk], 0, 0, 0, 0) + 10 * S;
-                mdp_fname(hd_secs ? hd_name : hd2_name, hb, sizeof hb);
-                if (iw > gw + 20 * S) mdp_label(x + ip + gw, cy, hb, iw - gw, C_TEXT, 0);
-            }
             cy += SLH + 3 * S; grp = gk; }
         else cy += 3 * S;
         int cw = (int)iw * 2;
@@ -388,7 +383,7 @@ static void mdp_draw(uint32_t x, uint32_t y, uint32_t pw, const int *it, int n, 
             int d = k - 5, st = d >= disk_drives() ? SS_NONE : !disk_size[d] ? SS_OFF : (ms_st[MS_FDD1 + d] == SS_BUSY && 0) ? SS_BUSY : SS_ON;
             mdp_fdd(x + ip, cy, cw, d, st, blink);
         } else {
-            int st = (hd_secs || hd2_secs) ? (P.ms() - hd_last_ms < 200 ? SS_BUSY : SS_ON) : ms_st[MS_HD] == SS_NONE ? SS_NONE : SS_OFF;
+            int st = ms_st[MS_HD] == SS_NONE ? SS_NONE : SS_OFF;
             mdp_hd(x + ip, cy, cw, st, phase);
         }
         cy += mdp_item_h(k, iw);

@@ -58,7 +58,6 @@ int media_kind_guess(const char *name)
 
 void spc_media_slots(const SpcFront *m, SpcMediaSlots *s)
 {
-    for (int k = 0; k < SPC_CART_SLOTS; k++) s->cart[k] = 0;                  /* SPC-1000 은 롬팩이 없음 */
     s->disk = (unsigned char)(m->spc_on && spcbridge_fdd_present(m) ? 2 : 0);  /* 디스크 카드(SD-725)가 있으면 드라이브 2대 */
     s->tape = 1;                                                              /* 카세트 단자 */
 }

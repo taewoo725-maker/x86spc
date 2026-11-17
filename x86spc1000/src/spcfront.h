@@ -19,10 +19,6 @@
 #define SPC_IO_CHAIN     6            /* 포트 하나에 걸 수 있는 장치 수 */
 #define SPC_ROM_MAX      (2u << 20)   /* 3.4.4: 2 MiB (Game World 126 Games) */
 enum { SPC_CH_PSG, SPC_CH_PSG2, SPC_CH_SCC, SPC_CH_MM, SPC_CH_MA, SPC_CH_PCM, SPC_CH_MS, SPC_CH_SFG, SPC_CH_MMX, SPC_CH_MIDI, SPC_CH_KEY, SPC_CH_IO, SPC_CH_N };   /* 차례 = 믹서 띠 차례 (칩 → 고정 KBD·I-O). 새 칩은 SPC_CH_MIDI 앞에 */   /* KEY = 키 클릭 (PSG 와 같은 소리줄, 음량만 따로) */   /* 3.6.7: PSG2 = Joyrex */   /* 3.4.5: MIDI = 소프트웨어 음원 */   /* 3.3.3 pan·lvl 번호 */
-#define SPC_CART_SLOTS   5          /* 3.6.7: 5칸 (슬롯 하나를 넷으로 나누면 1-0~1-3 + 다른 슬롯) */
-#define SPC_INT_CART     SPC_CART_SLOTS      /* 3.1.0: 기종 내장 장치를 카트리지처럼 (내장 PAC) */
-#define SPC_INT_N        3                   /* 3.6.8: 기종 내장 카트리지 자리 수 (PAC·SFG·IDE·SCC·FM-PAC …) */
-#define SPC_CART_ALL     (SPC_CART_SLOTS + SPC_INT_N)
 #define SPC_MRAM_MAX     (4096u * 1024u)
 
 typedef struct {
