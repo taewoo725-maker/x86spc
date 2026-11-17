@@ -1,0 +1,26 @@
+# 빌드 산출물
+build/
+out/
+.vs/
+CMakeUserPresets.json
+spc_shot_*.png
+warn_tmp.sh
+
+# 백업·옮겨 둔 파일·참고 자료 (저장소에 넣지 않음)
+backup_*.tgz
+docs_*.zip
+removed_stage*/
+ref/
+_ref/
+
+# 루트의 SDL2 (옛 C++ 시험판용 외부 코드)
+/third_party/
+
+# 저작권 있는 ROM·펌웨어는 넣지 않음 (SPC-1000 ROM, 글꼴 ROM, 디스크 카드 펌웨어, 사용자 디스크 이미지)
+*.rom
+*.ROM
+*.bin
+roms/
+*.sav
+*.d88
+*.dsk

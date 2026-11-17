@@ -1,0 +1,151 @@
+/* 만든이: KimTaeWoo */
+/* 도와준이: Lee.J.H */
+/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/*
+ * machine.c - 기종 적재 (설계서 §5)
+ * config.ini의 ROM 경로("Machines/X/a.rom" 또는 "Machines\X\a.rom", "Machines/Shared Roms/b.rom")는
+ * USB 최상위 기준으로 먼저 찾고, 없으면 그 기종 폴더에서 파일 이름으로 찾는다.
+ */
+#include "machine.h"
+#include "../src/spcbridge.h"
+#include <string.h>
+
+#define ROM_POOL (1024u * 1024u)
+static uint8_t rom_pools[2][ROM_POOL];      /* 번갈아 씀: 새 기종 적재가 실패해도 지금 기종은 그대로 */
+static int pool_cur;
+static char cfg[65536];
+
+static void put(char *d, int max, const char *s)
+{
+    int k = (int)strlen(d);
+    while (*s && k < max - 1) d[k++] = *s++;
+    d[k] = 0;
+}
+
+uint8_t *machine_big;                   /* 3.4.0: 큰 펌웨어 롬 (FS-A1GT 4 MB 등) 자리, 플랫폼이 정함 */
+uint32_t machine_big_size;
+uint8_t *cart_big;                      /* 4.0.129: 2 MiB 넘는 카트리지 롬 (ASCII16-X·Yamanooto 8 MB) 자리 (NULL이면 못 씀) */
+uint32_t cart_big_size;
+int (*machine_rom_find)(const char *base, uint8_t *buf, uint32_t max, uint32_t *size);
+void (*machine_rom_seen)(const char *base, const uint8_t *data, uint32_t size);
+
+
+/* ---- x86spc1000: SPC 기종 (config.ini 에 "Type=SPC" 줄이 있음). 형식:
+ *   Type=SPC / Model=SPC-1000 / Rom=spcall.rom / Font=MC6847.ROM (글꼴은 없어도 켬)  */
+static int cfg_value(const char *c, uint32_t n, const char *key, char *out, int max)
+{
+    int kl = (int)strlen(key);
+    for (uint32_t i = 0; i < n;) {
+        uint32_t e = i;
+        while (e < n && c[e] != '\n' && c[e] != '\r') e++;
+        if ((int)(e - i) > kl && !strncmp(c + i, key, (size_t)kl) && c[i + kl] == '=') {
+            int k = 0;
+            for (uint32_t j = i + (uint32_t)kl + 1; j < e && k < max - 1; j++) out[k++] = c[j];
+            while (k > 0 && (out[k - 1] == ' ' || out[k - 1] == '\t')) k--;
+            out[k] = 0;
+            return 1;
+        }
+        i = e;
+        while (i < n && (c[i] == '\n' || c[i] == '\r')) i++;
+    }
+    return 0;
+}
+static int is_spc_cfg(const char *c, uint32_t n)
+{
+    char t[32];
+    return cfg_value(c, n, "Type", t, sizeof t) && !strncmp(t, "SPC", 3);
+}
+/* Machines\<이름>\<파일> 에서 읽기: 먼저 그 기종 폴더, 없으면 Machines\Shared Roms. 성공 0 */
+static int spc_read(MachineRead rd, const char *name, const char *file, uint8_t *buf, uint32_t max, uint32_t *size)
+{
+    char p[512] = "0:\\Machines\\";
+    put(p, sizeof p, name); put(p, sizeof p, "\\"); put(p, sizeof p, file);
+    if (!rd(p, buf, max, size)) return 0;
+    char q[512] = "0:\\Machines\\Shared Roms\\";
+    put(q, sizeof q, file);
+    return rd(q, buf, max, size);
+}
+static int spc_machine_load(MSX *m, MachineRead rd, const char *name, MachineProfile *out, char *err, int errlen)
+{
+    char romf[128] = "", fontf[128] = "", model[32] = "SPC-1000";
+    cfg_value(cfg, (uint32_t)strlen(cfg), "Rom", romf, sizeof romf);
+    cfg_value(cfg, (uint32_t)strlen(cfg), "Font", fontf, sizeof fontf);
+    cfg_value(cfg, (uint32_t)strlen(cfg), "Model", model, sizeof model);
+    if (!romf[0]) { err[0] = 0; put(err, errlen, "SPC config.ini: Rom= missing"); return -1; }
+    int np = !pool_cur;
+    uint8_t *buf = rom_pools[np];
+    uint32_t rn = 0, fn = 0;
+    if (spc_read(rd, name, romf, buf, 32768 + 1, &rn)) { err[0] = 0; put(err, errlen, "missing ROM "); put(err, errlen, romf); return -1; }
+    static uint8_t font[1024];
+    if (fontf[0] && spc_read(rd, name, fontf, font, sizeof font, &fn)) fn = 0;
+    m->spc_on = 0;
+    if (!spcbridge_setup(m, buf, rn, fn ? font : 0, fn)) { err[0] = 0; put(err, errlen, "bad SPC ROM size (need 32768)"); return -1; }
+    pool_cur = np;
+    {   /* 디스크 카드 (선택): FddRom=sd725a.bin (4096 바이트) */
+        char fddf[128] = "";
+        static uint8_t fddrom[4096 + 1];
+        uint32_t dn = 0;
+        cfg_value(cfg, (uint32_t)strlen(cfg), "FddRom", fddf, sizeof fddf);
+        if (fddf[0] && !spc_read(rd, name, fddf, fddrom, sizeof fddrom, &dn)) spcbridge_fdd_setup(m, fddrom, dn);
+        char vu[32] = "";                                   /* VDP-UNIT (TMS9928A 확장 카드): VdpUnit=TMS9928A (ROM 없음) */
+        cfg_value(cfg, (uint32_t)strlen(cfg), "VdpUnit", vu, sizeof vu);
+        if (vu[0] && strncmp(vu, "none", 4) && strcmp(vu, "0")) spcbridge_vdp_setup(m);
+    }
+    if (out) {
+        static MachineProfile sp;
+        memset(&sp, 0, sizeof sp);
+        put(sp.id, sizeof sp.id, name); put(sp.model, sizeof sp.model, model); put(sp.manufacturer, sizeof sp.manufacturer, "Samsung");
+        sp.z80_hz = 4000000;
+        *out = sp;
+    }
+    return 0;
+}
+
+int machine_load(MSX *m, MachineRead rd, const char *name, MachineProfile *out, char *err, int errlen)
+{
+    char path[512] = "0:\\Machines\\";
+    put(path, sizeof path, name);
+    put(path, sizeof path, "\\config.ini");
+    uint32_t n = 0;
+    if (rd(path, (uint8_t *)cfg, sizeof cfg - 1, &n) || !n) {
+        err[0] = 0; put(err, errlen, "missing "); put(err, errlen, path + 2);
+        return -1;
+    }
+    if (n > sizeof cfg - 1) n = sizeof cfg - 1;
+    cfg[n] = 0;
+    if (is_spc_cfg(cfg, n)) return spc_machine_load(m, rd, name, out, err, errlen);   /* x86spc1000 */
+    err[0] = 0; put(err, errlen, "not an SPC machine (config.ini needs Type=SPC)");
+    return -1;
+}
+
+/* 기종을 켤 수 있는지 미리 검사 (요구 4). 기종은 바꾸지 않는다.
+ * 반환: 0 켤 수 있음, 1 BIOS 파일 없음(miss에 파일 경로), 2 아직 지원하지 않는 VDP, 3 config.ini 없음·오류 */
+int machine_check(MachineRead rd, const char *name, char *miss, int misslen)
+{
+    static char ccfg[16384];
+    static uint8_t probe[16];                          /* 있는지만 보면 되므로 앞 16바이트만 (2.11: 전에는 64 KiB씩 읽어 느렸음) */
+    char path[512] = "0:\\Machines\\";
+    put(path, sizeof path, name);
+    put(path, sizeof path, "\\config.ini");
+    uint32_t n = 0;
+    miss[0] = 0;
+    if (rd(path, (uint8_t *)ccfg, sizeof ccfg - 1, &n) || !n) { put(miss, misslen, "config.ini"); return 3; }
+    if (n > sizeof ccfg - 1) n = sizeof ccfg - 1;
+    ccfg[n] = 0;
+    if (is_spc_cfg(ccfg, n)) {                          /* x86spc1000: ROM 파일이 있는지만 본다 */
+        char romf[128] = "";
+        uint32_t sz = 0;
+        cfg_value(ccfg, n, "Rom", romf, sizeof romf);
+        if (!romf[0] || spc_read(rd, name, romf, probe, sizeof probe, &sz)) { put(miss, misslen, romf[0] ? romf : "Rom="); return 1; }
+        return 0;
+    }
+    put(miss, misslen, "Type=SPC");
+    return 3;
+}
+
+/* 4.0.28: 처음 켤 기종 고르기 — 기존 PC(DPC-200 롬이 있는 USB)는 그대로 DPC-200, 롬이 없으면 C-BIOS */
+const char *machine_default_name(MachineRead rd)
+{
+    (void)rd;
+    return FALLBACK_MACHINE;                           /* 4.0.34: 아무 상태도 없을 때 기본은 늘 MSX - C-BIOS */                           /* C-BIOS는 내장본이 있으므로 항상 켤 수 있음 */
+}

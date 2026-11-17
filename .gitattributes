@@ -1,0 +1,2 @@
+# 줄 끝(CRLF/LF)을 git 이 바꾸지 않음: 파일 그대로 저장 (WSL 빌드·Makefile 보호)
+* -text
