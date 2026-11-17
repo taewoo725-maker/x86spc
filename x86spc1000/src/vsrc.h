@@ -10,7 +10,7 @@
 #define VSRC_H
 #include "spcfront.h"
 
-typedef enum { VSRC_VDP, VSRC_V9990, VSRC_V9968, VSRC_N } VSrcId;
+typedef enum { VSRC_VDP, VSRC_V9990, VSRC_V9968, VSRC_SPC1500, VSRC_N } VSrcId;   /* SPC1500 = 640x400 RGB (src/spcbridge15.c) */
 
 typedef struct {
     const char *key;                    /* ini 값 (VideoSource=) */

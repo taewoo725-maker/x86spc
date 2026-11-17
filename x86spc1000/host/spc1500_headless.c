@@ -1,0 +1,205 @@
+/* 만든이: KimTaeWoo */
+/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/*
+ * spc1500_headless.c - SPC-1500 헤드리스 부팅 시험기 (src/spc1500.c)
+ *   ROM(ipl.rom basic.rom ss150~153fnt.bin)을 읽어 N 프레임 돌리고 텍스트 화면(글자 RAM)과 CRTC·장치 상태를 덤프한다.
+ * 사용법: spc15run --dir machines/SPC-1500 [--frames N] [--dip HEX] [--io N]   (--io: 처음 N 개 I/O 접근을 출력)
+ */
+#include "../src/spc1500.h"
+#include "../src/spc1500vid.h"
+#include "../src/spc1500key.h"
+#include "../src/spcfdd.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static uint8_t buf[65536];
+
+static size_t load(const char *dir, const char *name, uint8_t *b, size_t cap)
+{
+    char p[512]; snprintf(p, sizeof p, "%s/%s", dir, name);
+    FILE *f = fopen(p, "rb"); if (!f) return 0;
+    size_t n = fread(b, 1, cap, f); fclose(f); return n;
+}
+
+static int io_limit, io_count;
+static struct { int w; uint16_t port; uint8_t v; } ring[64];   /* 마지막 64개 I/O (--watch 두 번째 도달 때 출력) */
+static unsigned ring_n;
+static struct { int row, bit, frame; } press[16]; static int npress;
+static int tail, dump_len; static unsigned dump_addr;
+static uint16_t br[32][2]; static unsigned br_n;     /* 흐름이 이어지지 않은 곳(분기·호출·반환)의 (출발, 도착) */
+static void on_io(void *u, int w, uint16_t port, uint8_t v)
+{
+    (void)u;
+    ring[ring_n++ & 63].w = w; ring[(ring_n - 1) & 63].port = port; ring[(ring_n - 1) & 63].v = v;
+    if (io_count < io_limit) { printf("  io %s %04X %02X\n", w ? "W" : "R", port, v); io_count++; }
+}
+static int mw_lo = -1, mw_hi, mw_count;
+static void on_mem(void *u, uint16_t a, uint8_t v, uint16_t pc)
+{
+    (void)u;
+    if (a >= mw_lo && a <= mw_hi && v != 0 && mw_count < 24) {                  /* 0 쓰기(RAM 지우기)는 건너뜀 */ printf("  memwrite %04X <- %02X  by pc=%04X\n", a, v, pc); mw_count++; }
+}
+static void dump_ring(void)
+{
+    printf("  last I/O before this point:\n");
+    for (unsigned i = ring_n > 40 ? ring_n - 40 : 0; i < ring_n; i++) printf("    %s %04X %02X\n", ring[i & 63].w ? "W" : "R", ring[i & 63].port, ring[i & 63].v);
+}
+
+int main(int argc, char **argv)
+{
+    const char *dir = "machines/SPC-1500";
+    const char *ppm = 0, *type_text = 0, *tapeout = 0, *tapein = 0; int want_hash = 0, type_frame = 1000;
+    static uint8_t tapebuf[1 << 22]; uint32_t tapelen = 0;
+    const char *diskin = 0, *diskb = 0; int fddtrace = 0;
+    static uint8_t diskbuf[2][1 << 20]; static SpcFdd fdd;
+    int frames = 300, watch = -1; unsigned dip = S15_DIP_COL80 | S15_DIP_KOREAN | S15_DIP_VRES400;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--dir") && i + 1 < argc) dir = argv[++i];
+        else if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--dip") && i + 1 < argc) dip = (unsigned)strtoul(argv[++i], 0, 16);
+        else if (!strcmp(argv[i], "--io") && i + 1 < argc) io_limit = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--watch") && i + 1 < argc) watch = (int)strtoul(argv[++i], 0, 16);
+        else if (!strcmp(argv[i], "--tail")) tail = 1;
+        else if (!strcmp(argv[i], "--ppm") && i + 1 < argc) ppm = argv[++i];
+        else if (!strcmp(argv[i], "--hash")) want_hash = 1;
+        else if (!strcmp(argv[i], "--tapeout") && i + 1 < argc) tapeout = argv[++i];     /* SAVE 로 녹음된 테이프를 .cas 로 저장 */
+        else if (!strcmp(argv[i], "--tapein") && i + 1 < argc) tapein = argv[++i];       /* 테이프(.cas/.tap) 꽂기 */
+        else if (!strcmp(argv[i], "--disk") && i + 1 < argc) diskin = argv[++i];         /* SD-1500A 드라이브 A 에 디스크 이미지(.dsk 원시 섹터) */
+        else if (!strcmp(argv[i], "--diskb") && i + 1 < argc) diskb = argv[++i];         /* 드라이브 B 에 디스크 이미지 */
+        else if (!strcmp(argv[i], "--fddtrace")) fddtrace = 1;
+        else if (!strcmp(argv[i], "--type") && i + 1 < argc) type_text = argv[++i];
+        else if (!strcmp(argv[i], "--typeat") && i + 1 < argc) type_frame = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--wwatch") && i + 1 < argc) { unsigned a, b; int k = sscanf(argv[++i], "%x-%x", &a, &b); if (k >= 1) { mw_lo = (int)a; mw_hi = k == 2 ? (int)b : (int)a; } }
+        else if (!strcmp(argv[i], "--ramdump") && i + 1 < argc) { unsigned a, l; if (sscanf(argv[++i], "%x:%u", &a, &l) == 2) { dump_addr = a; dump_len = (int)l; } }
+        else if (!strcmp(argv[i], "--press") && i + 1 < argc && npress < 16) { int r, b, f; if (sscanf(argv[++i], "%d:%d@%d", &r, &b, &f) == 3) { press[npress].row = r; press[npress].bit = b; press[npress].frame = f; npress++; } }
+        else { fprintf(stderr, "usage: spc15run --dir machines/SPC-1500 [--frames N] [--dip HEX] [--io N]\n"); return 2; }
+    }
+    static Spc15 s;
+    spc15_init(&s, (uint8_t)dip);
+    size_t n = load(dir, "ipl.rom", buf, sizeof buf);
+    if (!spc15_load_rom(&s, 0, buf, n)) { fprintf(stderr, "bad ipl.rom (%zu)\n", n); return 1; }
+    n = load(dir, "basic.rom", buf, sizeof buf);
+    if (!spc15_load_rom(&s, 1, buf, n)) { fprintf(stderr, "bad basic.rom (%zu)\n", n); return 1; }
+    static uint8_t font[32768];
+    const char *fn[4] = { "ss150fnt.bin", "ss151fnt.bin", "ss152fnt.bin", "ss153fnt.bin" };
+    for (int i = 0; i < 4; i++) {
+        if (load(dir, fn[i], font + 0x2000 * i, 0x2000) != 0x2000) { fprintf(stderr, "bad %s\n", fn[i]); return 1; }
+    }
+    spc15_load_rom(&s, 2, font, sizeof font);
+    spc15_reset(&s);
+    s.on_io = on_io;
+    if (diskin || diskb) {
+        spcfdd_init(&fdd); fdd.us_off = 1; fdd.trace = fddtrace;
+        const char *dn_[2] = { diskin, diskb };
+        for (int d = 0; d < 2; d++) {
+            if (!dn_[d]) continue;
+            FILE *df = fopen(dn_[d], "rb");
+            if (!df) { fprintf(stderr, "no disk %s\n", dn_[d]); return 1; }
+            uint32_t dn = (uint32_t)fread(diskbuf[d], 1, sizeof diskbuf[d], df); fclose(df);
+            printf("disk %c insert: %d\n", 'A' + d, spcfdd_insert(&fdd, d, diskbuf[d], dn, 0));
+        }
+        s.fdd = &fdd;
+    }
+    if (tapein) {
+        FILE *tf = fopen(tapein, "rb");
+        if (!tf) { fprintf(stderr, "no tape %s\n", tapein); return 1; }
+        tapelen = (uint32_t)fread(tapebuf, 1, sizeof tapebuf, tf); fclose(tf);
+        spc15_tape_insert(&s, tapebuf, tapelen);
+    } else if (tapeout) {                                /* 녹음용: 16바이트 머리만 있는 빈 테이프 */
+        memcpy(tapebuf, "SPC-1000.CASfmt\0", 16); tapelen = 16;
+    }
+    if (mw_lo >= 0) s.on_mem_write = on_mem;
+
+    if (watch >= 0) {                                    /* --watch ADDR: 그 주소에 처음 도달한 프레임들 (ADDR = FFFF 면 분기 기록만) */
+        int hits = 0;
+        for (int f = 0; f < frames; f++) {
+            for (int k = 0; k < npress; k++) {
+                if (f == press[k].frame) spc15_key(&s, press[k].row, press[k].bit, 1);
+                if (f == press[k].frame + 6) spc15_key(&s, press[k].row, press[k].bit, 0);
+            }
+            uint64_t target = s.frame_count + 1;
+            while (s.frame_count < target) {
+                { static uint16_t prev; int d = (int)s.cpu.pc - (int)prev; if (d < 0 || d > 4) { br[br_n & 31][0] = prev; br[br_n & 31][1] = s.cpu.pc; br_n++; } prev = s.cpu.pc; }
+                if (s.cpu.pc == (uint16_t)watch) { if (hits == 1) { printf("  last control transfers (from -> to):"); for (unsigned i = br_n > 16 ? br_n - 16 : 0; i < br_n; i++) printf(" %04X>%04X", br[i & 31][0], br[i & 31][1]); printf("\n"); } if (hits < 12) printf("  watch %04X hit #%d at frame %d sp=%04X\n", watch, hits + 1, f, s.cpu.sp.w); if (hits == 1) dump_ring(); hits++; }
+                spc15_step(&s);
+            }
+        }
+        printf("watch %04X total hits: %d\n", watch, hits);
+    } else {
+        /* --type "글자들" @프레임: 그 프레임부터 글자를 하나씩(6프레임 누르고 6프레임 쉼). \n = Return. 끝난 뒤에도 frames 까지 계속 돌림 */
+        int tpos = 0, tphase = 0, tlen = type_text ? (int)strlen(type_text) : 0, next_t = type_frame;
+        S15Key cur; int down = 0;
+        for (int f = 0; f < frames; f++) {
+            for (int k = 0; k < npress; k++) {            /* --press 행:비트@프레임 : 그 프레임부터 6프레임 누름 */
+                if (f == press[k].frame) spc15_key(&s, press[k].row, press[k].bit, 1);
+                if (f == press[k].frame + 6) spc15_key(&s, press[k].row, press[k].bit, 0);
+            }
+            if (type_text && f >= next_t) {
+                if (!down && tpos < tlen) {
+                    if (spc15_ascii_key((unsigned char)type_text[tpos], &cur)) {
+                        if (cur.shift) spc15_key(&s, S15_SHIFT_ROW, S15_SHIFT_BIT, 1);
+                        spc15_key(&s, cur.row, cur.bit, 1); down = 1; next_t = f + 6;
+                    } else { tpos++; next_t = f; }
+                } else if (down) {
+                    spc15_key(&s, cur.row, cur.bit, 0);
+                    if (cur.shift) spc15_key(&s, S15_SHIFT_ROW, S15_SHIFT_BIT, 0);
+                    down = 0; tpos++; next_t = f + 6; (void)tphase;
+                }
+            }
+            spc15_run_frame(&s);
+            if (tapeout) { uint8_t tmp[256]; int k; while ((k = spc15_tape_take_rec(&s, tmp, (int)sizeof tmp)) > 0 && tapelen + (uint32_t)k <= sizeof tapebuf) { memcpy(tapebuf + tapelen, tmp, (size_t)k); tapelen += (uint32_t)k; } }
+        }
+        if (tapeout) {
+            uint8_t tmp[256]; int k; s.motor = 0;
+            while ((k = spc15_tape_take_rec(&s, tmp, (int)sizeof tmp)) > 0 && tapelen + (uint32_t)k <= sizeof tapebuf) { memcpy(tapebuf + tapelen, tmp, (size_t)k); tapelen += (uint32_t)k; }
+            FILE *tf = fopen(tapeout, "wb"); if (tf) { fwrite(tapebuf, 1, tapelen, tf); fclose(tf); }
+            printf("tape out: %u bytes -> %s\n", tapelen, tapeout);
+        }
+    }
+
+    if (ppm || want_hash) {                              /* --ppm 파일: 640x400 화면 / --hash: 화면 FNV-1a 해시 */
+        static uint32_t fb[S15_FB_W * S15_FB_H];
+        spc15_render(&s, fb);
+        if (want_hash) { uint32_t h = 2166136261u; for (int i = 0; i < S15_FB_W * S15_FB_H; i++) for (int k = 0; k < 4; k++) h = (h ^ ((fb[i] >> (8 * k)) & 0xFF)) * 16777619u; printf("fbhash=%08X\n", h); }
+        if (ppm) {
+        FILE *pf = fopen(ppm, "wb");
+        if (pf) {
+            fprintf(pf, "P6\n%d %d\n255\n", S15_FB_W, S15_FB_H);
+            for (int i = 0; i < S15_FB_W * S15_FB_H; i++) { uint8_t px[3] = { (uint8_t)(fb[i] >> 16), (uint8_t)(fb[i] >> 8), (uint8_t)fb[i] }; fwrite(px, 1, 3, pf); }
+            fclose(pf);
+            printf("wrote %s\n", ppm);
+        }
+        }
+    }
+    printf("frame=%llu pc=%04X sp=%04X ram_sel=%d psgB=%02X im=%d iff1=%d halted=%d\n", (unsigned long long)s.frame_count, s.cpu.pc, s.cpu.sp.w,
+           s.ram_sel, s.psg_reg[15], s.cpu.im, s.cpu.iff1, s.cpu.halted);
+    if (tapein) printf("tape: bit %llu of %u (motor=%d)\n", (unsigned long long)s.tape_bit, tapelen, s.motor);
+    printf("CRTC:"); for (int i = 0; i < 18; i++) printf(" R%d=%02X", i, s.crtc[i]);
+    printf("\npal=%02X %02X %02X prio=%02X ppiC=%02X\n", s.pal[0], s.pal[1], s.pal[2], s.prio, s.ppi_c);
+    printf("kbd reads:"); for (int i = 0; i < 10; i++) printf(" %u", s.kbd_reads[i]); printf("\n");
+    if (tail) {
+        dump_ring();
+        if (br_n) { printf("  last control transfers:"); for (unsigned i = br_n > 24 ? br_n - 24 : 0; i < br_n; i++) printf(" %04X>%04X", br[i & 31][0], br[i & 31][1]); printf("\n"); }
+    }
+    if (dump_len) {                                      /* --ramdump 주소:길이 (RAM 16진수) */
+        printf("RAM %04X:", dump_addr);
+        for (int i = 0; i < dump_len; i++) printf(" %02X", s.ram[(dump_addr + i) & 0xFFFF]);
+        printf("\n");
+    }
+
+    int cols = s.crtc[1] ? s.crtc[1] : 80, rows = s.crtc[6] ? s.crtc[6] : 25;
+    int start = ((s.crtc[12] << 8) | s.crtc[13]) & 0x7FF;
+    printf("text screen %d x %d (start %04X):\n", cols, rows, start);
+    for (int r = 0; r < rows && r < 50; r++) {
+        char line[260]; int k = 0;
+        for (int c = 0; c < cols && k < 250; c++) {
+            uint8_t ch = s.vram[0x1000 + ((start + r * cols + c) & 0x7FF)];
+            line[k++] = (ch >= 0x20 && ch < 0x7F) ? (char)ch : (ch == 0 ? ' ' : '.');
+        }
+        line[k] = 0;
+        while (k > 0 && line[k - 1] == ' ') line[--k] = 0;
+        printf("|%s\n", line);
+    }
+    return 0;
+}

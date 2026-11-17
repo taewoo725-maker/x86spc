@@ -103,7 +103,6 @@ typedef struct {
     const char *browse_note;                                /* 탐색기 안내 (없으면 NULL) */
     void (*dac_set)(int first, int n, const uint8_t *rgb8);  /* 8비트 모드 DAC 일부 쓰기 (색 시험). first < 0 이면 기본 팔레트(근사색 포함)로 되돌림 */
     void (*set_palette)(void);                              /* 8비트 모드: M->vdp.palette 를 DAC에 (없으면 NULL) */
-    int (*vsync_wait)(void);                                /* 뒤 버퍼를 화면에 복사하기 앞에 새 화면 시작까지 기다림 (레거시 BIOS 부팅, 없으면 NULL) */
     uint8_t *back; uint32_t back_size;                     /* 화면 뒤 버퍼 (BIOS 부팅 전용, 없으면 NULL) */
     void (*pal_get)(uint8_t *rgb);                          /* 8비트 모드: 지금 DAC 256색을 R,G,B 8비트로 (영상 녹화용, 없으면 NULL) */
     /* USB 전체 용량 사용: 현재 파티션·디스크 크기(바이트). 지원 안 하면 NULL 또는 -1 */

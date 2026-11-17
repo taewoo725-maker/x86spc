@@ -96,7 +96,7 @@ static void sl_z80_item(char *tv, int n, int *pos)             /* 최대 속도�
     tv[0] = 0;
     if (speed_max) { if (spc_dev(M, MDEV_S1990)) str_append(tv, (size_t)n, "Z80 "); str_append(tv, (size_t)n, T(S_OV_XMAX)); }
     else {
-        uint32_t khz = 3579u * (uint32_t)speed / 100;
+        uint32_t khz = 4000u * (uint32_t)speed / 100;           /* SPC-1000·SPC-1500 모두 Z80 4 MHz */
         if (spc_dev(M, MDEV_S1990)) str_append(tv, (size_t)n, "Z80 ");
         num_append(tv, (size_t)n, khz / 1000, 0, ' '); str_append(tv, (size_t)n, ".");
         num_append(tv, (size_t)n, khz % 1000, 3, '0'); str_append(tv, (size_t)n, " MHz (");

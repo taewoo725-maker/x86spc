@@ -17,6 +17,7 @@
 #include "../src/spcwav.h"                              /* x86spc1000: WAV 카세트 */
 #include "../src/spcbridge.h"                         /* x86spc1000: 디스크 카드 연결 */
 #include "../src/d88.h"                               /* x86spc1000: D88 → 원시 섹터 이미지 */
+#include "../src/spcbridge15.h"                       /* x86spc1000: SPC-1500 화면(640x400 RGB)을 줄 단위로 가져옴 */
 #include "diag.h"
 #include "input.h"
 #include "font.h"
@@ -226,6 +227,8 @@ static void int_to_str(char *o, int max, int v);
 /* ---- 카트리지 잔재 (SPC-1000 은 롬팩이 없음): 호출하는 쪽이 아직 남아 있어 아무것도 안 하는 틀만 둔다. 호출부를 정리하면 함께 지움 ---- */
 static char key_char(int key, int shift);
 
+static int s15_col80 = 1, s15_korean = 1, s15_vres400 = 1;   /* SPC-1500 DIP 스위치 (화면 창, ini S15Col80·S15Korean·S15Vres400). 바뀌면 다시 켬 */
+int vdp_unit_on = 1;                                    /* VDP-UNIT(TMS9928A 확장 카드)를 꽂음 — 화면 창 스위치, ini VdpUnitOn. 기종 프로필에 카드가 없으면 소용없음 */
 int shot_full = 1;                                       /* 5.3.28 1 = 스크린샷·녹화를 보이는 화면 그대로, 0 = MSX 화면만 */
 int power_save = 2;                                      /* 5.3.18: 1 = 프레임 사이에 CPU 를 쉬게 함 (UEFI, ini PowerSave). 0 = 전과 같음 */
 int snd_lat_safe = 1;                                    /* 8.0.138: ini SndLatSafe. 1 = 소리 목표 지연 상한을 넘침 기준에서 계산하고 넘치면 내림 (기본), 0 = 예전 */
@@ -415,7 +418,7 @@ static void dbl_sync(void)                              /* 바뀐 줄만 화면�
         memcpy(dbl_lfb + (uintptr_t)y * D.pitch, src, n);
     }
 }
-static void dbl_end(void) { if (!dbl_on) return; if (P.vsync_wait) P.vsync_wait(); dbl_sync(); D.fb = dbl_lfb; dbl_on = 0; }   /* 새 화면 시작에 복사 (찢김·몰림 없게) */
+static void dbl_end(void) { if (!dbl_on) return; dbl_sync(); D.fb = dbl_lfb; dbl_on = 0; }   /* 새 화면 시작에 복사 (찢김·몰림 없게) */
 static void fe_flush_now(void) { if (P.flush) P.flush(); else dbl_sync(); }
 static void draw_dialog_direct(void)
 {
@@ -1843,10 +1846,68 @@ static void pres_line(uint32_t y, PresCtx *c)
         }
     }
 static void pres_chunk(void *arg) { PresCtx *c = (PresCtx *)arg; for (uint32_t y = c->y0; y < c->y1; y++) pres_line(y, c); }
+
+/* x86spc1000: SPC-1500 화면 — 640x400 RGB 를 출력 자리(x0,y0,out_w,out_h; 4:3)에 줄마다 그려 넣음.
+ * 가장 가까운 점 확대. 원본 줄은 s15b_row 로 필요할 때 한 줄씩만 만든다 (프레임버퍼 1 MB 를 두지 않으려고).
+ * 믹서 팝업 자리(pres_clip_*)는 건너뜀. 8비트 색 화면(D.bpp == 1)은 6x7x5 DAC 큐브에 맞춤. 모니터 효과·스캔라인은 아직 없음 */
+static void draw_spc1500(void)
+{
+    static uint16_t xmap[4096];
+    static uint32_t xmap_w;
+    static uint32_t src_line[640], conv32[640];
+    static uint8_t conv8[640];
+    uint32_t ow = out_w > 4096 ? 4096 : out_w, oh = out_h;
+    if (xmap_w != ow) { for (uint32_t x = 0; x < ow; x++) xmap[x] = (uint16_t)((uint64_t)x * 640 / ow); xmap_w = ow; }
+    int last_sy = -1;
+    uint32_t *line32 = pres_line32;
+    uint8_t *line8 = (uint8_t *)pres_line32;
+    uint32_t bpp = (uint32_t)D.bpp;
+    for (uint32_t r = 0; r < oh; r++) {
+        uint32_t ry = y0 + r;
+        if (ry >= D.h || x0 + ow > D.w) break;
+        if (!pres_clip_w && ry >= pres_clip_y) break;               /* 믹서 팝업 아래는 그리지 않음 */
+        int sy = (int)((uint64_t)r * 400 / oh);
+        if (sy != last_sy) {
+            last_sy = sy;
+            s15b_row(sy, src_line);
+            for (int i = 0; i < 640; i++) {
+                uint32_t c = src_line[i];
+                uint8_t r8 = (uint8_t)(c >> 16), g8 = (uint8_t)(c >> 8), b8 = (uint8_t)c;
+                monitor_tint(&r8, &g8, &b8);                        /* 모니터 종류(흑백·녹색·호박색)와 밝기·대비·감마 (SPC-1000 화면과 같은 설정) */
+                c = ((uint32_t)r8 << 16) | ((uint32_t)g8 << 8) | b8;
+                if (bpp == 1) conv8[i] = (uint8_t)(16 + ((r8 * 5 / 255) * 7 + g8 * 6 / 255) * 5 + b8 * 4 / 255);
+                else conv32[i] = D.bgr ? c : ((uint32_t)b8 << 16) | ((uint32_t)g8 << 8) | r8;
+            }
+        }
+        if (bpp == 1) for (uint32_t x = 0; x < ow; x++) line8[x] = conv8[xmap[x]];
+        else for (uint32_t x = 0; x < ow; x++) line32[x] = conv32[xmap[x]];
+        if (scanlines && oh >= 800 && (uint32_t)((uint64_t)(r + 1) * 400 / oh) != (uint32_t)sy) {   /* 스캔라인: 원본 한 줄이 차지하는 출력 줄 중 마지막을 어둡게 */
+            if (bpp == 1) { if (scanlines >= 50) memset(line8, UI_DAC, ow); }
+            else {
+                uint32_t f = (uint32_t)(100 - scanlines) * 256 / 100;
+                for (uint32_t q = 0; q < ow; q++) { uint32_t c = line32[q]; line32[q] = ((((c & 0xFF00FFu) * f) >> 8) & 0xFF00FFu) | ((((c & 0x00FF00u) * f) >> 8) & 0x00FF00u); }
+            }
+        }
+        uint8_t *dr = D.fb + (uintptr_t)ry * D.pitch + x0 * bpp;
+        if (pres_clip_w && ry >= pres_clip_y && ry < pres_clip_y2) {   /* 팝업 칸만 비우고 양옆은 그림 */
+            uint32_t cx0 = pres_clip_x > x0 ? pres_clip_x - x0 : 0, cx1 = cx0 + pres_clip_w;
+            if (cx0 > ow) cx0 = ow;
+            if (cx1 > ow) cx1 = ow;
+            memcpy(dr, line32, cx0 * bpp);
+            memcpy(dr + cx1 * bpp, (const uint8_t *)line32 + cx1 * bpp, (ow - cx1) * bpp);
+        } else memcpy(dr, line32, ow * bpp);
+    }
+    mark_dirty_rect(x0, y0, ow, (y0 + oh > D.h ? D.h - y0 : oh));
+    force_redraw = 0;
+    draw_toast_center();
+    draw_vol_osd();
+    last_present = P.ms();
+}
+
 static void present_impl(void)
 {
     {   /* 5.2.19 화면 출력 층: 소스 표(src/vsrc.h)로 보일 장치를 고름 — 자동이면 V9990 이 화면을 내보낼 때 V9990, 아니면 MSX(VDP) */
-        static void (*const vsrc_draw[VSRC_N])(void) = { [VSRC_VDP] = 0, [VSRC_V9990] = 0, [VSRC_V9968] = 0 };
+        static void (*const vsrc_draw[VSRC_N])(void) = { [VSRC_VDP] = 0, [VSRC_V9990] = 0, [VSRC_V9968] = 0, [VSRC_SPC1500] = draw_spc1500 };
         int id = run_state == RUN_STOPPED ? VSRC_VDP : spc_vsrc_pick(M, vsrc_pref);
         int comp = vsrc_pref >= VSRC_N && 0 && run_state != RUN_STOPPED ? vsrc_pref - VSRC_N + 1 : 0;   /* 겹치기 1 · 나란히 2 (V9990 이 꽂혀 있을 때만) */
         if (comp) id = VSRC_VDP;
@@ -2631,8 +2692,8 @@ static void draw_bar(void)
     /* 오른쪽: x86spc1000 로고 (3.0.11 — 키 안내 대신). 둥근 타일 안에 MSX 네 색 줄 + "X86"(강조색)"MSX"(흰색, 두껍게) + 버전 */
     {
         uint32_t th = bh - 10 * S, ty = 5 * S, r = th / 4;
-        uint32_t ww = text_w("x86") + text_w("spc1000") + S, vw = ui_sw(SPCEMU_VERSION);   /* x86spc1000 로고 글자 */
-        uint32_t tot = th + 10 * S + ww + 8 * S + vw;
+        uint32_t ww = text_w("x86") + text_w("SPC") + S;   /* x86SPC 로고 글자 (SPC-1000·SPC-1500 공통, 버전은 안 씀) */
+        uint32_t tot = th + 10 * S + ww;
         uint32_t right = D.w - 12 * S, lx = right > tot ? right - tot : 0;
         if (RTL) lx = 12 * S;                           /* 3.4.4: 로고는 왼쪽 */
         if (RTL ? lx + tot + 16 * S < bar_x(bar_n) : lx > bar_x(bar_n) + 16 * S) {
@@ -2643,8 +2704,7 @@ static void draw_bar(void)
             uint32_t tx = lx + th + 10 * S, yy = ui_ty(0, bh);
             for (uint32_t b = 0; b < 2; b++) text_clip(tx + b * S, yy, "x86", C_ACC, 0xFF, 0);       /* 두껍게: 한 점 옆에 한 번 더 */
             uint32_t mx = tx + text_w("x86") + S;
-            for (uint32_t b = 0; b < 2; b++) text_clip(mx + b * S, yy, "spc1000", C_TEXT, 0xFF, 0);
-            text_f(SF, 1, mx + text_w("spc1000") + 8 * S + S, ui_sty(0, bh), SPCEMU_VERSION, C_MUTED, 0xFF, 0, 1);
+            for (uint32_t b = 0; b < 2; b++) text_clip(mx + b * S, yy, "SPC", C_TEXT, 0xFF, 0);
         }
     }
 }
@@ -4271,7 +4331,7 @@ static void draw_info(int about)
         uint32_t bw = 5 * S, bx = x + 18 * S, by = y + 14 * S, bh = hh - 28 * S;
         for (int i = 0; i < 4; i++) ui_rrect(bx + (uint32_t)i * (bw + 3 * S), by, bw, bh, 2 * S, band[i]);
         uint32_t tx = bx + 4 * (bw + 3 * S) + 14 * S;
-        uint32_t tw = text_f(F, 2 * S, tx, by - 2 * S, "x86spc1000", C_TEXT, 0xFF, 0, 1);
+        uint32_t tw = text_f(F, 2 * S, tx, by - 2 * S, "x86SPC", C_TEXT, 0xFF, 0, 1);
         char ver[64]; copy_str(ver, sizeof ver, T(S_AB_VER)); str_append(ver, sizeof ver, " " SPCEMU_VERSION_FULL "  ·  " SPCEMU_BUILD);
         text_f(SF, 1, tx + tw + 14 * S, by + LH * 2 - SLH - 4 * S, ver, C_MUTED, 0xFF, 0, 1);
         text_clip(tx, by + 2 * LH + 2 * S, T(S_ABOUT_TEXT), C_TEXT, 0xFF, x + w - tx - 12 * S);
@@ -4754,9 +4814,11 @@ static int name_has(const char *s, const char *w)
     for (; *s; s++) { int i = 0; while (w[i] && s[i] == w[i]) i++; if (!w[i]) return 1; }
     return 0;
 }
+static void km_machine(int which);                     /* fe_keyed.inc: 기종별 바꾼 키 */
 static void kbd_apply(void)
 {
     keymap_spc(M->spc_on);                              /* x86spc1000 */
+    km_machine(M->spc_on == 2 ? 1 : 0);                 /* 바꾼 키는 기종마다 따로 */
     const uint8_t *b = ((const uint8_t *)0);
     int b2c = (b && b[0] == 0xF3 && b[1] == 0xC3) ? b[0x2C] : -1;     /* BIOS는 DI; JP xxxx로 시작 */
     const char *kl = M->prof.key_layout;
@@ -5085,6 +5147,8 @@ static int props_items(int tab, PropItem *it)
             ADD(1, 41, T(S_MON_EMU), D.bpp == 1 ? T(S_MEMU_NONE) : mv, 0, D.bpp != 1);
         }
         ADDSEL(57, 1);                                  /* 3.2.15 */
+        ADDO(268, spcbridge_vdp_exists());              /* VDP-UNIT 꽂기/빼기 (프로필에 카드가 있을 때만) */
+        ADDO(269, M->spc_on == 2); ADDO(270, M->spc_on == 2); ADDO(271, M->spc_on == 2);   /* SPC-1500 DIP 스위치 (SPC-1500 일 때만) */
         ADDO(266, 1);                                  /* 5.3.29 전체화면 스크린샷 (주사 주파수 밑) */
         ADD(0, 0, T(S_VID_ADJUST), "", 0, 1);           /* 2.12: 밝기·대비·채도·감마 */
         ADDO(45, 1); ADDO(46, 1); ADDO(47, 1); ADDO(48, 1);   /* 밝기·대비·채도·감마 — 설정 표 */
@@ -5768,7 +5832,7 @@ static void draw_props(void)
     char sub[96] = "";
     copy_str(sub, sizeof sub, machine_name);
     if (outg_is(props_tab) && lang == 0) { copy_str(sub, sizeof sub, "화면 · 효과 · 소리 — "); str_append(sub, sizeof sub, machine_name); }
-    UiRect b = ui_full_card(outg_is(props_tab) ? T(S_OUTPUT) : props_tab < PROPS_TABS ? T(tab_label[props_tab]) : T(S_INPUT_DEV), sub, props_tab < PROPS_TABS ? "x86spc1000" : 0, &o);
+    UiRect b = ui_full_card(outg_is(props_tab) ? T(S_OUTPUT) : props_tab < PROPS_TABS ? T(tab_label[props_tab]) : T(S_INPUT_DEV), sub, props_tab < PROPS_TABS ? "x86SPC" : 0, &o);
     uint32_t pad = 14 * S, top = b.y + 8 * S;
     if (outg_is(props_tab)) {                           /* 화면 · 효과 · 소리 출력 탭 */
         const char *lab[3] = { T(S_VIDEO), T(S_EFFECTS), "오디오 출력" };
@@ -6729,6 +6793,10 @@ static const FeOpt fe_opts[] = {
     { "AcpiMode", &acpi_mode, OPT_BOOL, 0, 0, 0, 0, 0, 0, 0 },   /* ini 전용 (실험) */
     { "SndLatSafe", &snd_lat_safe, OPT_BOOL, 0, 0, 0, 0, 0, 0, 0 },   /* 8.0.138 */
     { "SndSync", &snd_sync_mode, OPT_CLAMP, 1, 2, 1, 0, 0, 0, 0 },
+    { "VdpUnitOn", &vdp_unit_on, OPT_BOOL, 0, 0, 0, 0, 268, 0, OU_REDRAW, S_VDP_UNIT, OF_NONE },   /* 화면 창: VDP-UNIT 꽂기/빼기 */
+    { "S15Col80", &s15_col80, OPT_BOOL, 0, 0, 0, 0, 269, 0, OU_REDRAW, S_S15_COL80, OF_NONE },       /* 화면 창: SPC-1500 DIP 스위치 (바꾸면 다시 켜짐) */
+    { "S15Korean", &s15_korean, OPT_BOOL, 0, 0, 0, 0, 270, 0, OU_REDRAW, S_S15_KOREAN, OF_NONE },
+    { "S15Vres400", &s15_vres400, OPT_BOOL, 0, 0, 0, 0, 271, 0, OU_REDRAW, S_S15_VRES400, OF_NONE },
     { "ShotFull", &shot_full, OPT_BOOL, 0, 0, 0, 0, 266, 0, 0, S_SHOT_FULL, OF_NONE },   /* 5.3.28 비디오 탭 스위치 */
     { "PowerSave", &power_save, OPT_CLAMP, 0, 2, 0, 0, 0, 0, 0 },   /* 5.3.18 ini 전용: 1 = 프레임 사이 hlt 로 쉼 (발열·팬) */   /* 5.3.17 ini 전용: 1 기본 소리 속도 맞춤(5.3.14), 2 시험 루틴 */
     { "PanaFront", &pana_front, OPT_BOOL, 0, 0, 0, 1, 0, 0, 0 },
@@ -6742,6 +6810,7 @@ static void opt_after(const FeOpt *o)                   /* 속성 창에서 바�
     if (o->ui & OU_PAL) { recompute_palette(); if (P.set_palette) P.set_palette(); full_redraw(); }
     if (o->ui & OU_REDRAW) full_redraw();
     if (o->ui & OU_MIX) mix_apply();
+    if (o->var == &vdp_unit_on) spcbridge_vdp_user(vdp_unit_on);   /* 카드 꽂기/빼기 — 화면은 다음 프레임에 본체/카드로 바뀜 */
     settings_changed();
 }
 /* 속성 창 항목 바꾸기 — 켜기/끄기는 Enter(OU_ANYDIR 면 ←/→ 도), 막대는 ←/→ 한 칸. 표에 없거나 손 코드면 0 */
@@ -6973,7 +7042,7 @@ static void ini_parse_lines(char *line)                /* 4.0.34: ini 본문(또
             else if (!strcmp(k, "Joy2Keys")) joy_load(1, v);
             else if (!strcmp(k, "Shortcuts2")) sc_load(v);
             else if (!strcmp(k, "ShortcutsVer")) sc_ver = (int)ini_long(v);
-            else if (!strcmp(k, "KeyRemap")) { km_load(v); input_init(&in); }
+            else if (!strcmp(k, "KeyRemap") || !strcmp(k, "KeyRemap15")) { km_load(k, v); input_init(&in); }
             else if (!strcmp(k, "Shortcuts")) sc_load_old(v);
             else if (!strncmp(k, "Balance", 7)) { for (int c = 0; c < MIX_N - 1; c++) if (mix_key_is(k + 7, c)) { long x = ini_long(v); mix_pan[c] = x < -100 ? -100 : x > 100 ? 100 : (int)x; } }
             else if (!strcmp(k, "DriveSound")) mix_mute[MIX_IO] = ini_long(v) == 0;
@@ -7420,6 +7489,7 @@ static void fe_frame_body(void)
     if (now - gap_reset >= 1000) { gap_show = gap_max; gap_max = 0; gap_reset = now; }
     pf_window(now);
     sysperf_tick(now);                                  /* 8.0.34: 시스템 보기 > 성능이 열려 있을 때만 1초마다 */
+    km_machine(M->spc_on == 2 ? 1 : 0);                 /* 기종이 바뀌었으면 바꾼 키도 그 기종 것으로 (프레임마다 확인, 같으면 바로 돌아옴) */
     if (settings_dirty && (int32_t)(now - settings_due) >= 0 && !dialog && !ini_defer(now)) settings_flush();   /* 5.3.56: 연주 중이면 미룸 */
     if (M->tape && M->tape_dirty && !M->tape_motor) {   /* 테이프: 모터가 멈추고 2초 뒤 저장 */
         if (!tape_due) tape_due = now + 2000;
@@ -7446,6 +7516,8 @@ static void fe_frame_body(void)
                  /* 3.4.0 */
     if (running && bas_len) bas_feed();                /* 3.2.7: BASIC 텍스트를 키 버퍼로 */
     stall_flush();
+    spcbridge_vdp_user(vdp_unit_on);                    /* ini 에서 읽은 값·기종 바꿈을 따라감 (바뀔 때만 카드를 꽂거나 뺌) */
+    if (M->spc_on == 2 && s15b_dip_set(s15_col80, s15_korean, s15_vres400)) { power_on(); toast("DIP 스위치가 바뀌어 다시 켭니다", 0); }   /* IPL 이 부팅 때 DIP 를 읽음 */
     if (running) { PF_BEGIN; spc_run_frame(M);
         PF_END(PF_CORE); { extern uint64_t spc_synth_wcyc; pf_wacc += spc_synth_wcyc; spc_synth_wcyc = 0; } { extern uint64_t spc_synth_cyc; uint64_t sy_ = spc_synth_cyc; spc_synth_cyc = 0; if (sy_ > pf_acc[PF_CORE]) sy_ = pf_acc[PF_CORE]; pf_acc[PF_CORE] -= sy_; fe_pf_add(PF_SYNTH, sy_); } mix_meter_frame(); { PF_BEGIN; midi_frame(now); PF_END(PF_MIDI); } }
     vrec_frame();                                       /* 영상 녹화는 보이는 화면 전체 — 창이 열려 MSX가 멈춰 있어도 */

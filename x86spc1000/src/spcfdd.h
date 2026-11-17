@@ -64,6 +64,7 @@ typedef struct SpcFdd {
 
     SpcFddDrive drv[2];
     int motor;
+    int us_off;                 /* 유닛 번호 기준: 0 = SD-725, 1 = SD-1500A (유닛 1·2 = 드라이브 A·B) */
 
     uint64_t cycles;            /* 카드가 지금까지 돈 T-state (본체와 맞춤) */
     int trace;                  /* 1 이면 FDC 명령·결과를 stderr 로 (호스트 시험 전용) */
@@ -80,5 +81,14 @@ uint8_t spcfdd_host_read(SpcFdd *f, int offset);
 void    spcfdd_host_write(SpcFdd *f, int offset, uint8_t v);
 /* 본체가 host_cycles 까지 갔으니 카드도 그만큼 돌린다 */
 void spcfdd_run(SpcFdd *f, uint64_t host_cycles);
+
+/* SD-1500A: 본체 쪽에서 uPD765A 를 직접 (reg 0 = 주 상태, 1 = 데이터) */
+uint8_t spcfdd_fdc_read(SpcFdd *f, int reg);
+void    spcfdd_fdc_write(SpcFdd *f, int reg, uint8_t v);
+void    spcfdd_fdc_tc(SpcFdd *f);
+int     spcfdd_fdc_irq(const SpcFdd *f);
+void    spcfdd_fdc_run(SpcFdd *f, uint64_t host_cycles);
+int     spcfdd_fdc_ready(const SpcFdd *f);
+int     spcfdd_drive_has(const SpcFdd *f, int d);       /* 드라이브 d(0 A, 1 B)에 디스크가 들어 있음 */
 
 #endif

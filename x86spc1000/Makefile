@@ -3,7 +3,7 @@
 # MSX1 에뮬레이터 - 호스트 빌드 (설계서 §11 2~6단계)
 CC      ?= gcc
 CFLAGS  ?= -O2 -std=c11 -Wall -Wextra
-CORE    = src/z80.c src/spc.c src/spcfdd.c src/spcvdp.c src/spcwav.c src/mc6847.c src/spcbridge.c src/d88.c src/vdp.c src/psg.c src/spcfront.c src/spcstate.c src/vsrc.c src/media.c src/status.c host/spc_host.c kernel/font_t9.c kernel/cp949_tab.c
+CORE    = src/z80.c src/spc.c src/spcfdd.c src/spcvdp.c src/spcwav.c src/mc6847.c src/spcbridge.c src/spcbridge15.c src/spc1500.c src/spc1500vid.c src/d88.c src/vdp.c src/psg.c src/spcfront.c src/spcstate.c src/vsrc.c src/media.c src/status.c host/spc_host.c kernel/font_t9.c kernel/cp949_tab.c
 # 저장소에는 DPC-200 롬이 없음 — 개인 시험 롬(tests/regress/local/machines/dpc200)이 있으면 그것으로
 PROFILE ?= $(if $(wildcard machines/DPC-200/200bios.rom),machines/DPC-200,$(if $(wildcard tests/regress/local/machines/dpc200/200bios.rom),tests/regress/local/machines/dpc200,machines/DPC-200))
 IMGPROFILE ?= machines/SPC-1000
@@ -51,6 +51,22 @@ build/spcd88: src/d88.c src/d88.h host/spc_d88test.c | build
 # 소리 시험: BASIC SOUND 로 AY-3-8910 톤을 내고 48 kHz 샘플의 주파수를 잰다 (ROM 필요)
 build/spcsound: src/z80.c src/spc.c src/psg.c src/spcfdd.c host/spc_soundtest.c src/spc.h src/psg.h src/z80.h | build
 	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/spc.c src/psg.c src/spcfdd.c host/spc_soundtest.c -lm
+
+# SPC-1500 헤드리스 부팅 시험기 (docs/08): ./build/spc15run --dir machines/SPC-1500 [--frames N] (ROM 6개 필요)
+build/spc15run: src/z80.c src/spc1500.c src/spcfdd.c src/spc1500vid.c src/spc1500key.c src/psg.c host/spc1500_headless.c src/spc1500.h src/spc1500vid.h src/spc1500key.h src/psg.h src/z80.h | build
+	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/spc1500.c src/spcfdd.c src/spc1500vid.c src/spc1500key.c src/psg.c host/spc1500_headless.c
+
+# SPC-1500 키 매트릭스 스캔 (BASIC 프롬프트에서 모든 키를 눌러 봄, ROM 필요)
+build/spc15key: src/z80.c src/spc1500.c src/spcfdd.c src/psg.c host/spc1500_keyscan.c src/spc1500.h | build
+	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/spc1500.c src/spcfdd.c src/psg.c host/spc1500_keyscan.c
+
+# SPC-1500 키 표 일관성 시험 (ROM 불필요)
+build/spc15keytest: src/spc1500key.c host/spc1500_keytest.c src/spc1500key.h | build
+	$(CC) $(CFLAGS) -Isrc -o $@ src/spc1500key.c host/spc1500_keytest.c
+
+# SPC-1500 화면 렌더러 시험 (ROM 불필요, 합성 폰트): 글자·반전·그래픽 3면·팔레트·우선순위·PCG·한글 두 칸
+build/spc15vid: src/z80.c src/spc1500.c src/spcfdd.c src/spc1500vid.c src/psg.c host/spc1500_vidtest.c src/spc1500.h src/spc1500vid.h | build
+	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/spc1500.c src/spcfdd.c src/spc1500vid.c src/psg.c host/spc1500_vidtest.c
 
 # 카세트 왕복 시험: BASIC 에서 SAVE 로 녹음한 .cas 를 새 기계에 꽂고 LOAD/LIST 로 확인 (ROM 필요)
 build/spcvdp: src/z80.c src/spc.c src/psg.c src/spcfdd.c src/spcvdp.c src/vdp.c host/spc_vdptest.c src/spc.h src/spcvdp.h src/vdp.h src/z80.h | build
@@ -166,7 +182,10 @@ tests/zex/zexdoc.com tests/zex/zexall.com:
 
 # 빠른 시험: 타이밍 단위 시험 + DPC-200 BASIC 부팅 확인
 # x86spc1000 시험 묶음 (SPC-1000 전용). 예전 MSX 시험은 removed_stage*/ 에 옮겼거나 이 Makefile 의 개별 대상으로만 남음(대부분 더는 빌드되지 않음)
-test: build/sttest build/spcjoy build/spcvdp build/spcwav build/spctapesnd build/spcfdd build/spcfddw
+test: build/sttest build/spcjoy build/spcvdp build/spcwav build/spctapesnd build/spcfdd build/spcfddw build/fehost_asan build/spc15run build/spc15vid build/spc15keytest
+	@bash tests/spc1500_boot_test.sh              # SPC-1500: ROM 이 있으면 헤드리스 부팅 → R 키 → BASIC 명령 실행까지
+	./build/spc15vid | tail -1                    # SPC-1500 화면 렌더러 (합성 데이터)
+	./build/spc15keytest | tail -1                # SPC-1500 키 표 일관성
 	./build/sttest | tail -1
 	./build/spcvdp | tail -1
 	./build/spcjoy | tail -1
@@ -174,6 +193,7 @@ test: build/sttest build/spcjoy build/spcvdp build/spcwav build/spctapesnd build
 	./build/spctapesnd | tail -1
 	@python3 tools/mkfddtest.py build/fddtest.dsk >/dev/null
 	./build/spcfddw --rom machines/SPC-1000/spcall.rom --fdd machines/SPC-1000/sd725a.bin --image build/fddtest.dsk | tail -1
+	@bash tests/autosave_test.sh                  # 디스크 자동 저장(프런트엔드): 종료 없이도 쓴 내용이 이미지 파일에 되써지는지
 
 fuzzcmp:                                     # make fuzzcmp OLD=<이전 판 소스> — 구조 개편 동등성 무작위 비교
 	tests/fuzz/fuzzcmp.sh $(OLD)
@@ -213,7 +233,7 @@ UCC     = clang
 UFLAGS  = -target x86_64-unknown-windows -O2 -gcodeview -g -std=c11 -Wall -Wextra -ffreestanding -fshort-wchar -DFE_UEFI -DVDPK_ASM \
           -mno-red-zone -fno-stack-protector -mno-stack-arg-probe -fno-builtin-memset \
           -nostdinc -isystem $(shell $(UCC) -print-resource-dir)/include -Ikernel/include
-USRC    = src/z80.c src/spc.c src/spcfdd.c src/spcvdp.c src/spcwav.c src/mc6847.c src/spcbridge.c src/d88.c src/vdp.c src/psg.c src/spcfront.c src/spcstate.c src/vsrc.c src/media.c src/status.c kernel/fe.c kernel/diag.c kernel/smbios.c kernel/keymap.c kernel/kbdmaps.c kernel/input.c \
+USRC    = src/z80.c src/spc.c src/spcfdd.c src/spcvdp.c src/spcwav.c src/mc6847.c src/spcbridge.c src/spcbridge15.c src/spc1500.c src/spc1500vid.c src/d88.c src/vdp.c src/psg.c src/spcfront.c src/spcstate.c src/vsrc.c src/media.c src/status.c kernel/fe.c kernel/diag.c kernel/smbios.c kernel/keymap.c kernel/kbdmaps.c kernel/input.c \
           kernel/hda.c kernel/machine.c kernel/usbgrow.c kernel/fat.c kernel/font_data.c kernel/icons.c kernel/icons_hd.c kernel/hidmouse.c kernel/sndlat.c kernel/sha1.c kernel/romdb.c kernel/png.c kernel/zipx.c kernel/arcx.c $(LHASRC) kernel/basictxt.c kernel/jpegw.c src/tinf_all.c kernel/libc.c kernel/libm.c kernel/font_t9.c kernel/cp949_tab.c uefi/main.c uefi/usbkbd.c uefi/usbpad.c uefi/i2cdiag.c uefi/amdedid.c uefi/amddisp.c uefi/intelhdmi.c uefi/ivbhdmi.c uefi/amdhdmi.c uefi/hdadiag.c uefi/vtd.c uefi/mpwake.c uefi/vfctdet.c kernel/hidpad.c kernel/amddet.c
 
 build/BOOTX64.EFI: build/vdpk_x64_win.obj uefi/mpwake_tramp.inc $(USRC) uefi/*.h kernel/*.h kernel/*.inc src/*.h | build

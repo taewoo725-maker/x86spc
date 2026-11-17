@@ -380,17 +380,13 @@ static uint32_t zlib_fixed(const uint8_t *raw, uint32_t len, uint32_t row, uint8
 
 /* 화면 저장: 512 x 줄 x 2 (3.2.10부터 압축) */
 /* ---------------- 5.2.69: 조금씩 저장 (화면·소리·영상) — 프레임마다 몇 ms 씩 파일 끝에 덧붙여 MSX 를 멈추지 않음 ----------------
- * P.append 가 있는 판(UEFI)만. 없으면(레거시) 예전처럼 한 번에. 버퍼는 저장이 끝날 때까지 그대로 둬야 함 (scratch PNG·녹음 자리, 영상 버퍼) —
+ * P.append 로 덧붙임 (UEFI·fehost 모두 있음). 버퍼는 저장이 끝날 때까지 그대로 둬야 함 (scratch PNG·녹음 자리, 영상 버퍼) —
  * 같은 버퍼를 쓰는 동작(상태 저장·불러오기, 새 녹음·녹화, SoundFont·MT-32 자리 잡기, 창 열기, 끝내기)은 bgw_finish() 로 먼저 마저 씀 */
 static struct { char path[160]; const uint8_t *buf; uint32_t len, off; StrId ok, fail; char msg[96]; } bgw;
 static void bgw_end(int ok) { bgw.buf = 0; margin_bd = -1; toast(T(ok ? bgw.ok : bgw.fail), ok ? bgw.msg : 0); }
 static int bgw_start(const char *path, const uint8_t *buf, uint32_t len, StrId ok, StrId fail, const char *msg)
 {
     if (P.create(path, 0)) { toast(T(fail), 0); return -1; }
-    if (!P.append) {                                    /* 레거시: 한 번에 */
-        if (P.write_file(path, buf, len)) { toast(T(fail), 0); return -1; }
-        toast(T(ok), msg); return 0;
-    }
     copy_str(bgw.path, sizeof bgw.path, path); bgw.buf = buf; bgw.len = len; bgw.off = 0; bgw.ok = ok; bgw.fail = fail;
     copy_str(bgw.msg, sizeof bgw.msg, msg ? msg : "");
     return 0;

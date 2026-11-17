@@ -140,7 +140,7 @@ def main():
         files = ['config.ini'] + ([] if no_roms else sorted(f for f in os.listdir(profile) if f.lower().endswith('.rom') or f.lower().endswith('.bin') or f.startswith('LICENSE')))   # .bin: SPC-1000 디스크 카드 펌웨어(sd725a.bin)
         for name in files:
             mt('mcopy', '-i', part, os.path.join(profile, name), '::/Machines/' + machine + '/' + name)
-        mt('mmd', '-i', part, '::/Machines/SPC-1500')                 # SPC-1500: 아직 구현 전 — 기종 목록에만 나타남 (config.ini 만)
+        mt('mmd', '-i', part, '::/Machines/SPC-1500')                 # SPC-1500: config.ini 만 — ROM 6개(ipl.rom basic.rom ss150~153fnt.bin)는 저작권 때문에 사용자가 이 폴더에 복사
         mt('mcopy', '-i', part, os.path.join(ROOT, 'machines', 'SPC-1500', 'config.ini'), '::/Machines/SPC-1500/config.ini')
         if test_carts:
             names = {'konami.rom': 'TEST-Konami mapper.ROM', 'konamiscc.rom': 'TEST-Konami SCC mapper.ROM',

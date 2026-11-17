@@ -3,8 +3,10 @@
 /* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* vsrc.c - 5.2.19: 화면 소스 표 (vsrc.h) */
 #include "vsrc.h"
+#include "spcbridge15.h"
 
 static int vdp_present(const SpcFront *m) { (void)m; return 1; }
+static int s15_present(const SpcFront *m) { (void)m; return s15b_on(); }
 static int v9_present(const SpcFront *m) { (void)m; return 0; }
 static int v2_present(const SpcFront *m) { (void)m; return 0; }
 static int v2_active(const SpcFront *m) { (void)m; return 0; }
@@ -14,6 +16,7 @@ const VSrcInfo spc_vsrc[VSRC_N] = {
     [VSRC_VDP]   = { "VDP",   "MSX (VDP)",       vdp_present, vdp_present, 0, 0 },
     [VSRC_V9990] = { "V9990", "V9990 (Gfx9000)", v9_present,  v9_active,   0, 1 },
     [VSRC_V9968] = { "V9968", "V9968 (cartridge)", v2_present, v2_active, 0, 1 },
+    [VSRC_SPC1500] = { "SPC1500", "SPC-1500 (MC6845)", s15_present, s15_present, 1, 9 },   /* 있으면 늘 이쪽 (자동 선택 우선순위 9) */
 };
 
 int spc_vsrc_pick(const SpcFront *m, int pref)

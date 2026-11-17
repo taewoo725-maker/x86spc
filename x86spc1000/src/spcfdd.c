@@ -42,7 +42,9 @@ static int sector_offset(const SpcFddDrive *d, int c, int h, int r, int n)
     return ((c * d->heads + h) * d->spt + (r - 1)) * d->ssize;
 }
 
-static int drive_ready(const SpcFdd *f, int us) { return us < 2 && f->drv[us].data != 0; }
+/* 유닛 번호 → 드라이브: SD-725 는 유닛 0·1 = 드라이브 A·B, SD-1500A(IPL ROM 이 US=1 을 씀)는 유닛 1·2 = A·B (us_off) */
+#define DRV(f, us) (&(f)->drv[((us) - (f)->us_off) & 1])
+static int drive_ready(const SpcFdd *f, int us) { int u = us - f->us_off; return u >= 0 && u < 2 && f->drv[u].data != 0; }
 
 static void result7(SpcFdd *f, int st0, int st1, int st2)
 {
@@ -59,7 +61,7 @@ static void idle(SpcFdd *f) { f->phase = 0; f->cmd_n = 0; f->res_n = f->res_i = 
 /* 실행 단계 시작: 지금 섹터를 버퍼로 읽거나(읽기) 쓸 준비(쓰기) */
 static void rw_start_sector(SpcFdd *f)
 {
-    SpcFddDrive *d = &f->drv[f->ex_us & 1];
+    SpcFddDrive *d = DRV(f, f->ex_us);
     int hd = f->ex_h & 1;
     if (!drive_ready(f, f->ex_us)) { result7(f, 0x40 | (hd << 2) | f->ex_us | 0x08, 0, 0); return; }     /* IC=01, NR */
     int off = sector_offset(d, f->ex_c, f->ex_h, f->ex_r, f->ex_n);
@@ -76,7 +78,7 @@ static void rw_start_sector(SpcFdd *f)
 
 static void rw_finish_sector(SpcFdd *f)             /* 한 섹터 끝: 쓰기면 이미지에 반영, 다음 섹터 또는 결과 */
 {
-    SpcFddDrive *d = &f->drv[f->ex_us & 1];
+    SpcFddDrive *d = DRV(f, f->ex_us);
     int hd = f->ex_h & 1;
     if (f->buf_write) {
         int off = sector_offset(d, f->ex_c, f->ex_h, f->ex_r, f->ex_n);
@@ -107,21 +109,21 @@ static void fdc_command(SpcFdd *f)
     switch (op) {
     case 0x03: idle(f); break;                                                     /* SPECIFY */
     case 0x04: {                                                                   /* SENSE DRIVE STATUS */
-        SpcFddDrive *d = &f->drv[us & 1];
+        SpcFddDrive *d = DRV(f, us);
         f->res[0] = (uint8_t)(us | (hd << 2) | (d->heads == 2 ? 0x08 : 0) | (d->pcn == 0 ? 0x10 : 0) | (drive_ready(f, us) ? 0x20 : 0) | (d->wp ? 0x40 : 0));
         f->res_n = 1; f->res_i = 0; f->phase = 2;
         TRACE(f, "[fdd] ST3=%02X\n", f->res[0]);
         break;
     }
     case 0x07:                                                                     /* RECALIBRATE */
-        f->drv[us & 1].pcn = 0;
+        DRV(f, us)->pcn = 0;
         f->sis_st0[us] = (uint8_t)(0x20 | us); f->sis_pcn[us] = 0;
         f->sis_pending |= 1 << us;
         idle(f);
         set_irq(f, 1);
         break;
     case 0x0F:                                                                     /* SEEK */
-        f->drv[us & 1].pcn = f->cmd[2];
+        DRV(f, us)->pcn = f->cmd[2];
         f->sis_st0[us] = (uint8_t)(0x20 | (hd << 2) | us); f->sis_pcn[us] = f->cmd[2];
         f->sis_pending |= 1 << us;
         idle(f);
@@ -142,7 +144,7 @@ static void fdc_command(SpcFdd *f)
         break;
     }
     case 0x0A: {                                                                   /* READ ID */
-        SpcFddDrive *d = &f->drv[us & 1];
+        SpcFddDrive *d = DRV(f, us);
         f->ex_us = us; f->ex_h = hd; f->ex_c = d->pcn; f->ex_r = 1; f->ex_n = 1;
         if (!drive_ready(f, us)) result7(f, 0x40 | (hd << 2) | us | 0x08, 1, 0);
         else result7(f, (hd << 2) | us, 0, 0);
@@ -159,7 +161,7 @@ static void fdc_command(SpcFdd *f)
     case 0x0D: {                                                                   /* FORMAT TRACK */
         f->ex_us = us; f->ex_h = hd; f->ex_n = f->cmd[2]; f->ex_eot = f->cmd[3]; f->ex_op = op;
         f->fmt_left = f->ex_eot;
-        f->ex_c = f->drv[us & 1].pcn; f->ex_r = 1;
+        f->ex_c = DRV(f, us)->pcn; f->ex_r = 1;
         if (!drive_ready(f, us)) { result7(f, 0x40 | (hd << 2) | us | 0x08, 0, 0); break; }
         f->buf_write = 1; f->buf_n = 4; f->buf_i = 0; f->phase = 1;
         set_irq(f, 1);
@@ -191,7 +193,7 @@ static int cmd_length(int op)
 static void fdc_tc(SpcFdd *f)
 {
     if (f->phase != 1) return;
-    SpcFddDrive *d = &f->drv[f->ex_us & 1];
+    SpcFddDrive *d = DRV(f, f->ex_us);
     int hd = f->ex_h & 1;
     TRACE(f, "[fdd] TC at byte %d/%d%s\n", f->buf_i, f->buf_n, f->eot_wait ? " (end of track)" : "");
     if (f->eot_wait) {                              /* 트랙 마지막 섹터 뒤의 TC = 정상 종료. 결과의 ID 는 다음 실린더 1번 섹터(MT=0) */
@@ -237,7 +239,7 @@ static void fdc_write_data(SpcFdd *f, uint8_t v)
         f->buf[f->buf_i++] = v;
         if (f->buf_i >= f->buf_n) {
             if (f->ex_op == 0x0D) {                                                 /* 포맷: C,H,R,N 4바이트가 한 섹터 — 데이터는 0xFF(채움)로 */
-                SpcFddDrive *d = &f->drv[f->ex_us & 1];
+                SpcFddDrive *d = DRV(f, f->ex_us);
                 int r = f->buf[2], off = sector_offset(d, f->buf[0], f->buf[1], r, f->buf[3]);
                 if (off >= 0 && !d->wp) { memset(d->data + off, f->cmd[5], (size_t)d->ssize); d->dirty = 1; }
                 f->ex_c = f->buf[0]; f->ex_h = f->buf[1]; f->ex_r = r; f->ex_n = f->buf[3];
@@ -384,3 +386,23 @@ void spcfdd_run(SpcFdd *f, uint64_t host_cycles)
         if (f->eot_wait && f->cpu.cycles >= f->eot_deadline) eot_timeout(f);
     }
 }
+
+/* ------------------------------------------------------------------ SD-1500A: 본체 Z80 이 uPD765A 를 직접 구동 (서브 Z80 없음). IPL ROM 으로 확인 (docs/08 §6.12) */
+uint8_t spcfdd_fdc_read(SpcFdd *f, int reg)
+{
+    if (!(reg & 1)) return fdc_msr(f);
+    /* 명령·결과가 없는 쉬는 상태에서 데이터 포트(0x0801)를 읽으면 버스에 남은 주 상태 값(0x80)이 읽힌다고 봄 —
+     * 옛판 IPL(JP 062F 로 시작)은 부팅 때 `IN (0800) / IN (0801) / CP 80h` 로 FDC 가 있는지 보고, 아니면 곧바로 롬 BASIC 으로 감 */
+    if (f->phase == 0 && !f->cmd_n && !f->eot_wait) return 0x80;
+    return fdc_read_data(f);
+}
+void spcfdd_fdc_write(SpcFdd *f, int reg, uint8_t v) { if (reg & 1) fdc_write_data(f, v); }
+void spcfdd_fdc_tc(SpcFdd *f) { fdc_tc(f); }
+int  spcfdd_fdc_irq(const SpcFdd *f) { return f->irq; }
+void spcfdd_fdc_run(SpcFdd *f, uint64_t host_cycles)     /* 본체 시계를 FDC 시계로 (EOT 뒤 TC 기다림 시간 제한용) */
+{
+    f->cpu.cycles = host_cycles;
+    if (f->eot_wait && host_cycles >= f->eot_deadline) eot_timeout(f);
+}
+int spcfdd_fdc_ready(const SpcFdd *f) { return f->drv[0].data != 0 || f->drv[1].data != 0; }
+int spcfdd_drive_has(const SpcFdd *f, int d) { return (d == 0 || d == 1) && f->drv[d].data != 0; }

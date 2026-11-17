@@ -8,6 +8,7 @@
  */
 #include "machine.h"
 #include "../src/spcbridge.h"
+#include "../src/spcbridge15.h"
 #include <string.h>
 
 #define ROM_POOL (1024u * 1024u)
@@ -65,13 +66,52 @@ static int spc_read(MachineRead rd, const char *name, const char *file, uint8_t 
     put(q, sizeof q, file);
     return rd(q, buf, max, size);
 }
+/* SPC-1500: config.ini 의 Rom=(IPL 32 KB) Basic=(32 KB) Font0~3=(영문·초성·중성·종성 각 8 KB). ROM 은 저작권 자료라 사용자가 기종 폴더에 둔다 */
+static const char *const kS15Keys[6] = { "Rom", "Basic", "Font0", "Font1", "Font2", "Font3" };
+static const char *const kS15Defs[6] = { "ipl.rom", "basic.rom", "ss150fnt.bin", "ss151fnt.bin", "ss152fnt.bin", "ss153fnt.bin" };
+static int spc1500_names(const char *c, uint32_t n, char names[6][128])
+{
+    for (int i = 0; i < 6; i++) { names[i][0] = 0; cfg_value(c, n, kS15Keys[i], names[i], 128); if (!names[i][0]) { names[i][0] = 0; put(names[i], 128, kS15Defs[i]); } }
+    return 0;
+}
+static int spc1500_machine_load(SpcFront *m, MachineRead rd, const char *name, MachineProfile *out, char *err, int errlen)
+{
+    char names[6][128];
+    spc1500_names(cfg, (uint32_t)strlen(cfg), names);
+    int np = !pool_cur;
+    uint8_t *buf = rom_pools[np];
+    uint8_t *ipl = buf, *basic = buf + 0x10000, *font = buf + 0x20000;
+    uint32_t sz = 0;
+    for (int i = 0; i < 6; i++) {
+        uint8_t *dst = i == 0 ? ipl : i == 1 ? basic : font + (i - 2) * 0x2000;
+        uint32_t want = i < 2 ? 32768u : 8192u;
+        if (spc_read(rd, name, names[i], dst, want + 1, &sz)) { err[0] = 0; put(err, errlen, "missing ROM "); put(err, errlen, names[i]); return -1; }
+        if (sz != want) { err[0] = 0; put(err, errlen, "bad ROM size "); put(err, errlen, names[i]); return -1; }
+    }
+    m->spc_on = 0;
+    if (!s15b_setup(m, ipl, basic, font)) { err[0] = 0; put(err, errlen, "bad SPC-1500 ROM"); return -1; }
+    {   char dc[8] = "";                            /* 디스크 카드 SD-1500A (선택): DiskCard=1 */
+        cfg_value(cfg, (uint32_t)strlen(cfg), "DiskCard", dc, sizeof dc);
+        if (dc[0] == '1') s15b_fdd_setup();
+    }
+    pool_cur = np;
+    if (out) {
+        static MachineProfile sp;
+        memset(&sp, 0, sizeof sp);
+        put(sp.id, sizeof sp.id, name); put(sp.model, sizeof sp.model, "SPC-1500"); put(sp.manufacturer, sizeof sp.manufacturer, "Samsung");
+        sp.z80_hz = 4000000;
+        *out = sp;
+    }
+    return 0;
+}
+
 static int spc_machine_load(SpcFront *m, MachineRead rd, const char *name, MachineProfile *out, char *err, int errlen)
 {
     char romf[128] = "", fontf[128] = "", model[32] = "SPC-1000";
     cfg_value(cfg, (uint32_t)strlen(cfg), "Rom", romf, sizeof romf);
     cfg_value(cfg, (uint32_t)strlen(cfg), "Font", fontf, sizeof fontf);
     cfg_value(cfg, (uint32_t)strlen(cfg), "Model", model, sizeof model);
-    if (!strncmp(model, "SPC-1500", 8)) { err[0] = 0; put(err, errlen, "SPC-1500 is not implemented yet"); return -1; }
+    if (!strncmp(model, "SPC-1500", 8)) return spc1500_machine_load(m, rd, name, out, err, errlen);
     if (!romf[0]) { err[0] = 0; put(err, errlen, "SPC config.ini: Rom= missing"); return -1; }
     int np = !pool_cur;
     uint8_t *buf = rom_pools[np];
@@ -138,7 +178,12 @@ int machine_check(MachineRead rd, const char *name, char *miss, int misslen)
         uint32_t sz = 0;
         char model[32] = "";
         cfg_value(ccfg, n, "Model", model, sizeof model);
-        if (!strncmp(model, "SPC-1500", 8)) { put(miss, misslen, "SPC-1500"); return 2; }   /* 아직 구현 전: 목록에는 보임 */
+        if (!strncmp(model, "SPC-1500", 8)) {                  /* ROM 6개가 모두 있어야 켤 수 있음 */
+            char names[6][128];
+            spc1500_names(ccfg, n, names);
+            for (int i = 0; i < 6; i++) if (spc_read(rd, name, names[i], probe, sizeof probe, &sz)) { put(miss, misslen, names[i]); return 1; }
+            return 0;
+        }
         cfg_value(ccfg, n, "Rom", romf, sizeof romf);
         if (!romf[0] || spc_read(rd, name, romf, probe, sizeof probe, &sz)) { put(miss, misslen, romf[0] ? romf : "Rom="); return 1; }
         return 0;

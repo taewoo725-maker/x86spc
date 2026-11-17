@@ -34,7 +34,9 @@ int  spcbridge_fdd_busy(const SpcFront *m);          /* 모터가 돌고 있음 
 
 /* VDP-UNIT (TMS9928A 확장 카드, docs/05). setup 은 spcbridge_setup 뒤에 */
 int  spcbridge_vdp_setup(SpcFront *m);
-int  spcbridge_vdp_present(const SpcFront *m);
+int  spcbridge_vdp_present(const SpcFront *m);  /* 카드가 지금 꽂혀 있음 */
+int  spcbridge_vdp_exists(void);                /* 기종 프로필에 VDP-UNIT 이 있음 (꽂고 빼기 가능) */
+void spcbridge_vdp_user(int on);                /* 사용자가 VDP-UNIT 을 꽂음(1)/뺌(0). 프로필에 없으면 기억만 함 */
 void spcbridge_set_display(int mode);           /* 0 자동, 1 본체(MC6847), 2 카드 */
 int  spcbridge_get_display(void);
 int  spcbridge_card_shown(void);                /* 지금 카드 화면을 내보내는 중 */

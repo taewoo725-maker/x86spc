@@ -222,10 +222,31 @@ static void spc_layout(void)
     for (size_t i = 0; i < sizeof m / sizeof m[0]; i++) set1(m[i].sc, (SpcKey)K(m[i].row, m[i].bit));
 }
 
+/* ---- x86spc1000: PC 키(위치 기준) → SPC-1500 매트릭스 (docs/08_SPC1500분석 §6.7: BASIC 에서 모든 키를 눌러 확정). Shift = 0행 비트 1(독립 키), 한글 = 9행 비트 0 ---- */
+static void spc15_layout(void)
+{
+    static const struct { uint8_t sc; int8_t row, bit; } m[] = {
+        {0x02,1,7},{0x03,2,7},{0x04,3,7},{0x05,4,7},{0x06,5,7},{0x07,6,7},{0x08,7,7},{0x09,8,7},{0x0A,9,7},{0x0B,9,3},   /* 1~9 0 */
+        {0x0C,9,2},{0x0D,1,0},                                                                                           /* - = */
+        {0x10,1,6},{0x11,2,6},{0x12,3,6},{0x13,4,6},{0x14,5,6},{0x15,6,6},{0x16,7,6},{0x17,8,6},{0x18,9,6},{0x19,7,3},   /* Q~P */
+        {0x1A,6,2},{0x1B,2,3},                                                                                           /* [ ] */
+        {0x1E,1,5},{0x1F,2,5},{0x20,3,5},{0x21,4,5},{0x22,5,5},{0x23,6,5},{0x24,7,5},{0x25,8,5},{0x26,9,5},             /* A~L */
+        {0x27,9,4},{0x28,8,3},{0x2B,0,5},{0x29,3,3},                                                                     /* ; ' \ ` */
+        {0x2C,2,2},{0x2D,6,3},{0x2E,1,4},{0x2F,2,4},{0x30,3,4},{0x31,4,4},{0x32,5,4},                                   /* Z~M */
+        {0x33,6,4},{0x34,7,4},{0x35,8,4},                                                                                /* , . / */
+        {0x39,1,2},{0x1C,1,3},{0x9C,1,3},{0x0E,3,0},{0x01,3,2},{0x0F,4,2},                                               /* Space Enter KPEnter BS Esc Tab */
+        {0xCB,2,1},{0xCD,1,1},{0xC8,3,1},{0xD0,4,1},{0xC7,4,3},{0xD3,4,0},                                              /* ← → ↑ ↓ Home Del */
+        {0x3B,5,1},{0x3C,6,1},{0x3D,7,1},{0x3E,8,1},{0x3F,9,1},                                                         /* F1~F5 */
+        {0x3A,2,0},{0x1D,0,2},{0x9D,0,2},{0x38,0,6},{0x46,0,4},{0xB8,9,0},                                              /* Caps, Ctrl, Graph(Alt), Break(ScrollLock), 한글(RAlt·한/영) */
+    };
+    for (size_t i = 0; i < sizeof m / sizeof m[0]; i++) set1(m[i].sc, (SpcKey)K(m[i].row, m[i].bit));
+}
+
 void keymap_init(KeyState *ks)
 {
     memset(ks, 0, sizeof *ks);
     for (int i = 0; i < 256; i++) { table[i][0] = table[i][1] = (SpcKey)NONE; alt_table[i] = (SpcKey)NONE; }
+    if (spc_mode == 2) { spc15_layout(); apply_remap(); return; }   /* x86spc1000: SPC-1500 */
     if (spc_mode) { spc_layout(); apply_remap(); return; }   /* x86spc1000 */
 
     /* 숫자 줄: 1~0과 Shift 기호 (PC 미국식 → MSX 일본식) */

@@ -12,7 +12,7 @@
 typedef struct { uint8_t code, y; uint16_t x, w; const char *cap; } KmKey;
 #define KM_COLS 132
 #define KM_ROWS 7
-static const KmKey km_k_tab[] = {
+static const KmKey km_tab1000[] = {
     { KC(5,1), 0, 0, 8, "F1" }, { KC(6,1), 0, 10, 8, "F2" }, { KC(7,1), 0, 20, 8, "F3" }, { KC(8,1), 0, 30, 8, "F4" }, { KC(9,1), 0, 40, 8, "F5" },
     { KC(9,0), 0, 70, 10, "IPL" },
     { KC(5,2), 0, 100, 8, "←" }, { KC(4,2), 0, 108, 8, "→" }, { KC(7,2), 0, 116, 8, "↑" }, { KC(8,2), 0, 124, 8, "↓" },
@@ -32,8 +32,40 @@ static const KmKey km_k_tab[] = {
     { KC(1,2), 5, 22, 64, "SPACE" },
     { 0xFF, 6, 0, 36, "SPC 로 보내지 않음" },
 };
-#define KM_N ((int)(sizeof km_k_tab / sizeof km_k_tab[0]))
+/* SPC-1500 키보드 (docs/08 §6.7 매트릭스 확인값): 맨 위 F1~F5·Break·한글·Home·Del·방향키, Esc+숫자 줄, Tab+QWERTY 줄, Ctrl 줄, Shift 줄, Caps·Graph·Space */
+static const KmKey km_tab1500[] = {
+    { KC(5,1), 0, 0, 8, "F1" }, { KC(6,1), 0, 10, 8, "F2" }, { KC(7,1), 0, 20, 8, "F3" }, { KC(8,1), 0, 30, 8, "F4" }, { KC(9,1), 0, 40, 8, "F5" },
+    { KC(0,4), 0, 48, 14, "Break" }, { KC(9,0), 0, 64, 12, "한글" },
+    { KC(4,3), 0, 78, 10, "Home" }, { KC(4,0), 0, 90, 8, "Del" },
+    { KC(2,1), 0, 100, 8, "←" }, { KC(3,1), 0, 108, 8, "↑" }, { KC(4,1), 0, 116, 8, "↓" }, { KC(1,1), 0, 124, 8, "→" },
+    { KC(3,2), 1, 0, 10, "Esc" },
+    { KC(1,7), 1, 12, 8, "1" }, { KC(2,7), 1, 20, 8, "2" }, { KC(3,7), 1, 28, 8, "3" }, { KC(4,7), 1, 36, 8, "4" }, { KC(5,7), 1, 44, 8, "5" },
+    { KC(6,7), 1, 52, 8, "6" }, { KC(7,7), 1, 60, 8, "7" }, { KC(8,7), 1, 68, 8, "8" }, { KC(9,7), 1, 76, 8, "9" }, { KC(9,3), 1, 84, 8, "0" },
+    { KC(9,2), 1, 92, 8, "-" }, { KC(1,0), 1, 100, 8, "=" }, { KC(3,3), 1, 108, 8, "`" }, { KC(3,0), 1, 116, 16, "BS" },
+    { KC(4,2), 2, 0, 12, "Tab" },
+    { KC(1,6), 2, 14, 8, "Q" }, { KC(2,6), 2, 22, 8, "W" }, { KC(3,6), 2, 30, 8, "E" }, { KC(4,6), 2, 38, 8, "R" }, { KC(5,6), 2, 46, 8, "T" },
+    { KC(6,6), 2, 54, 8, "Y" }, { KC(7,6), 2, 62, 8, "U" }, { KC(8,6), 2, 70, 8, "I" }, { KC(9,6), 2, 78, 8, "O" }, { KC(7,3), 2, 86, 8, "P" },
+    { KC(6,2), 2, 94, 8, "[" }, { KC(2,3), 2, 102, 8, "]" }, { KC(0,5), 2, 110, 8, "\\" },
+    { KC(0,2), 3, 0, 14, "Ctrl" }, { KC(1,5), 3, 16, 8, "A" }, { KC(2,5), 3, 24, 8, "S" }, { KC(3,5), 3, 32, 8, "D" }, { KC(4,5), 3, 40, 8, "F" },
+    { KC(5,5), 3, 48, 8, "G" }, { KC(6,5), 3, 56, 8, "H" }, { KC(7,5), 3, 64, 8, "J" }, { KC(8,5), 3, 72, 8, "K" }, { KC(9,5), 3, 80, 8, "L" },
+    { KC(9,4), 3, 88, 8, ";" }, { KC(8,3), 3, 96, 8, "'" }, { KC(1,3), 3, 104, 24, "Return" },
+    { KC(0,1), 4, 0, 18, "Shift" }, { KC(2,2), 4, 20, 8, "Z" }, { KC(6,3), 4, 28, 8, "X" }, { KC(1,4), 4, 36, 8, "C" }, { KC(2,4), 4, 44, 8, "V" },
+    { KC(3,4), 4, 52, 8, "B" }, { KC(4,4), 4, 60, 8, "N" }, { KC(5,4), 4, 68, 8, "M" }, { KC(6,4), 4, 76, 8, "," }, { KC(7,4), 4, 84, 8, "." },
+    { KC(8,4), 4, 92, 8, "/" }, { KC(0,1), 4, 102, 18, "Shift" },
+    { KC(2,0), 5, 0, 14, "Caps" }, { KC(0,6), 5, 16, 12, "Graph" }, { KC(1,2), 5, 30, 64, "Space" },
+    { 0xFF, 6, 0, 36, "SPC 로 보내지 않음" },
+};
+static const KmKey *km_k_tab = km_tab1000;
+static int km_n = (int)(sizeof km_tab1000 / sizeof km_tab1000[0]);
+#define KM_N km_n
 static int km_sel, km_cap, km_ask_key = -1;
+static int km_is1500(void) { return M->spc_on == 2; }
+static void km_pick(void)                              /* 지금 기종의 키보드 그림 (열 때마다·그릴 때마다) */
+{
+    if (km_is1500()) { km_k_tab = km_tab1500; km_n = (int)(sizeof km_tab1500 / sizeof km_tab1500[0]); }
+    else { km_k_tab = km_tab1000; km_n = (int)(sizeof km_tab1000 / sizeof km_tab1000[0]); }
+    if (km_sel >= km_n) km_sel = 0;
+}
 
 static int km_def_of(int p)                            /* PC 키 p가 기본으로 누르는 SPC 키 (Shift 두 개 = SHIFT) */
 {
@@ -69,10 +101,13 @@ static int km_move(int cur, int dx, int dy)
 }
 static void km_apply(void) { input_init(&in); settings_changed(); menu_dirty = 1; }
 
-static void km_save(char *b)
+/* 바꾼 키는 기종마다 따로 (SPC-1000 / SPC-1500 은 매트릭스가 달라 코드가 안 맞음): km_str[0] = KeyRemap, km_str[1] = KeyRemap15.
+ * 지금 기종의 것만 keymap 에 올라가 있고, 기종이 바뀌면(km_machine) 올라간 것을 문자열로 돌려놓고 새 기종 것을 올림. */
+static char km_str[2][256 * 4 + 1];
+static int km_cur = -1;
+static void km_ser(char *t)
 {
     static const char hx[] = "0123456789ABCDEF";
-    char t[256 * 4 + 1];
     int k = 0;
     for (int key = 0; key < 256; key++) {
         int c = keymap_remap_get(key);
@@ -80,9 +115,8 @@ static void km_save(char *b)
         t[k++] = hx[key >> 4]; t[k++] = hx[key & 15]; t[k++] = hx[c >> 4]; t[k++] = hx[c & 15];
     }
     t[k] = 0;
-    ini_put(b, "KeyRemap", t);
 }
-static void km_load(const char *v)
+static void km_parse(const char *v)
 {
     keymap_remap_clear();
     int len = (int)strlen(v);
@@ -94,14 +128,38 @@ static void km_load(const char *v)
         if (c == 0xFF || (c >= 1 && c <= 80)) keymap_remap_set(key, c);
     }
 }
+static void km_machine(int which)                      /* 기종이 정해지거나 바뀜 */
+{
+    if (km_cur == which) return;
+    if (km_cur >= 0) km_ser(km_str[km_cur]);
+    km_cur = which;
+    km_parse(km_str[which]);
+    input_init(&in);                                    /* 키 표를 새 기종의 바꾼 키로 다시 */
+}
+static void km_save(char *b)
+{
+    if (km_cur >= 0) km_ser(km_str[km_cur]);
+    ini_put(b, "KeyRemap", km_str[0]);
+    ini_put(b, "KeyRemap15", km_str[1]);
+}
+static void km_load(const char *k, const char *v)      /* k = "KeyRemap" 또는 "KeyRemap15" */
+{
+    int w = k[8] ? 1 : 0;
+    int len = (int)strlen(v);
+    if (len > 256 * 4) len = 0;
+    memcpy(km_str[w], v, (size_t)len); km_str[w][len] = 0;
+    if (km_cur == w) km_parse(km_str[w]);
+}
 
 static void draw_keyed(void)
 {
     UiRect o;
     int n = 0;
+    km_pick();
     for (int k = 0; k < 256; k++) if (keymap_remap_get(k)) n++;
     char chip[24] = ""; num_append(chip, sizeof chip, (uint32_t)n, 0, ' '); str_append(chip, sizeof chip, "개 바꿈");
-    UiRect b = ui_full_card("키 편집기 - SPC-1000", "SPC-1000 키보드에서 키를 고르고 Enter, 그 다음 PC 키를 누릅니다", chip, &o);
+    UiRect b = km_is1500() ? ui_full_card("키 편집기 - SPC-1500", "SPC-1500 키보드에서 키를 고르고 Enter, 그 다음 PC 키를 누릅니다", chip, &o)
+                           : ui_full_card("키 편집기 - SPC-1000", "SPC-1000 키보드에서 키를 고르고 Enter, 그 다음 PC 키를 누릅니다", chip, &o);
     uint32_t pad = 18 * S, X = b.x + pad, W = b.w - 2 * pad;
     uint32_t top = b.y + 14 * S, bot = dlg_cmd_y() - 10 * S;
     uint32_t ph = LH + 3 * (SLH + 14 * S) + 24 * S;     /* 아래 정보 판 높이 */
@@ -192,6 +250,7 @@ static void draw_keyed(void)
 static void keyed_key(int key)
 {
     menu_dirty = 1;
+    km_pick();
     int code = km_k_tab[km_sel].code;
     if (km_ask_key >= 0) {                              /* 묻는 중: Enter·Y 예, Esc·N 아니오 */
         if (key == 0x1C || key == 0x9C || key == 0x15) { keymap_remap_set(km_ask_key, code); km_apply(); }

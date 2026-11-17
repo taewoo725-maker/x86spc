@@ -798,10 +798,6 @@ static void draw_diag(void)
         y += bh + 8 * S;
         y = dg_lines(x, y, w, bottom - SLH * 2 - 16 * S, 3, T(S_DG_DEVICES));
         small_ell(x, bottom - SLH * 2 - 10 * S, T(S_DG_M_NOTE), C_WARN, 0xFF, w);
-        {   /* 레거시 부팅 안내 */
-            static char l1[2][64];
-            if (P.info && P.info(l1, 1) > 0 && dg_has(l1[0], "legacy")) small_ell(x, bottom - SLH - 4 * S, T(S_DG_M_LEGACY), C_MUTED, 0xFF, w);
-        }
         break;
     }
     case 4: {                                           /* 3.8.1 조이스틱: 축 · 방향 스위치 · 버튼 · MSX로 들어가는 값 */

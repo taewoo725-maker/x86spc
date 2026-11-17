@@ -219,7 +219,6 @@ static void vrec_stop(void)
     vrec_drain_all(); vr_pipe = 0;                       /* 8.0.35: 일꾼이 아직 압축 중인 장이 있으면 마저 받아서 붙임 */
     if (!vrec_frames) { toast(T(S_VID_FAIL), 0); return; }   /* 한 장도 못 담았으면 알림 (전에는 말없이 끝났음) */
     toast(T(S_VID_SAVING), 0);
-    if (!P.append) { draw_toast_center(); fe_flush_now(); }   /* 한 번에 쓰는 판(레거시)만 먼저 알림을 보임 */
     uint8_t *b = P.vbuf;
     /* idx1 */
     uint32_t movi_end = vrec_n;
