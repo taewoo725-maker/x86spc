@@ -149,7 +149,7 @@ static const char *const lang_ko[S_COUNT] = {
     "되감기",
     "넣은 테이프",
     "카세트 테이프 선택",
-    "카세트 테이프 (cas, zip)",
+    "카세트 테이프 (cas, tap, wav, zip)",
     "소리 장치 다시 찾기 (Enter)",
     "BIOS 없음:",
     "config.ini 오류",

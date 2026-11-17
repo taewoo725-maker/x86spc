@@ -3465,7 +3465,7 @@ static void probe_type(int e)
             uint32_t ts = 0;
             static const uint8_t hd8[8] = { 0x1F, 0xA6, 0xDE, 0xBA, 0xCC, 0x13, 0x7D, 0x74 };
             const uint8_t *b = 0;
-            if (is_zip(path)) { uint8_t *tmp = P.scratch_size >= (10u << 20) ? P.scratch + (8u << 20) : 0; char nm[64]; if (tmp && !zip_read_member(path, "cas", tmp, 2u << 20, &ts, nm, sizeof nm, 1) && ts >= 18) b = tmp; }
+            if (is_zip(path)) { uint8_t *tmp = P.scratch_size >= (10u << 20) ? P.scratch + (8u << 20) : 0; char nm[64]; if (tmp && !zip_read_member(path, "cas|tap", tmp, 2u << 20, &ts, nm, sizeof nm, 1) && ts >= 18) b = tmp; }
             else if (P.read_file && !P.read_file(path, probe_buf, want, &size) && size >= 18) b = probe_buf;
             if (b && !memcmp(b, hd8, 8)) { uint8_t t = b[8]; code = t == 0xD3 ? 1 : t == 0xEA ? 2 : t == 0xD0 ? 3 : 4; }
         }
@@ -3488,7 +3488,7 @@ static char zin_path[PATH_MAX_FE], zin_key[FE_KEY_MAX], zin_disp0[PATH_MAX_FE];
 static char zin_nm[64][48];
 static const char *zin_exts(void)
 {
-    return browse_bas() ? "txt|asc|bas" : browse_tape() ? "cas|tap|wav" : browse_hd() ? "hdd|ide|hdi|dsk|img" : browse_disk() ? (M->spc_on ? "dsk|d88|di1|di2|360|720" : "dsk|di1|di2|360|720") : "rom|mx1|mx2|ri";
+    return browse_bas() ? "txt|asc|bas" : browse_tape() ? "cas|tap" : browse_hd() ? "hdd|ide|hdi|dsk|img" : browse_disk() ? (M->spc_on ? "dsk|d88|di1|di2|360|720" : "dsk|di1|di2|360|720") : "rom|mx1|mx2|ri";
 }
 /* 4.0.34: zip에 이 창 종류 파일이 둘 이상이면 zip 안으로 들어가 고르게 함. 1 = 들어갔음 (아니면 평소처럼 바로 넣음) */
 static int zin_enter(int e, int force)   /* force(Alt+Enter) = 하나뿐이어도 안을 보여 줌 (롬 창이면 디스크 파일도 보임) */

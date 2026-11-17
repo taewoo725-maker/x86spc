@@ -9,7 +9,7 @@ const MediaKindInfo spc_media_kind[MK_N] = {
     [MK_ROM]   = { "rom",   "rom mx1 mx2 ri",          "bin", 1 },
     [MK_DISK]  = { "disk",  "dsk d88 di1 di2 360 720", "",    1 },   /* d88: SPC-1000 FDD 카드용 (src/d88.c). MSX 기종에서는 열면 읽기 실패 */
     [MK_HD]    = { "hd",    "dsk hdd ide hdi",         "",    0 },
-    [MK_TAPE]  = { "tape",  "cas",                     "",    1 },
+    [MK_TAPE]  = { "tape",  "cas tap wav",                   "",    1 },
     [MK_BASIC] = { "basic", "txt asc bas",             "",    1 },
 };
 
