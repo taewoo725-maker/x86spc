@@ -100,8 +100,9 @@ def apply_lib(img, entry, kind, log, name):
     return sym
 
 
-# 기본 패치 규칙 (dome 계열 라이브러리를 찾았을 때 적용). 같은 형식으로 사용자가 x1rules/*.json 에 더할 수 있음 (tools/x1rules.py 설명)
-BUILTIN_RULES = [
+# 기본 패치 규칙. SAFE_RULES = X1 코드가 SPC-1500 에서 기계를 엉키게 하는 것(어떤 X1 디스크에도 적용), LIB_RULES = 디스크 라이브러리를 교체했을 때만(벡터가 그 안에 있음).
+# 같은 형식으로 사용자가 x1rules/*.json 에 더할 수 있음 (tools/x1rules.py 설명)
+SAFE_RULES = [
     {"name": "수직 귀선 대기 1A01 bit2 → bit7 (첫 단계)", "sig": "01 01 1A ED 78 CB 57", "repl": "?? ?? ?? ?? ?? CB 7F",
      "note": "SPC-1500 은 8255 포트 B bit7 이 CRTC vsync (bit2 는 항상 0 이라 영원히 기다림). 대기 루프는 프레임에 맞춰 도는 점만 같으면 됨"},
     {"name": "수직 귀선 대기 1A01 bit2 → bit7 (두 번째 단계)", "sig": "C2 .. .. ED 78 CB 57 CA", "repl": "?? ?? ?? ?? ?? CB 7F ??"},
@@ -109,10 +110,15 @@ BUILTIN_RULES = [
     {"name": "수직 귀선 대기 1A01 bit2 → bit7 (JR 형, 두 번째 단계)", "sig": "20 .. ED 78 CB 57 28", "repl": "?? ?? ?? ?? ?? 7F ??"},
     {"name": "글자 RAM 지우기를 0x2000 까지만", "sig": "01 00 40 AF 0B ED 79 78 B1 C2 .. ..", "repl": "?? ?? ?? ?? ?? ?? ?? ?? FE 21 30 F7",
      "note": "X1 은 포트 3FFF~0001 전부에 0 을 쓰지만 SPC-1500 은 1D/1E(ROM/RAM 선택)·08/0C(FDC)·1A(8255) 가 섞여 있어 ROM 이 보이거나 카드가 엉킴"},
+    {"name": "글자 RAM 지우기(중첩 루프형 8x0800 포트)를 0x2000 부터 4 덩이만", "sig": "21 00 08 01 00 00 3E 08 F5 E5 C5 AF ED 79", "repl": "?? ?? ?? ?? 00 20 ?? 04 ?? ?? ?? ?? ?? ??",
+     "note": "galaga 형: 포트 0000~3FFF 를 0 으로 채움 → 1D/1E(ROM/RAM 선택)·08/0C(FDC) 까지 써서 ROM 이 보이거나 멈춤. 2000~3FFF(글자·속성 RAM)만"},
+]
+LIB_RULES = [
     {"name": "IM 2 표 위치 I={IH} (LD HL / LD A,H / LD I,A 형)", "sig": "21 .. .. 7C ED 47", "repl": "?? 00 {IH} ?? ?? ??",
      "note": "SPC-1500 의 60Hz IRQ 는 버스 값 FF → (I<<8)|FF 를 읽음. 디스크 라이브러리 안(게임이 지우지 않는 곳)에 둔 벡터를 가리키게 ({IH} = 그 페이지)"},
     {"name": "IM 2 표 위치 I={IH} (LD HL / CALL 표 만들기 / IM 2 형)", "sig": "21 .. .. CD .. .. ED 5E", "repl": "?? 00 {IH} ?? ?? ?? ?? ??"},
 ]
+BUILTIN_RULES = SAFE_RULES + LIB_RULES
 
 
 def patch_keyget(d, secs, addr, skip=()):
@@ -254,24 +260,23 @@ def patch(data, disk_path=None):
     if found and key_addr:
         n = patch_keyget(d, secs, key_addr, boot_keys)
         log.append('X1 보조 CPU 키 읽기(E6) %d 곳을 SPC-1500 키 행렬 읽기(%04X)로 교체' % (n, key_addr))
-    if found:
-        ih = '%02X' % ((ivec >> 8) if ivec else 0xFA)
-        rl = []
-        for r in BUILTIN_RULES:
-            r = dict(r)
-            for k in ('name', 'repl', 'note'):
-                if k in r:
-                    r[k] = r[k].replace('{IH}', ih)
-            rl.append(RU.Rule(r, '기본'))
-        RU.apply(d, secs, rl, log)
-    else:
-        log.append('디스크 라이브러리 서명을 못 찾음 (dome 계열 라이브러리가 아님) — 기본 패치는 적용하지 않음')
+    ih = '%02X' % ((ivec >> 8) if ivec else 0xFA)
+    rl = []
+    for r in (SAFE_RULES + (LIB_RULES if found else [])):           # 안전 규칙은 어떤 X1 디스크에도, IM 2 표 규칙은 라이브러리를 바꿨을 때만
+        r = dict(r)
+        for k in ('name', 'repl', 'note'):
+            if k in r:
+                r[k] = r[k].replace('{IH}', ih)
+        rl.append(RU.Rule(r, '기본'))
+    nsafe = RU.apply(d, secs, rl, log)
+    if not found:
+        log.append('디스크 라이브러리 서명을 못 찾음 (dome 계열 라이브러리가 아님) — 디스크 읽기 루틴은 그대로(이 로더는 따로 분석해야 함)')
     user, errs = RU.find_rules(disk_path, os.path.dirname(os.path.abspath(__file__)))
     log += errs
     nuser = RU.apply(d, secs, user, log) if user else 0
     if user and not nuser:
         log.append('사용자 규칙 %d 개를 읽었지만 맞는 곳이 없음' % len(user))
-    result = bytes(d) if (found or nuser) else bytes(data)
+    result = bytes(d) if (found or nuser or nsafe) else bytes(data)
     RU.scan(d, secs, log)                       # 남은 X1 전용 접근 보고
     return result, log
 

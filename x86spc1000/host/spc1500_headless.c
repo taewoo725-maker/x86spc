@@ -206,6 +206,7 @@ int main(int argc, char **argv)
             printf("\n");
         }
     }
+    printf("fdc: ctl=%02X last_access_age=%llu T (busy for the frontend = ctl&3 and age < 1000000)\n", s.fdc_ctl, s.fdc_last ? (unsigned long long)(s.cpu.cycles - (s.fdc_last - 1)) : 0ULL);
     printf("text screen %d x %d (start %04X):\n", cols, rows, start);
     for (int r = 0; r < rows && r < 50; r++) {
         char line[260]; int k = 0;

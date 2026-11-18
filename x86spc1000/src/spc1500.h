@@ -61,6 +61,7 @@ typedef struct Spc15 {
     int tape_in;                           /* 카세트 입력 레벨 (8255 포트 B bit1) */
     uint8_t cass_out;
     uint8_t fdc_ctl;                       /* SD-1500A 제어 레지스터(0x0C00)에 마지막으로 쓴 값 */
+    uint64_t fdc_last;                     /* FDC(0x0800·0x0801)를 마지막으로 만진 CPU 시각(T-state). 0 = 아직 없음 — 프런트엔드 "디스크 접근 중" 판단용 */
     /* 카세트 재생·녹음 진행 (SPC-1000 과 같은 신호 규격 — ROM SAVE 출력의 펄스 폭으로 확인: 0 = 높음 ~915 + 낮음 ~1000, 1 = 높음 ~1750 + 낮음 ~1830 T) */
     uint8_t tape_mon_on;
     int tape_phase, tape_left, tape_cur;

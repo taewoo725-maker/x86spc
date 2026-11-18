@@ -209,11 +209,26 @@ def mixed_d88(path):
 def convert(src, dst):
     log = []
     data = None
+    rpath = src
+    import x1flop_patch as FLP                          # MB8877 을 직접 쓰는 X1 디스크 라이브러리를 SD-1500A 용으로 교체 + SPC-1500 안전 규칙 (docs/09 §5)
     if src.lower().endswith('.d88'):
-        import x1flop_patch as FLP                      # MB8877 을 직접 쓰는 X1 디스크 라이브러리를 SD-1500A 용으로 교체 (docs/09 §5)
         data, plog = FLP.patch(open(src, 'rb').read(), src)
         log += plog
-    rawb, d88 = read_raw(src, data)
+    else:                                               # 원시 이미지(.2d .dsk): 같은 패치기는 D88 위에서 일하므로 D88 로 감싸 고친 뒤 다시 원시로
+        import tempfile
+        import x1cpm2spc1500 as CPM
+        raw0 = open(src, 'rb').read()
+        if len(raw0) % 4096 == 0 and len(raw0) >= 4096:
+            tf = tempfile.NamedTemporaryFile(suffix='.d88', delete=False)
+            tf.close()
+            try:
+                CPM.write_d88(tf.name, bytearray(raw0))
+                data, plog = FLP.patch(open(tf.name, 'rb').read(), src)
+            finally:
+                os.unlink(tf.name)
+            log += plog
+            rpath = os.path.splitext(src)[0] + '.d88'      # read_raw 가 D88 로 읽도록 (내용은 data)
+    rawb, d88 = read_raw(rpath, data)
     raw = bytearray(rawb)
     orig = bytes(raw)
     if d88:

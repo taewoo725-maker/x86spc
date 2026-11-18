@@ -43,7 +43,12 @@ int s15b_disk_insert_d88(int d, uint8_t *data, uint32_t size) { return g_fdd15_o
 void s15b_disk_eject(int d) { if (g_fdd15_on) spcfdd_eject(&g_fdd15, d & 1); }
 int s15b_disk_dirty(int d) { return g_fdd15_on && g_fdd15.drv[d & 1].dirty; }
 void s15b_disk_clean(int d) { if (g_fdd15_on) g_fdd15.drv[d & 1].dirty = 0; }
-int s15b_fdd_busy(void) { return g_fdd15_on && (g_s15.fdc_ctl & 0x03); }
+/* "디스크 접근 중": 드라이브 선택 비트가 켜져 있고 FDC 를 최근(약 0.25초, 4 MHz) 만졌을 때만. 선택 비트는 IPL·게임이 계속 켜 두므로 그것만 보면
+ * 프런트엔드가 디스크가 꽂힌 내내 "접근 중"으로 알고 속도 제한을 풀어(fe_speed_pct) 키 한 번이 수십 프레임이 되어 자동 반복으로 마구 찍히던 것 */
+int s15b_fdd_busy(void)
+{
+    return g_fdd15_on && (g_s15.fdc_ctl & 0x03) && g_s15.fdc_last && g_s15.cpu.cycles >= g_s15.fdc_last - 1 && g_s15.cpu.cycles - (g_s15.fdc_last - 1) < 1000000u;
+}
 int s15b_fdd_st_get(const void **p, uint32_t *n) { if (!g_fdd15_on) return 0; *p = &g_fdd15; *n = (uint32_t)sizeof g_fdd15; return 1; }
 int s15b_fdd_st_put(const uint8_t *p, uint32_t n)
 {
