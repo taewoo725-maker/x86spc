@@ -216,10 +216,19 @@ def safe_rules(body):
     secs = {(0, 0): (0, len(d))}
     lg = []
     RU.apply(d, secs, [RU.Rule(r, '기본') for r in FLP.SAFE_RULES], lg)
+    ih = '%02X' % (KVEC >> 8)                          # IM 2 표 위치를 SPC-1500 IRQ(버스 FF)용 안전한 벡터(F5FF → EI/RETI)로
+    lib = []
+    for r in FLP.LIB_RULES:
+        r = dict(r)
+        for k in ('name', 'repl', 'note'):
+            if k in r:
+                r[k] = r[k].replace('{IH}', ih)
+        lib.append(RU.Rule(r, '기본'))
+    nim2 = RU.apply(d, secs, lib, lg)
     RU.scan(d, secs, lg)
     for line in lg:
         print('  ' + line)
-    return bytes(d)
+    return bytes(d), nim2
 
 
 def main():
@@ -243,6 +252,7 @@ def main():
     kblk, ktab, ksym = keyboard_block()
     out = []
     used_kbd = False
+    need_vec = False
     for hdr, body, ok in fl:
         name = bytes(hdr[1:14]).decode('ascii', 'replace').strip()
         load = hdr[0x14] | hdr[0x15] << 8
@@ -253,8 +263,9 @@ def main():
             print('  패치 적용: 키보드(SPC-1500 행렬)·보조 CPU 대기 제거·화면 지우기')
             body = pb
             used_kbd = True
-        else:                                          # 아는 게임이 아니면 SPC-1500 안전 규칙(포트 전체 지우기·vsync 등)만 일반 적용하고 남은 X1 전용 접근을 보고
-            body = safe_rules(body)
+        else:                                          # 아는 게임이 아니면 SPC-1500 안전 규칙(포트 전체 지우기·vsync·IM 2 벡터 등)만 일반 적용하고 남은 X1 전용 접근을 보고
+            body, nim2 = safe_rules(body)
+            need_vec = need_vec or nim2 > 0
         out.append((bytes(hdr), body))
     if used_kbd:
         kblk, ktab, ksym = keyboard_block()           # ARROW_DIGITS 가 정해진 뒤 표를 다시 만듦
@@ -263,6 +274,13 @@ def main():
             h[0x12:0x14] = struct.pack('<H', len(data))
             h[0x14:0x16] = struct.pack('<H', addr)
             out.append((bytes(h), data))
+    if need_vec and not used_kbd:                      # 일반 게임의 IM 2: 벡터 F5FF → F601(EI/RETI) 한 덩이를 같이 올림 (SPC-1500 60Hz IRQ 가 게임 쪽 엉뚱한 표를 읽지 않게)
+        h = bytearray(out[0][0])
+        vec = bytes([KCODE & 255, KCODE >> 8, 0xFB, 0xED, 0x4D])
+        h[0x12:0x14] = struct.pack('<H', len(vec))
+        h[0x14:0x16] = struct.pack('<H', KVEC)
+        out.append((bytes(h), vec))
+        print('IM 2 안전 벡터(F5FF → EI/RETI)를 넣음')
     stage = None
     if ank8 and used_kbd:
         font = open(ank8, 'rb').read()
