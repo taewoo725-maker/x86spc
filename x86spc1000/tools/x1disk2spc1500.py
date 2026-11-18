@@ -88,7 +88,7 @@ KPUT:   PUSH AF
         PUSH DE
         PUSH HL
         LD (@MBOX1),A
-        LD A,0xFF
+        LD A,@DVAL
         LD (@MBOX),A
         XOR A
         LD (@MTOG),A
@@ -123,11 +123,11 @@ KRD2:   XOR A
 """
 
 
-def stage_image(start, size, load, exe, vec_slot):
+def stage_image(start, size, load, exe, vec_slot, dval=0xFF):
     """1단계 이미지(F900~): [로더][키 인터럽트 코드][IM2 벡터][키표·변수]. 로더는 IPL ROM 의 섹터 읽기(02A9)로 원래 본문을 올리고 실행 주소로 뛴다."""
     NL = chr(10)
     sub = {'@KPREV1': hex(KPREV + 1), '@KPREV': hex(KPREV), '@KHELD': hex(KHELD), '@MBOX1': hex(MBOX + 1), '@MBOX': hex(MBOX), '@MTOG': hex(MTOG), '@TBL': hex(TBL),
-           '@NSEC': str(((size + 255) // 256) & 255), '@START': str(start), '@LOAD': hex(load), '@EXEC': hex(exe)}
+           '@NSEC': str(((size + 255) // 256) & 255), '@START': str(start), '@LOAD': hex(load), '@EXEC': hex(exe), '@DVAL': hex(dval)}   # DVAL = 키 패킷의 첫 바이트(상태). 보통 FF, 게임이 bit0=0 을 눌림으로 보면 00
 
     def fill(t):
         for k in sorted(sub, key=len, reverse=True):

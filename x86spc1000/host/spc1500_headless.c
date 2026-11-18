@@ -25,7 +25,7 @@ static size_t load(const char *dir, const char *name, uint8_t *b, size_t cap)
 static int io_limit, io_count;
 static struct { int w; uint16_t port; uint8_t v; } ring[64];   /* 마지막 64개 I/O (--watch 두 번째 도달 때 출력) */
 static unsigned ring_n;
-static struct { int row, bit, frame; } press[16]; static int npress;
+static struct { int row, bit, frame, hold; } press[16]; static int npress;
 static struct { unsigned mask; int frame, hold; } joyp[16]; static int njoy;      /* --joy 마스크@프레임[+유지] : 조이스틱(눌림=1, bit0 위 1 아래 2 왼쪽 3 오른쪽 .. 5·6 단추) */
 static int tail, dump_len; static unsigned dump_addr;
 static uint16_t br[32][2]; static unsigned br_n;     /* 흐름이 이어지지 않은 곳(분기·호출·반환)의 (출발, 도착) */
@@ -72,7 +72,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--wwatch") && i + 1 < argc) { unsigned a, b; int k = sscanf(argv[++i], "%x-%x", &a, &b); if (k >= 1) { mw_lo = (int)a; mw_hi = k == 2 ? (int)b : (int)a; } }
         else if (!strcmp(argv[i], "--ramdump") && i + 1 < argc) { unsigned a, l; if (sscanf(argv[++i], "%x:%u", &a, &l) == 2) { dump_addr = a; dump_len = (int)l; } }
         else if (!strcmp(argv[i], "--joy") && i + 1 < argc && njoy < 16) { unsigned m; int f, h = 20; if (sscanf(argv[++i], "%x@%d+%d", &m, &f, &h) >= 2) { joyp[njoy].mask = m; joyp[njoy].frame = f; joyp[njoy].hold = h; njoy++; } }
-        else if (!strcmp(argv[i], "--press") && i + 1 < argc && npress < 16) { int r, b, f; if (sscanf(argv[++i], "%d:%d@%d", &r, &b, &f) == 3) { press[npress].row = r; press[npress].bit = b; press[npress].frame = f; npress++; } }
+        else if (!strcmp(argv[i], "--press") && i + 1 < argc && npress < 16) { int r, b, f, h = 6; if (sscanf(argv[++i], "%d:%d@%d+%d", &r, &b, &f, &h) >= 3) { press[npress].row = r; press[npress].bit = b; press[npress].frame = f; press[npress].hold = h; npress++; } }   /* 행:비트@프레임[+누름 프레임, 기본 6] */
         else { fprintf(stderr, "usage: spc15run --dir machines/SPC-1500 [--frames N] [--dip HEX] [--io N]\n"); return 2; }
     }
     static Spc15 s;
@@ -118,7 +118,7 @@ int main(int argc, char **argv)
         for (int f = 0; f < frames; f++) {
             for (int k = 0; k < npress; k++) {
                 if (f == press[k].frame) spc15_key(&s, press[k].row, press[k].bit, 1);
-                if (f == press[k].frame + 6) spc15_key(&s, press[k].row, press[k].bit, 0);
+                if (f == press[k].frame + press[k].hold) spc15_key(&s, press[k].row, press[k].bit, 0);
             }
             for (int k = 0; k < njoy; k++) { if (f == joyp[k].frame) s.joy |= (uint8_t)joyp[k].mask; if (f == joyp[k].frame + joyp[k].hold) s.joy &= (uint8_t)~joyp[k].mask; }
             uint64_t target = s.frame_count + 1;
@@ -143,7 +143,7 @@ int main(int argc, char **argv)
         for (int f = 0; f < frames; f++) {
             for (int k = 0; k < npress; k++) {            /* --press 행:비트@프레임 : 그 프레임부터 6프레임 누름 */
                 if (f == press[k].frame) spc15_key(&s, press[k].row, press[k].bit, 1);
-                if (f == press[k].frame + 6) spc15_key(&s, press[k].row, press[k].bit, 0);
+                if (f == press[k].frame + press[k].hold) spc15_key(&s, press[k].row, press[k].bit, 0);
             }
             for (int k = 0; k < njoy; k++) { if (f == joyp[k].frame) s.joy |= (uint8_t)joyp[k].mask; if (f == joyp[k].frame + joyp[k].hold) s.joy &= (uint8_t)~joyp[k].mask; }
             if (type_text && f >= next_t) {

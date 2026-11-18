@@ -5,11 +5,12 @@ X1 와 SPC-1500 의 테이프 논리 형식은 같다(IPL ROM 로더 비교): �
  + (8비트 MSB 먼저 + 뒤따르는 펄스 1개) x 바이트 + 1 인 비트 수(16비트, 상위 먼저). 헤더 128바이트: +0 종류, +1.. 이름, +0x12 크기, +0x14 적재, +0x16 실행.
 다른 것은 펄스 폭뿐이므로, 풀어낸 바이트로 SPC-1500 비트열을 다시 만들면 SPC-1500 의 카세트 시스템(부팅 메뉴 C)이 읽는다.
 사용: python x1tap2spc1500.py game.tap [out.tap] [--ank8 ank8.rom]   (X1 의 8x8 ANK 글꼴 ROM: PCG 로 글자를 그리는 게임용. .tap 옆의 ank8.rom 은 자동 사용)   (--dsk out.dsk 는 옛 방식: 부팅 디스크)"""
-import os, struct, sys
+import os, re, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import x1tap2bin as T
 from z80asm_mini import asm
 import x1cpm2spc1500 as CPM
+import x1disk2spc1500 as DISKC
 
 
 def apply_patches(name, load, body, sym):
@@ -207,7 +208,24 @@ def tape_bits(files, stage_data=None):
     return bits
 
 
-def safe_rules(body):
+def kbd_packet(body):
+    """게임이 X1 보조 CPU 에서 키를 두 바이트(상태 D, 키 코드 E)로 읽는 형(IM 2 핸들러 안의 읽기 루틴)이면: IM 2 표 위치(I)를 FA 로, 읽기 루틴을 우리 KRD 로 바꾸고
+    디스크 변환기의 키 인터럽트 단계(SPC-1500 키 행렬 스캔 → 게임 핸들러 호출)를 만들어 돌려준다. (본문, 단계 바이트열|None)"""
+    b = bytearray(body)
+    read_sig = bytes.fromhex('C5 01 01 1A ED 78 E6 20 20 FA 01 00 19 ED 78 C1 C9')    # PUSH BC / LD BC,1A01 / IN A,(C) / AND 20 / JR NZ / LD BC,1900 / IN A,(C) / POP BC / RET
+    im2 = re.search(rb'\x21(..)\x7c\xed\x47', bytes(b), re.S)                         # LD HL,표 / LD A,H / LD I,A
+    rd = bytes(b).find(read_sig)
+    if not im2 or rd < 0:
+        return body, None
+    slot = im2.group(1)[0] | im2.group(1)[1] << 8
+    img, sym = DISKC.stage_image(0, 256, 0, 0, slot, dval=0x00)
+    b[im2.start() + 1:im2.start() + 3] = bytes([0x00, DISKC.VEC >> 8])                # LD HL,FA00 → I = FA (벡터 FAFF → KIRQ)
+    b[rd:rd + len(read_sig)] = bytes([0xCD, sym['KRD'] & 255, sym['KRD'] >> 8, 0xC9]) + bytes(len(read_sig) - 4)
+    print('  X1 키 패킷 읽기(%04X) → KRD, IM 2 표(%04X) → %04X 으로' % (rd, slot, DISKC.VEC & 0xFF00))
+    return bytes(b), img
+
+
+def safe_rules(body, im2=True):
     """디스크 변환기와 같은 규칙 엔진(tools/x1rules.py)의 안전 규칙을 테이프 본문에 적용: X1 이 포트 전체에 0 을 쓰는 화면 지우기(1D/1E = ROM/RAM 선택까지 건드려
     ROM BASIC 으로 빠짐)·수직 귀선 대기 등. 남은 X1 전용 접근은 출력해서 어디를 더 고칠지 알림"""
     import x1flop_patch as FLP
@@ -224,7 +242,7 @@ def safe_rules(body):
             if k in r:
                 r[k] = r[k].replace('{IH}', ih)
         lib.append(RU.Rule(r, '기본'))
-    nim2 = RU.apply(d, secs, lib, lg)
+    nim2 = RU.apply(d, secs, lib, lg) if im2 else 0             # im2=False: 키 패킷 연결이 이미 I=FA 로 바꿨으므로 건드리지 않음
     RU.scan(d, secs, lg)
     for line in lg:
         print('  ' + line)
@@ -253,6 +271,7 @@ def main():
     out = []
     used_kbd = False
     need_vec = False
+    kbd_stage = None
     for hdr, body, ok in fl:
         name = bytes(hdr[1:14]).decode('ascii', 'replace').strip()
         load = hdr[0x14] | hdr[0x15] << 8
@@ -264,8 +283,11 @@ def main():
             body = pb
             used_kbd = True
         else:                                          # 아는 게임이 아니면 SPC-1500 안전 규칙(포트 전체 지우기·vsync·IM 2 벡터 등)만 일반 적용하고 남은 X1 전용 접근을 보고
-            body, nim2 = safe_rules(body)
-            need_vec = need_vec or nim2 > 0
+            body, kb = kbd_packet(body)                 # X1 보조 CPU 키 패킷(IM 2 + 1900 읽기) 형이면 SPC-1500 키 행렬로 연결
+            if kb:
+                kbd_stage = kb
+            body, nim2 = safe_rules(body, im2=not kb)
+            need_vec = need_vec or (nim2 > 0 and not kb)
         out.append((bytes(hdr), body))
     if used_kbd:
         kblk, ktab, ksym = keyboard_block()           # ARROW_DIGITS 가 정해진 뒤 표를 다시 만듦
@@ -274,6 +296,12 @@ def main():
             h[0x12:0x14] = struct.pack('<H', len(data))
             h[0x14:0x16] = struct.pack('<H', addr)
             out.append((bytes(h), data))
+    if kbd_stage and not used_kbd:                       # 키 인터럽트 단계(키 스캔 → 게임의 X1 키 핸들러)를 테이프에 같이 올림
+        h = bytearray(out[0][0])
+        h[0x12:0x14] = struct.pack('<H', len(kbd_stage))
+        h[0x14:0x16] = struct.pack('<H', DISKC.STG)
+        out.append((bytes(h), kbd_stage))
+        print('SPC-1500 키 행렬 → X1 키 패킷 인터럽트 단계(%04X~, %d 바이트)를 넣음' % (DISKC.STG, len(kbd_stage)))
     if need_vec and not used_kbd:                      # 일반 게임의 IM 2: 벡터 F5FF → F601(EI/RETI) 한 덩이를 같이 올림 (SPC-1500 60Hz IRQ 가 게임 쪽 엉뚱한 표를 읽지 않게)
         h = bytearray(out[0][0])
         vec = bytes([KCODE & 255, KCODE >> 8, 0xFB, 0xED, 0x4D])
