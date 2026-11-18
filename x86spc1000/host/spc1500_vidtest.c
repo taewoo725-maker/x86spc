@@ -44,7 +44,7 @@ int main(void)
 
     /* 3) 8줄 모드(R9=7): 글꼴 0x000 + 코드*8, 줄이 두 번 그려짐 (세로 두 배), 속성 bit6 = 0x800 뱅크 */
     setup(&s, 25, 7);
-    s.font[0x41 * 8 + 0] = 0x7F; s.font[0x800 + 0x41 * 8 + 1] = 0x7F;
+    s.font[0x41 * 16 + 0] = 0x7F; s.font[0x800 + 0x41 * 16 + 1] = 0x7F;      /* 8줄 모드도 코드*16 + 줄 (렌더러·MAME 와 같게) */
     s.vram[0x1000] = 0x41; s.vram[0] = 7;
     spc15_render(&s, fb);
     CHECK(PX(0, 0) == WHITE && PX(0, 1) == WHITE && PX(0, 2) == BLK, "8-line glyph doubled vertically");

@@ -151,6 +151,12 @@ int spcbridge_disk_insert(SpcFront *m, int d, uint8_t *data, uint32_t size, int 
     if (s15b_on()) return s15b_disk_insert(d, data, size, wp);
     return g_fdd_on ? spcfdd_insert(&g_fdd, d & 1, data, size, wp) : 0;
 }
+int spcbridge_disk_insert_d88(SpcFront *m, int d, uint8_t *data, uint32_t size)
+{
+    (void)m;
+    if (s15b_on()) return s15b_disk_insert_d88(d, data, size);
+    return g_fdd_on ? spcfdd_insert_d88(&g_fdd, d & 1, data, size) : 0;
+}
 void spcbridge_disk_eject(SpcFront *m, int d) { (void)m; if (s15b_on()) { s15b_disk_eject(d); return; } if (g_fdd_on) spcfdd_eject(&g_fdd, d & 1); }
 int spcbridge_disk_dirty(const SpcFront *m, int d) { (void)m; if (s15b_on()) return s15b_disk_dirty(d); return g_fdd_on && g_fdd.drv[d & 1].dirty; }
 void spcbridge_disk_clean(SpcFront *m, int d) { (void)m; if (s15b_on()) { s15b_disk_clean(d); return; } if (g_fdd_on) g_fdd.drv[d & 1].dirty = 0; }

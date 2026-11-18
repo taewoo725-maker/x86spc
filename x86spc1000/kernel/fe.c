@@ -2597,7 +2597,8 @@ static int disk_motor(void) { return M->spc_on ? spcbridge_fdd_busy(M) : 0; }
 static void disk_set(int d, uint32_t size, int wp)
 {
     if (M->spc_on) {
-        if (!spcbridge_disk_insert(M, d, disk_buf[d], size, wp || disk_d88[d])) { disk_size[d] = 0; disk_path[d][0] = disk_name[d][0] = 0; toast(T(S_LOAD_ERROR), 0); }
+        int ok = disk_d88[d] == 2 ? spcbridge_disk_insert_d88(M, d, disk_buf[d], size) : spcbridge_disk_insert(M, d, disk_buf[d], size, wp || disk_d88[d]);
+        if (!ok) { disk_size[d] = 0; disk_path[d][0] = disk_name[d][0] = 0; toast(T(S_LOAD_ERROR), 0); }
     }
 }
 static int disk_drives(void)
@@ -3693,9 +3694,10 @@ static void insert_disk_file(int d, const char *path, const char *name, int quie
     if (is_zip(path)) {
     } else if (M->spc_on && ext_is(name, "d88", 0, 0)) {   /* SPC: D88 은 읽어서 원시 섹터 이미지로 바꿔 넣음 (되쓰기 없음 → 쓰기 방지) */
         uint32_t dn = 0;
-        if (!P.scratch || !P.read_file || P.read_file(path, P.scratch, P.scratch_size, &dn) || !dn ||
-            !d88_to_raw(P.scratch, dn, disk_buf[d], DISK_MAX, &size)) size = 0;
-        else is_d88 = 1;
+        if (!P.scratch || !P.read_file || P.read_file(path, P.scratch, P.scratch_size, &dn) || !dn) size = 0;
+        else if (d88_to_raw(P.scratch, dn, disk_buf[d], DISK_MAX, &size)) is_d88 = 1;           /* 256바이트 균일 */
+        else if (dn <= DISK_MAX) { memcpy(disk_buf[d], P.scratch, dn); size = dn; is_d88 = 2; }  /* 크기 섞임·1024바이트 등: 파일 그대로 (섹터 색인) */
+        else size = 0;
     } else
     if (!P.read_file || P.read_file(path, disk_buf[d], DISK_MAX, &size) || !size || size > DISK_MAX || size % 512) {
         size = 0;

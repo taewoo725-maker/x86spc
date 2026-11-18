@@ -27,6 +27,7 @@ void spcbridge_tape_insert(SpcFront *m);
 int  spcbridge_fdd_setup(SpcFront *m, const uint8_t *rom, uint32_t rom_n);
 int  spcbridge_fdd_present(const SpcFront *m);
 int  spcbridge_disk_insert(SpcFront *m, int d, uint8_t *data, uint32_t size, int wp);   /* 모양을 못 알아보면 0 */
+int  spcbridge_disk_insert_d88(SpcFront *m, int d, uint8_t *data, uint32_t size);       /* D88 파일 그대로(섹터 크기 섞임 가능, 읽기 전용). SPC-1500 SD-1500A 만 */
 void spcbridge_disk_eject(SpcFront *m, int d);
 int  spcbridge_disk_dirty(const SpcFront *m, int d);
 void spcbridge_disk_clean(SpcFront *m, int d);

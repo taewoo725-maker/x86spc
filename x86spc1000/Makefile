@@ -48,6 +48,10 @@ build/spcfddw: src/z80.c src/spc.c src/psg.c src/spcfdd.c host/spc_fddwrite.c sr
 build/spcd88: src/d88.c src/d88.h host/spc_d88test.c | build
 	$(CC) $(CFLAGS) -Isrc -o $@ src/d88.c host/spc_d88test.c
 
+# FDC 혼합 섹터(D88 직접) 시험 (ROM 불필요): 128/256/512/1024 바이트·비연속 R·READ ID·읽기 전용
+build/spcfddmixed: src/z80.c src/spcfdd.c host/spc_fddmixed.c src/spcfdd.h src/z80.h | build
+	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/spcfdd.c host/spc_fddmixed.c
+
 # 소리 시험: BASIC SOUND 로 AY-3-8910 톤을 내고 48 kHz 샘플의 주파수를 잰다 (ROM 필요)
 build/spcsound: src/z80.c src/spc.c src/psg.c src/spcfdd.c host/spc_soundtest.c src/spc.h src/psg.h src/z80.h | build
 	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/spc.c src/psg.c src/spcfdd.c host/spc_soundtest.c -lm
@@ -182,8 +186,9 @@ tests/zex/zexdoc.com tests/zex/zexall.com:
 
 # 빠른 시험: 타이밍 단위 시험 + DPC-200 BASIC 부팅 확인
 # x86spc1000 시험 묶음 (SPC-1000 전용). 예전 MSX 시험은 removed_stage*/ 에 옮겼거나 이 Makefile 의 개별 대상으로만 남음(대부분 더는 빌드되지 않음)
-test: build/sttest build/spcjoy build/spcvdp build/spcwav build/spctapesnd build/spcfdd build/spcfddw build/fehost_asan build/spc15run build/spc15vid build/spc15keytest
-	@bash tests/spc1500_boot_test.sh              # SPC-1500: ROM 이 있으면 헤드리스 부팅 → R 키 → BASIC 명령 실행까지
+test: build/sttest build/spcjoy build/spcvdp build/spcwav build/spctapesnd build/spcfdd build/spcfddw build/fehost_asan build/spc15run build/spc15vid build/spc15keytest build/spcfddmixed
+	./build/spcfddmixed | tail -1                 # FDC 혼합 섹터(D88 직접 모드)
+	@bash tests/spc1500_boot_test.sh             # SPC-1500: ROM 이 있으면 헤드리스 부팅 → R 키 → BASIC 명령 실행까지
 	./build/spc15vid | tail -1                    # SPC-1500 화면 렌더러 (합성 데이터)
 	./build/spc15keytest | tail -1                # SPC-1500 키 표 일관성
 	./build/sttest | tail -1

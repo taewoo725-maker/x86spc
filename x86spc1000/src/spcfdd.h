@@ -32,6 +32,8 @@ typedef struct {
     int tracks, heads, spt, ssize;     /* 모양 (이미지 크기에서 정함) */
     int pcn;                    /* 현재 트랙 */
     int dirty;                  /* 쓰기가 있었음 (프런트엔드가 저장) */
+    struct SpcFddMap *map;      /* D88 직접 모드(섹터 크기·번호가 섞인 디스크, 읽기 전용): 섹터 색인표. 0 = 균일한 원시 이미지 */
+    int idpos;                  /* READ ID 가 돌려줄 다음 섹터 (D88 직접 모드) */
 } SpcFddDrive;
 
 typedef struct SpcFdd {
@@ -76,6 +78,8 @@ void spcfdd_reset(SpcFdd *f);
 /* 디스크 이미지 넣기/빼기: 크기로 모양을 정함 (320 KB = 40 x 2 x 16 x 256). 못 알아보면 0 */
 int  spcfdd_insert(SpcFdd *f, int d, uint8_t *data, uint32_t size, int wp);
 void spcfdd_eject(SpcFdd *f, int d);
+/* D88 파일 그대로 넣기: 섹터마다 C,H,R,N 과 크기(128~1024)를 따름 — 섞인 크기도 됨. 항상 읽기 전용. 못 알아보면 0 */
+int  spcfdd_insert_d88(SpcFdd *f, int d, uint8_t *data, uint32_t size);
 /* 본체 쪽 포트 (오프셋 0~3) */
 uint8_t spcfdd_host_read(SpcFdd *f, int offset);
 void    spcfdd_host_write(SpcFdd *f, int offset, uint8_t v);

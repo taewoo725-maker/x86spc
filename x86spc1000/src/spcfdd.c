@@ -36,9 +36,33 @@ static void drive_geometry(SpcFddDrive *d)
     d->tracks = (int)(d->size / (uint32_t)(d->heads * d->spt * d->ssize));
 }
 
-static int sector_offset(const SpcFddDrive *d, int c, int h, int r, int n)
+/* D88 직접 모드의 섹터 색인: 트랙 t = 실린더*2 + 면 */
+#define D88_TRACKS 164
+#define D88_PER_TRACK 32
+typedef struct { uint32_t off; uint8_t c, h, r, n; } D88Sec;
+typedef struct SpcFddMap {
+    int used;
+    uint16_t first[D88_TRACKS], cnt[D88_TRACKS];
+    D88Sec s[D88_TRACKS * D88_PER_TRACK];
+} SpcFddMap;
+static SpcFddMap g_maps[4];
+
+/* 섹터 위치(파일 안 바이트)와 길이. 없으면 -1 */
+static int sector_loc(const SpcFddDrive *d, int c, int h, int r, int n, int *len)
 {
-    if (!d->data || n != 1 || c < 0 || c >= d->tracks || h < 0 || h >= d->heads || r < 1 || r > d->spt) return -1;
+    if (!d->data) return -1;
+    if (d->map) {
+        const SpcFddMap *m = d->map;
+        if (c < 0 || h < 0 || h > 1 || n < 0 || n > 3 || c * 2 + h >= D88_TRACKS) return -1;
+        int t = c * 2 + h;
+        for (int k = 0; k < m->cnt[t]; k++) {
+            const D88Sec *s = &m->s[m->first[t] + k];
+            if (s->r == r && s->n == n) { *len = 128 << n; return (int)s->off; }
+        }
+        return -1;
+    }
+    if (n != 1 || c < 0 || c >= d->tracks || h < 0 || h >= d->heads || r < 1 || r > d->spt) return -1;
+    *len = d->ssize;
     return ((c * d->heads + h) * d->spt + (r - 1)) * d->ssize;
 }
 
@@ -64,12 +88,12 @@ static void rw_start_sector(SpcFdd *f)
     SpcFddDrive *d = DRV(f, f->ex_us);
     int hd = f->ex_h & 1;
     if (!drive_ready(f, f->ex_us)) { result7(f, 0x40 | (hd << 2) | f->ex_us | 0x08, 0, 0); return; }     /* IC=01, NR */
-    int off = sector_offset(d, f->ex_c, f->ex_h, f->ex_r, f->ex_n);
+    int len = 0, off = sector_loc(d, f->ex_c, f->ex_h, f->ex_r, f->ex_n, &len);
     if (off < 0) { result7(f, 0x40 | (hd << 2) | f->ex_us, 0x04, 0); return; }                           /* ND: 섹터 없음 */
     if (f->buf_write && d->wp) { result7(f, 0x40 | (hd << 2) | f->ex_us, 0x02, 0); return; }            /* NW */
-    f->buf_n = d->ssize;
+    f->buf_n = len;
     f->buf_i = 0;
-    if (!f->buf_write) memcpy(f->buf, d->data + off, (size_t)d->ssize);
+    if (!f->buf_write) memcpy(f->buf, d->data + off, (size_t)len);
     f->phase = 1;
     set_irq(f, 1);                                  /* 비DMA: 바이트마다 INT */
 }
@@ -81,8 +105,8 @@ static void rw_finish_sector(SpcFdd *f)             /* 한 섹터 끝: 쓰기면
     SpcFddDrive *d = DRV(f, f->ex_us);
     int hd = f->ex_h & 1;
     if (f->buf_write) {
-        int off = sector_offset(d, f->ex_c, f->ex_h, f->ex_r, f->ex_n);
-        if (off >= 0) { memcpy(d->data + off, f->buf, (size_t)d->ssize); d->dirty = 1; }
+        int len = 0, off = sector_loc(d, f->ex_c, f->ex_h, f->ex_r, f->ex_n, &len);
+        if (off >= 0) { memcpy(d->data + off, f->buf, (size_t)len); d->dirty = 1; }
     }
     f->ex_r++;
     if (f->tc) { f->tc = 0; result7(f, (hd << 2) | f->ex_us, 0, 0); return; }          /* TC 로 정상 종료 */
@@ -146,8 +170,14 @@ static void fdc_command(SpcFdd *f)
     case 0x0A: {                                                                   /* READ ID */
         SpcFddDrive *d = DRV(f, us);
         f->ex_us = us; f->ex_h = hd; f->ex_c = d->pcn; f->ex_r = 1; f->ex_n = 1;
-        if (!drive_ready(f, us)) result7(f, 0x40 | (hd << 2) | us | 0x08, 1, 0);
-        else result7(f, (hd << 2) | us, 0, 0);
+        if (!drive_ready(f, us)) { result7(f, 0x40 | (hd << 2) | us | 0x08, 1, 0); break; }
+        if (d->map) {                                                              /* D88 직접: 트랙의 섹터를 차례로 (돌아가는 디스크 흉내) */
+            int t = d->pcn * 2 + hd;
+            if (t >= D88_TRACKS || !d->map->cnt[t]) { result7(f, 0x40 | (hd << 2) | us, 0x01, 0); break; }   /* MA: ID 없음 */
+            const D88Sec *s = &d->map->s[d->map->first[t] + (d->idpos++ % d->map->cnt[t])];
+            f->ex_c = s->c; f->ex_h = s->h; f->ex_r = s->r; f->ex_n = s->n;
+        }
+        result7(f, (hd << 2) | us, 0, 0);
         break;
     }
     case 0x05: case 0x09: case 0x06: case 0x0C: {                                  /* WRITE / READ DATA (삭제 표시 포함). 물리 머리 = 명령 바이트 1 의 HD 비트 (명령의 H 칸은 ID 비교용이라 무시: SPC-1500 IPL 은 뒷면을 H=0 + HD=1 로 읽음) */
@@ -204,8 +234,8 @@ static void fdc_tc(SpcFdd *f)
     }
     if (f->ex_op == 0x0D) { result7(f, (f->ex_h << 2) | f->ex_us, 0, 0); return; }
     if (f->buf_write && f->buf_i > 0) {                                             /* 쓰다 만 섹터: 나머지는 0 으로 채워 반영 */
-        int off = sector_offset(d, f->ex_c, f->ex_h, f->ex_r, f->ex_n);
-        if (off >= 0) { memset(f->buf + f->buf_i, 0, (size_t)(f->buf_n - f->buf_i)); memcpy(d->data + off, f->buf, (size_t)d->ssize); d->dirty = 1; }
+        int len = 0, off = sector_loc(d, f->ex_c, f->ex_h, f->ex_r, f->ex_n, &len);
+        if (off >= 0) { memset(f->buf + f->buf_i, 0, (size_t)(f->buf_n - f->buf_i)); memcpy(d->data + off, f->buf, (size_t)len); d->dirty = 1; }
         f->ex_r++;
     } else if (!f->buf_write && f->buf_i >= f->buf_n) {
         f->ex_r++;
@@ -240,8 +270,8 @@ static void fdc_write_data(SpcFdd *f, uint8_t v)
         if (f->buf_i >= f->buf_n) {
             if (f->ex_op == 0x0D) {                                                 /* 포맷: C,H,R,N 4바이트가 한 섹터 — 데이터는 0xFF(채움)로 */
                 SpcFddDrive *d = DRV(f, f->ex_us);
-                int r = f->buf[2], off = sector_offset(d, f->buf[0], f->buf[1], r, f->buf[3]);
-                if (off >= 0 && !d->wp) { memset(d->data + off, f->cmd[5], (size_t)d->ssize); d->dirty = 1; }
+                int r = f->buf[2], len = 0, off = sector_loc(d, f->buf[0], f->buf[1], r, f->buf[3], &len);
+                if (off >= 0 && !d->wp) { memset(d->data + off, f->cmd[5], (size_t)len); d->dirty = 1; }
                 f->ex_c = f->buf[0]; f->ex_h = f->buf[1]; f->ex_r = r; f->ex_n = f->buf[3];
                 f->buf_i = 0;
                 if (--f->fmt_left <= 0) { result7(f, (f->ex_h << 2) | f->ex_us, 0, 0); return; }
@@ -346,15 +376,55 @@ int spcfdd_insert(SpcFdd *f, int d, uint8_t *data, uint32_t size, int wp)
 {
     if (d < 0 || d > 1) return 0;
     SpcFddDrive *dr = &f->drv[d];
+    if (dr->map) { dr->map->used = 0; dr->map = 0; }
+    dr->idpos = 0;
     dr->data = data; dr->size = size; dr->wp = wp; dr->dirty = 0;
     if (!data) { dr->size = 0; return 1; }
     drive_geometry(dr);
     return dr->tracks > 0;
 }
 
+int spcfdd_insert_d88(SpcFdd *f, int d, uint8_t *data, uint32_t size)
+{
+    enum { HDR = 0x2B0 };
+    if (d < 0 || d > 1 || !data || size < HDR) return 0;
+    SpcFddMap *m = 0;
+    for (int i = 0; i < 4; i++) if (!g_maps[i].used) { m = &g_maps[i]; break; }
+    if (!m) { spcfdd_eject(f, d); for (int i = 0; i < 4 && !m; i++) if (!g_maps[i].used) m = &g_maps[i]; }
+    if (!m) return 0;
+    memset(m->first, 0, sizeof m->first); memset(m->cnt, 0, sizeof m->cnt);
+    int nsec = 0, maxt = -1;
+    for (int t = 0; t < D88_TRACKS; t++) {
+        const uint8_t *e = data + 0x20 + 4 * t;
+        uint32_t p = (uint32_t)e[0] | (uint32_t)e[1] << 8 | (uint32_t)e[2] << 16 | (uint32_t)e[3] << 24;
+        if (!p) continue;
+        if (p < HDR || p > size || size - p < 16) return 0;
+        uint32_t ns = (uint32_t)data[p + 4] | (uint32_t)data[p + 5] << 8;
+        if (ns > D88_PER_TRACK || nsec + (int)ns > D88_TRACKS * D88_PER_TRACK) return 0;
+        m->first[t] = (uint16_t)nsec;
+        for (uint32_t k = 0; k < ns; k++) {
+            if (p > size || size - p < 16) return 0;
+            uint32_t len = (uint32_t)data[p + 14] | (uint32_t)data[p + 15] << 8;
+            int n = data[p + 3];
+            if (n > 3 || len != (uint32_t)(128 << n) || size - p - 16 < len) return 0;
+            D88Sec *s = &m->s[nsec++];
+            s->off = p + 16; s->c = data[p]; s->h = data[p + 1]; s->r = data[p + 2]; s->n = (uint8_t)n;
+            p += 16 + len;
+        }
+        m->cnt[t] = (uint16_t)ns;
+        if (ns && t > maxt) maxt = t;
+    }
+    if (maxt < 0) return 0;
+    spcfdd_insert(f, d, data, size, 1);                 /* 모양은 아래에서 다시 정함 */
+    SpcFddDrive *dr = &f->drv[d];
+    m->used = 1; dr->map = m;
+    dr->heads = 2; dr->tracks = maxt / 2 + 1; dr->spt = 0; dr->ssize = 0; dr->wp = 1;
+    return 1;
+}
+
 void spcfdd_eject(SpcFdd *f, int d)
 {
-    if (d >= 0 && d <= 1) { f->drv[d].data = 0; f->drv[d].size = 0; }
+    if (d >= 0 && d <= 1) { SpcFddDrive *dr = &f->drv[d]; if (dr->map) { dr->map->used = 0; dr->map = 0; } dr->data = 0; dr->size = 0; }
 }
 
 uint8_t spcfdd_host_read(SpcFdd *f, int offset)

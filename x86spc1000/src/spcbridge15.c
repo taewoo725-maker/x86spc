@@ -39,6 +39,7 @@ void s15b_fdd_setup(void)
 }
 int s15b_fdd_present(void) { return g_on && g_fdd15_on; }
 int s15b_disk_insert(int d, uint8_t *data, uint32_t size, int wp) { return g_fdd15_on ? spcfdd_insert(&g_fdd15, d & 1, data, size, wp) : 0; }
+int s15b_disk_insert_d88(int d, uint8_t *data, uint32_t size) { return g_fdd15_on ? spcfdd_insert_d88(&g_fdd15, d & 1, data, size) : 0; }
 void s15b_disk_eject(int d) { if (g_fdd15_on) spcfdd_eject(&g_fdd15, d & 1); }
 int s15b_disk_dirty(int d) { return g_fdd15_on && g_fdd15.drv[d & 1].dirty; }
 void s15b_disk_clean(int d) { if (g_fdd15_on) g_fdd15.drv[d & 1].dirty = 0; }

@@ -28,6 +28,7 @@ uint32_t s15b_frame_id(void);                 /* 프레임이 돌 때마다 늘�
 void s15b_fdd_setup(void);
 int  s15b_fdd_present(void);
 int  s15b_disk_insert(int d, uint8_t *data, uint32_t size, int wp);
+int  s15b_disk_insert_d88(int d, uint8_t *data, uint32_t size);
 void s15b_disk_eject(int d);
 int  s15b_disk_dirty(int d);
 void s15b_disk_clean(int d);
