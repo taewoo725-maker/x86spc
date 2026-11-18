@@ -4,7 +4,7 @@
 X1 와 SPC-1500 의 테이프 논리 형식은 같다(IPL ROM 로더 비교): 블록 = 파일럿(0 을 N 개, 1 을 N+2 개; 헤더 N=40, 본문 N=20)
  + (8비트 MSB 먼저 + 뒤따르는 펄스 1개) x 바이트 + 1 인 비트 수(16비트, 상위 먼저). 헤더 128바이트: +0 종류, +1.. 이름, +0x12 크기, +0x14 적재, +0x16 실행.
 다른 것은 펄스 폭뿐이므로, 풀어낸 바이트로 SPC-1500 비트열을 다시 만들면 SPC-1500 의 카세트 시스템(부팅 메뉴 C)이 읽는다.
-사용: python x1tap2spc1500.py game.tap [out.tap]   (--dsk out.dsk 는 옛 방식: 부팅 디스크)"""
+사용: python x1tap2spc1500.py game.tap [out.tap] [--ank8 ank8.rom]   (X1 의 8x8 ANK 글꼴 ROM: PCG 로 글자를 그리는 게임용. .tap 옆의 ank8.rom 은 자동 사용)   (--dsk out.dsk 는 옛 방식: 부팅 디스크)"""
 import os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import x1tap2bin as T
@@ -66,7 +66,7 @@ def patch_bat(body, sym):
 LOADER = 0xF500          # IPL 변수(F800~)·게임 영역 사이의 빈 자리
 
 
-def make_bootstrap(files, exe):
+def make_bootstrap(files, exe, stage=None):
     """IPL 카세트 부팅(메뉴 C)이 0번지에 올리는 128바이트: 자기를 F500 으로 옮긴 뒤 IPL ROM 의 블록 읽기(21B0)로 모든 파일을 적재 주소에 올리고 실행 주소로 뛴다."""
     NL = chr(10)
     tab = ''.join('        DW 0x%04X,0x%04X' % (ld, sz) + NL for ld, sz in files) + '        DW 0,0' + NL
@@ -74,7 +74,7 @@ def make_bootstrap(files, exe):
         LD SP,0xFFE0
         LD BC,0x1D00
         OUT (C),A
-        LD HL,TAB
+%s        LD HL,TAB
 L1:     LD E,(HL)
         INC HL
         LD D,(HL)
@@ -96,7 +96,7 @@ DONE:   DI
         OUT (C),A
         JP 0x%04X
 TAB:
-''' % exe + tab
+''' % (('        LD HL,0x%04X' + NL + '        LD BC,0x%04X' + NL + '        CALL 0x21B0' + NL + '        CALL 0x%04X' + NL) % (stage[0], stage[1], stage[0]) if stage else '', exe) + tab
     lo, _ = asm(body, LOADER)
     stub_src = '''
         DI
@@ -114,6 +114,61 @@ TAB:
     return out + bytes(128 - len(out))
 
 
+STAGE = 0x8000           # 시작 전 PCG 채우기 코드+글꼴 (곧 본문이 덮어씀)
+
+
+def pcg_stage(font):
+    """X1 ANK 8x8 글꼴(2048바이트)을 SPC-1500 PCG 3면에 같은 비트로 올리는 코드 + 글꼴. CRTC R9=7(8줄)로 맞추고, PCG 대상 칸(0x7FF)의 속성 0x20 / 글자 코드를 돌려 가며 쓴다."""
+    NL = chr(10)
+    src = '''
+        LD BC,0x1800
+        LD A,9
+        OUT (C),A
+        INC C
+        LD A,7
+        OUT (C),A
+        LD BC,0x27FF
+        LD A,0x20
+        OUT (C),A
+        LD DE,FONT
+        LD L,0
+OUTR:   LD BC,0x37FF
+        LD A,L
+        OUT (C),A
+        LD B,0x15
+PLN:    PUSH DE
+        LD C,0
+        LD H,8
+ROWL:   LD A,(DE)
+        OUT (C),A
+        INC DE
+        INC C
+        DEC H
+        JR NZ,ROWL
+        POP DE
+        INC B
+        LD A,B
+        CP 0x18
+        JR NZ,PLN
+        LD A,E
+        ADD A,8
+        LD E,A
+        JR NC,NXT
+        INC D
+NXT:    INC L
+        JR NZ,OUTR
+        LD BC,0x27FF
+        XOR A
+        OUT (C),A
+        LD BC,0x37FF
+        OUT (C),A
+        RET
+FONT:
+'''
+    code, _ = asm(src, STAGE)
+    return code + bytes(font[:2048])
+
+
 def block_bits(data, header):
     n = 40 if header else 20
     bits = '1' * n + '0' * n + '11'                    # SPC-1500: 1 이 N 개 -> 0 이 N 개 (X1 은 반대 순서) + 여분 펄스 1 + 시작 펄스 1
@@ -125,24 +180,37 @@ def block_bits(data, header):
     return bits
 
 
-def tape_bits(files):
+def tape_bits(files, stage_data=None):
     """files = [(X1 헤더 128바이트, 본문)]. 테이프 = [FCB 블록][부트스트랩 128바이트][본문들...]"""
     ents = [(h[0x14] | h[0x15] << 8, len(b)) for h, b in files]
     exe = files[0][0][0x16] | files[0][0][0x17] << 8
     bits = '0' * 22000                                  # 실제 SAVE 가 내는 것과 같은 길이의 0 비트 리더
     bits += block_bits(bytes(files[0][0]), True) + '0' * 11000
-    bits += block_bits(make_bootstrap(ents, exe), False) + '0' * 11000
+    bits += block_bits(make_bootstrap(ents, exe, (STAGE, len(stage_data)) if stage_data else None), False) + '0' * 11000
+    if stage_data:
+        bits += block_bits(stage_data, False) + '0' * 11000
     for hdr, body in files:
         bits += block_bits(body, False) + '0' * 11000
     return bits
 
 
 def main():
-    a = [x for x in sys.argv[1:] if not x.startswith('--')]
+    argv = sys.argv[1:]
+    ank8 = None
+    if '--ank8' in argv:
+        k = argv.index('--ank8')
+        ank8 = argv[k + 1]
+        del argv[k:k + 2]
+    a = [x for x in argv if not x.startswith('--')]
     if not a:
         print(__doc__)
         return 1
     src = a[0]
+    if ank8 is None:                                   # .tap 옆이나 이 프로그램 옆의 ank8.rom 을 자동으로 씀
+        for d in (os.path.dirname(os.path.abspath(src)), os.path.dirname(os.path.abspath(sys.argv[0]))):
+            if os.path.exists(os.path.join(d, 'ank8.rom')):
+                ank8 = os.path.join(d, 'ank8.rom')
+                break
     fl = T.files(src)
     kblk, ktab, ksym = keyboard_block()
     out = []
@@ -164,8 +232,15 @@ def main():
             h[0x12:0x14] = struct.pack('<H', len(data))
             h[0x14:0x16] = struct.pack('<H', addr)
             out.append((bytes(h), data))
+    stage = None
+    if ank8 and used_kbd:
+        font = open(ank8, 'rb').read()
+        if len(font) < 2048:
+            raise SystemExit('ank8.rom 이 2048바이트보다 작습니다')
+        stage = pcg_stage(font)
+        print('X1 ANK 8x8 글꼴(%s)을 PCG 에 올리는 단계를 넣음' % ank8)
     dst = a[1] if len(a) > 1 else os.path.splitext(src)[0] + '_spc1500.tap'
-    open(dst, 'wb').write(tape_bits(out).encode('ascii'))
+    open(dst, 'wb').write(tape_bits(out, stage).encode('ascii'))
     print('->', dst)
     return 0
 
