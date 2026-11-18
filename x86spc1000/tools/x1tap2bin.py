@@ -12,13 +12,53 @@ import sys, itertools
 
 
 def load_bits(path):
+    """.tap(새 형식 'TAPE' / 옛 형식 = 앞 4바이트가 샘플레이트) 또는 .wav -> 8000Hz 1비트 샘플 목록"""
     d = open(path, 'rb').read()
-    if d[:4] != b'TAPE':
-        raise SystemExit('X1 TAPE 이미지가 아닙니다 (TAPE 머리글 없음)')
-    rate = int.from_bytes(d[0x1c:0x20], 'little')
+    if d[:4] == b'RIFF':
+        return wav_bits(d)
+    if d[:4] == b'TAPE':
+        rate = int.from_bytes(d[0x1c:0x20], 'little')
+        data = d[0x28:]
+    else:
+        rate = int.from_bytes(d[0:4], 'little')
+        data = d[4:]
     if rate != 8000:
-        raise SystemExit('8000Hz 만 지원합니다: %d' % rate)
-    return [(b >> (7 - i)) & 1 for b in d[0x28:] for i in range(8)]
+        raise SystemExit('X1 .tap 이 아니거나 8000Hz 가 아닙니다: %d' % rate)
+    return [(b >> (7 - i)) & 1 for b in data for i in range(8)]
+
+
+def wav_bits(d):
+    """PCM .wav -> 8000Hz 1비트 (0 기준, 작은 이력 폭)"""
+    import struct
+    fmt = None
+    pos = 12
+    data = b''
+    while pos + 8 <= len(d):
+        cid, sz = d[pos:pos + 4], struct.unpack_from('<I', d, pos + 4)[0]
+        if cid == b'fmt ':
+            fmt = struct.unpack_from('<HHIIHH', d, pos + 8)
+        elif cid == b'data':
+            data = d[pos + 8:pos + 8 + sz]
+        pos += 8 + sz + (sz & 1)
+    if not fmt or fmt[0] != 1:
+        raise SystemExit('PCM .wav 만 지원합니다')
+    _, ch, rate, _, ba, bits = fmt
+    step = bits // 8
+    n = len(data) // ba
+    out = []
+    lvl = 0
+    thr = 0.05 * (1 << (bits - 1)) if bits > 8 else 6
+    for k in range(int(n * 8000 / rate)):
+        i = int(k * rate / 8000) * ba
+        v = int.from_bytes(data[i:i + step], 'little', signed=(bits > 8))
+        if bits == 8:
+            v -= 128
+        if v > thr:
+            lvl = 1
+        elif v < -thr:
+            lvl = 0
+        out.append(lvl)
+    return out
 
 
 def pulses(bits):
