@@ -25,6 +25,9 @@ KCAPS = 0xF4AA
 KSP = 0xF4AC
 
 
+ARROW_DIGITS = False     # True 면 커서키를 숫자 8·2·4·6 으로 보냄 (게임이 숫자키패드 방향을 읽을 때)
+
+
 def keyboard_block():
     """SPC-1500 키 행렬을 읽어 게임의 키 링버퍼(0B0F 가 쓰는 것)에 ASCII 를 넣는 코드. X1 CP/M 변환기의 키 스캔과 같은 코드."""
     src = dict(CPM.BLOCKS)
@@ -46,11 +49,15 @@ def keyboard_block():
     blk = bytes([sym['KIRQ'] & 255, sym['KIRQ'] >> 8]) + code            # F5FF 부터: 벡터(2) + 코드
     tab = bytearray(KSP + 2 - KTAB)
     tab[:160] = CPM.key_table()
+    if ARROW_DIGITS:
+        for (r, b), ch in (((1, 1), '6'), ((2, 1), '4'), ((3, 1), '8'), ((4, 1), '2')):      # Right, Left, Up, Down
+            tab[(r * 8 + b) * 2] = tab[(r * 8 + b) * 2 + 1] = ord(ch)
     return blk, bytes(tab), sym
 
 
 def patch_bat(body, sym):
     """'BAT' (X1 카세트 게임) 용: 키보드를 SPC-1500 행렬로, 보조 CPU 대기·명령 제거"""
+    global ARROW_DIGITS
     body = bytearray(body)
     if not (len(body) > 0xC05 and body[0xBFE:0xC02] == bytes([1, 0, 0, 0xF3]) and body[0x1FE:0x201] == bytes([0x21, 0x50, 0x00]) and body[0x1D7:0x1DA] == bytes([1, 1, 0x1A]) and body[0xB40] == 0xC5):
         return None
@@ -63,6 +70,7 @@ def patch_bat(body, sym):
     for a_ in (0xBC9, 0x322F, 0x3293, 0x3763, 0x37C5):
         assert body[a_:a_ + 3] == bytes([0x32, 0x2B, 0x00]), hex(a_)
         body[a_:a_ + 3] = bytes([0xCD, sym['KMSK'] & 255, sym['KMSK'] >> 8])
+    ARROW_DIGITS = True                                   # 이 게임은 방향을 숫자 8·2·4·6 으로 읽음 -> SPC-1500 의 커서키를 그 숫자로
     body[0x1D7:0x1DA] = bytes([0xC3, 0xEE, 0x01])        # 보조 CPU 비우기 대기 건너뜀
     body[0xB40] = 0xC9                                    # 보조 CPU 명령 보내기 = 즉시 반환
     body[0x1FF:0x201] = bytes([0x00, KVEC >> 8])           # IM 2 의 I 레지스터 = F5 (LD HL,0050 -> LD HL,F500; 뒤의 LD A,H / LD I,A 가 씀)
@@ -232,6 +240,7 @@ def main():
             used_kbd = True
         out.append((bytes(hdr), body))
     if used_kbd:
+        kblk, ktab, ksym = keyboard_block()           # ARROW_DIGITS 가 정해진 뒤 표를 다시 만듦
         for addr, data in ((KTAB, ktab), (KVEC, kblk)):
             h = bytearray(out[0][0])
             h[0x12:0x14] = struct.pack('<H', len(data))
