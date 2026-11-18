@@ -17,11 +17,12 @@ def apply_patches(name, load, body, sym):
     return patch_bat(body, sym)
 
 
-KCODE = 0xF600           # 키 스캔 코드 / 표 / 변수 (X1 게임 본문 끝과 IPL 변수(F800~) 사이)
-KVEC = 0xF6FF            # IM 2 벡터 표(I=F6, 버스 값 FF): 키 스캔 인터럽트 핸들러 주소
-KTAB = 0xF710
-KPREV = 0xF7B0
-KCAPS = 0xF7BA
+KVEC = 0xF5FF            # IM 2 벡터 표(I=F5, 버스 값 FF): 키 스캔 인터럽트 핸들러 주소 (게임이 안 쓰는 F580~F6FF 안)
+KCODE = 0xF601           # 키 스캔 코드 (벡터 바로 뒤)
+KTAB = 0xF400            # 키표·변수: 본문 끝(F2F3) 뒤, 게임이 안 쓰는 자리
+KPREV = 0xF4A0
+KCAPS = 0xF4AA
+KSP = 0xF4AC
 
 
 def keyboard_block():
@@ -31,17 +32,19 @@ def keyboard_block():
     ks = src['KSCAN'].replace('0xFEA0', hex(KPREV)).replace('LD HL,(0xEA66)' + NL, '')
     nk = src['NEWK']
     ok = src['ONEK'].replace('0xFEAA', hex(KCAPS)).replace('LD H,0xFE', 'LD H,0x%02X' % (KTAB >> 8)).replace('CALL 0xF69D', 'CALL 0x0B0F')
+    ok = ok.replace('CALL 0x0B0F', 'LD (0x0016),A' + NL + '         XOR A' + NL + '         LD (0x0017),A' + NL + '         CALL 0x0B0F')     # X1 핸들러가 남기는 '마지막 키' (게임이 폴링으로 읽음)
+    ks = ks.replace('         POP DE' + NL + '         POP BC', ('         LD HL,' + hex(KPREV + 1) + NL + '         LD B,9' + NL + '         XOR A' + NL + 'KANYL:   OR (HL)' + NL +
+                    '         INC HL' + NL + '         DJNZ KANYL' + NL + '         OR A' + NL + '         JR NZ,KANYE' + NL + '         LD (0x0016),A' + NL +
+                    'KANYE:   POP DE' + NL + '         POP BC'))      # 눌린 키가 하나도 없으면 마지막 키를 지움
     ok = ok.replace('OFKEY:   AND 0x0F', 'OFKEY:   JR ODONE' + NL + 'OFK0:    AND 0x0F')
-    wrap = ('KIRQ:    PUSH AF' + NL + '         PUSH BC' + NL + '         PUSH DE' + NL + '         PUSH HL' + NL + '         CALL KSCAN' + NL +
-            '         POP HL' + NL + '         POP DE' + NL + '         POP BC' + NL + '         POP AF' + NL + '         EI' + NL + '         RETI' + NL)
+    wrap = ('KIRQ:    LD (' + hex(KSP) + '),SP' + NL + '         LD SP,0xF580' + NL + '         PUSH AF' + NL + '         PUSH BC' + NL + '         PUSH DE' + NL + '         PUSH HL' + NL + '         CALL KSCAN' + NL +
+            '         POP HL' + NL + '         POP DE' + NL + '         POP BC' + NL + '         POP AF' + NL + '         LD SP,(' + hex(KSP) + ')' + NL + '         EI' + NL + '         RETI' + NL)   # 게임 스택 아래를 건드리지 않게 전용 스택
     code, sym = asm(wrap + ks + nk + ok, KCODE)
-    assert KCODE + len(code) <= KVEC, len(code)
-    blk = bytearray(KCAPS + 1 - KCODE)
-    blk[:len(code)] = code
-    blk[KVEC - KCODE] = sym['KIRQ'] & 255
-    blk[KVEC + 1 - KCODE] = sym['KIRQ'] >> 8
-    blk[KTAB - KCODE:KTAB - KCODE + 160] = CPM.key_table()
-    return bytes(blk), sym
+    assert KCODE + len(code) <= 0xF700, len(code)
+    blk = bytes([sym['KIRQ'] & 255, sym['KIRQ'] >> 8]) + code            # F5FF 부터: 벡터(2) + 코드
+    tab = bytearray(KSP + 2 - KTAB)
+    tab[:160] = CPM.key_table()
+    return blk, bytes(tab), sym
 
 
 def patch_bat(body, sym):
@@ -52,7 +55,7 @@ def patch_bat(body, sym):
     body[0xBFF], body[0xC00] = 0x00, 0x20                 # 화면 지우기: I/O 0000 부터 쓰던 것을 2000 부터
     body[0x1D7:0x1DA] = bytes([0xC3, 0xEE, 0x01])        # 보조 CPU 비우기 대기 건너뜀
     body[0xB40] = 0xC9                                    # 보조 CPU 명령 보내기 = 즉시 반환
-    body[0x1FF:0x201] = bytes([KCODE & 255, KCODE >> 8])   # IM 2 의 I 레지스터 = F6 (LD HL,0050 -> LD HL,F600; 뒤의 LD A,H / LD I,A 가 씀)
+    body[0x1FF:0x201] = bytes([0x00, KVEC >> 8])           # IM 2 의 I 레지스터 = F5 (LD HL,0050 -> LD HL,F500; 뒤의 LD A,H / LD I,A 가 씀)
     return bytes(body)
 
 LOADER = 0xF500          # IPL 변수(F800~)·게임 영역 사이의 빈 자리
@@ -136,7 +139,7 @@ def main():
         return 1
     src = a[0]
     fl = T.files(src)
-    kblk, ksym = keyboard_block()
+    kblk, ktab, ksym = keyboard_block()
     out = []
     used_kbd = False
     for hdr, body, ok in fl:
@@ -151,10 +154,11 @@ def main():
             used_kbd = True
         out.append((bytes(hdr), body))
     if used_kbd:
-        h = bytearray(out[0][0])
-        h[0x12:0x14] = struct.pack('<H', len(kblk))
-        h[0x14:0x16] = struct.pack('<H', KCODE)
-        out.append((bytes(h), kblk))
+        for addr, data in ((KTAB, ktab), (KVEC, kblk)):
+            h = bytearray(out[0][0])
+            h[0x12:0x14] = struct.pack('<H', len(data))
+            h[0x14:0x16] = struct.pack('<H', addr)
+            out.append((bytes(h), data))
     dst = a[1] if len(a) > 1 else os.path.splitext(src)[0] + '_spc1500.tap'
     open(dst, 'wb').write(tape_bits(out).encode('ascii'))
     print('->', dst)

@@ -5,7 +5,7 @@
  * 근거: MAME spc1500.cpp(BSD-3)의 crtc_update_row 설명 + 폰트 ROM 극성은 ROM 으로 확인(0 = 잉크).
  *   - 글자 RAM = 속성(vram[0x0000+주소]) · 글자 코드(vram[0x1000+주소]), 주소 = (R12:R13 시작 + 행*열수 + 열) & 0x7FF
  *   - 문자 높이: CRTC R9 < 15 면 8줄(200줄, 줄 두 번 그림), 아니면 16줄(400줄)
- *   - 영문: 16줄 = ss150 의 0x1000 + 코드*16 + 줄, 8줄 = (속성 bit6 ? 0x800 : 0) + 코드*8 + 줄
+ *   - 영문: 16줄 = ss150 의 0x1000 + 코드*16 + 줄, 8줄 = (속성 bit6 ? 0x800 : 0) + 코드*16 + 줄 (MAME 와 같게; 글자 8줄만 쓰고 간격 16)
  *   - 한글(16줄 모드): 코드 bit7 = 두 칸짜리 글자의 첫 바이트. h1 = (a>>2)&31, h2 = ((a<<3)|(b>>5))&31, h3 = b&31.
  *     초성 0x2000+h1*32+(cho[h2]+(h3!=0)-1)*1024, 중성 0x4000+h2*32+(h3!=0)*1024, 종성 0x6000+h3*32+(jong[h2]-1)*1024
  *     (+ 줄 n 의 16비트 = font[base+n]<<8 | font[base+n+16]), 셋을 AND (잉크 = 0 의 합집합). 코드 0xFA = 종성 ROM 직접(0x6000+b*32).
@@ -90,7 +90,7 @@ void spc15_render_line(const Spc15 *s, int y, uint32_t *line)
                 uint8_t f = s->font[0x1000 + code * 16 + ra];
                 ink = (uint16_t)(((uint8_t)(~f) ^ (inv ? 0xFF : 0)) << 8);
             } else {
-                uint8_t f = s->font[(attr & 0x40 ? 0x800 : 0) + code * 8 + ra];
+                uint8_t f = s->font[(attr & 0x40 ? 0x800 : 0) + code * 16 + ra];
                 ink = (uint16_t)(((uint8_t)(~f) ^ (inv ? 0xFF : 0)) << 8);
             }
             for (int cell = 0; cell < width / 8; cell++) {      /* 한글이면 두 칸을 이어서 */
