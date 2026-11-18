@@ -176,11 +176,11 @@ def is_std(t, secs):
     return t < 80 and len(secs) == 16 and sorted(s[0] for s in secs) == list(range(1, 17)) and all(s[1] == 1 and s[3] == 256 for s in secs)
 
 
-def read_raw(path):
+def read_raw(path, data=None):
     """(원시 이미지, D88 정보). 균일 256B x 16 이면 정보 None.
     섞인 D88(1024B 섹터 등)이면 앞쪽의 표준 트랙만 원시로 주고, (원본 바이트, {논리 섹터: 파일 위치}) 를 같이 돌려준다 —
     부트 섹터와 IPL 이 읽는 본문은 표준 트랙 안에 있으므로 그 부분만 고치면 된다."""
-    d = open(path, 'rb').read()
+    d = data if data is not None else open(path, 'rb').read()
     if not path.lower().endswith('.d88'):
         if len(d) % 4096:
             raise SystemExit('원시 디스크 크기가 이상합니다: %d' % len(d))
@@ -207,10 +207,15 @@ def mixed_d88(path):
 
 
 def convert(src, dst):
-    rawb, d88 = read_raw(src)
+    log = []
+    data = None
+    if src.lower().endswith('.d88'):
+        import x1flop_patch as FLP                      # MB8877 을 직접 쓰는 X1 디스크 라이브러리를 SD-1500A 용으로 교체 (docs/09 §5)
+        data, plog = FLP.patch(open(src, 'rb').read())
+        log += plog
+    rawb, d88 = read_raw(src, data)
     raw = bytearray(rawb)
     orig = bytes(raw)
-    log = []
     if d88:
         log.append('섞인 섹터 크기 디스크: 표준 트랙 %d 개(%d 섹터)만 고치고 나머지는 그대로 둔 D88 로 내보냄' % (len(raw) // 4096, len(raw) // 256))
     b = raw[:256]

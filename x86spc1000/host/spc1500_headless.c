@@ -99,7 +99,9 @@ int main(int argc, char **argv)
             FILE *df = fopen(dn_[d], "rb");
             if (!df) { fprintf(stderr, "no disk %s\n", dn_[d]); return 1; }
             uint32_t dn = (uint32_t)fread(diskbuf[d], 1, sizeof diskbuf[d], df); fclose(df);
-            printf("disk %c insert: %d\n", 'A' + d, spcfdd_insert(&fdd, d, diskbuf[d], dn, 0));
+            size_t nl = strlen(dn_[d]);
+            int d88 = nl > 4 && !strcmp(dn_[d] + nl - 4, ".d88");                         /* .d88 은 파일 그대로(섹터 크기 섞임 가능, 읽기 전용) */
+            printf("disk %c insert: %d\n", 'A' + d, d88 ? spcfdd_insert_d88(&fdd, d, diskbuf[d], dn) : spcfdd_insert(&fdd, d, diskbuf[d], dn, 0));
         }
         s.fdd = &fdd;
     }
@@ -124,7 +126,7 @@ int main(int argc, char **argv)
             uint64_t target = s.frame_count + 1;
             while (s.frame_count < target) {
                 { static uint16_t prev; int d = (int)s.cpu.pc - (int)prev; if (d < 0 || d > 4) { br[br_n & 31][0] = prev; br[br_n & 31][1] = s.cpu.pc; br_n++; } prev = s.cpu.pc; }
-                if (s.cpu.pc == (uint16_t)watch) { if (hits == 1) { printf("  last control transfers (from -> to):"); for (unsigned i = br_n > 16 ? br_n - 16 : 0; i < br_n; i++) printf(" %04X>%04X", br[i & 31][0], br[i & 31][1]); printf("\n"); } if (hits < 12) printf("  watch %04X hit #%d at frame %d sp=%04X\n", watch, hits + 1, f, s.cpu.sp.w); if (hits == 1) dump_ring(); hits++; }
+                if (s.cpu.pc == (uint16_t)watch) { if (hits == 1) { printf("  last control transfers (from -> to):"); for (unsigned i = br_n > 32 ? br_n - 32 : 0; i < br_n; i++) printf(" %04X>%04X", br[i & 31][0], br[i & 31][1]); printf("\n"); } if (hits < (getenv("WATCHN") ? atoi(getenv("WATCHN")) : 12)) printf("  watch %04X hit #%d at frame %d sp=%04X AF=%04X BC=%04X DE=%04X HL=%04X ret=%02X%02X\n", watch, hits + 1, f, s.cpu.sp.w, s.cpu.af.w, s.cpu.bc.w, s.cpu.de.w, s.cpu.hl.w, s.ram[(s.cpu.sp.w + 1) & 0xFFFF], s.ram[s.cpu.sp.w]); if (hits == 1) dump_ring(); hits++; }
                 spc15_step(&s);
             }
         }

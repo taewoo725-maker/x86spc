@@ -124,8 +124,16 @@ int main(int argc, char **argv)
     z80_reset(&cpu);
     cpu.pc = (uint16_t)ex;
     cpu.sp.w = 0xFFFE;
+    unsigned elo = 0, ehi = 0;
+    if (getenv("X1ENTRY")) sscanf(getenv("X1ENTRY"), "%x-%x", &elo, &ehi);    /* 영역 밖에서 안으로 들어오는 곳을 기록 */
+    static uint8_t seen_entry[65536];
     for (long i = 0; i < steps; i++) {
+        uint16_t pp = cpu.pc;
         z80_step(&cpu);
+        if (ehi && cpu.pc >= elo && cpu.pc <= ehi && !(pp >= elo && pp <= ehi) && !seen_entry[cpu.pc]) {
+            seen_entry[cpu.pc] = 1;
+            printf("ENTRY %04X from %04X (SP=%04X ret=%02X%02X)\n", cpu.pc, pp, cpu.sp.w, ram[(cpu.sp.w + 1) & 0xFFFF], ram[cpu.sp.w]);
+        }
         if (nlog >= maxlog) break;
     }
     printf("end pc=%04X steps~%ld\n", cpu.pc, steps);

@@ -8,8 +8,11 @@ import ctypes
 import io
 import os
 import queue
+import shutil
 import sys
+import tempfile
 import threading
+import zipfile
 import tkinter as tk
 import tkinter.font as tkfont
 from ctypes import wintypes
@@ -53,7 +56,49 @@ def run_cli(mod, args):
     return rc, buf.getvalue()
 
 
+ZIP_EXTS = ('.tap', '.wav', '.cas', '.d88', '.2d', '.dsk')
+
+
+def zip_members(path):
+    """zip 안의 변환 대상 파일 이름들"""
+    with zipfile.ZipFile(path) as zf:
+        return [n for n in zf.namelist() if not n.endswith('/') and os.path.splitext(n)[1].lower() in ZIP_EXTS]
+
+
 def convert(path, ank8=None):
+    """파일 하나(또는 zip 한 개)를 변환. zip 이면 안의 변환 대상을 전부 풀어 변환하고 결과를 '<zip 이름>_spc1500' 폴더에 모은다.
+       돌려주는 값: (결과 코드, 기록, 대표 결과 파일 경로). 하나라도 성공하면 성공"""
+    if os.path.splitext(path)[1].lower() == '.zip':
+        names = zip_members(path)
+        if not names:
+            return 1, 'zip 안에 변환할 파일(%s)이 없습니다.' % ' '.join(ZIP_EXTS) + NL, None
+        outdir = os.path.splitext(path)[0] + '_spc1500'
+        os.makedirs(outdir, exist_ok=True)
+        log, first, nok = [], None, 0
+        with zipfile.ZipFile(path) as zf, tempfile.TemporaryDirectory() as tmp:
+            for i, n in enumerate(names):
+                bn = os.path.basename(n.replace('\\', '/'))
+                src = os.path.join(tmp, '%03d_%s' % (i, bn))
+                with open(src, 'wb') as f:
+                    f.write(zf.read(n))
+                log.append('=== %s' % n)
+                try:
+                    rc, out, dst = convert_one(src, ank8)
+                except BaseException as e:      # noqa: BLE001
+                    rc, out, dst = 1, '오류: %r' % (e,) + NL, None
+                log.append(out.rstrip())
+                if rc == 0 and dst and os.path.exists(dst):
+                    final = os.path.join(outdir, os.path.basename(dst)[4:])     # 앞의 '000_' 번호 떼기
+                    shutil.move(dst, final)
+                    nok += 1
+                    first = first or final
+                    log.append('-> %s' % final)
+        log.append('%d / %d 개 변환' % (nok, len(names)))
+        return (0 if nok else 1), NL.join(log) + NL, first
+    return convert_one(path, ank8)
+
+
+def convert_one(path, ank8=None):
     ext = os.path.splitext(path)[1].lower()
     base = os.path.splitext(path)[0]
     if ext in ('.tap', '.wav', '.cas'):
@@ -64,12 +109,16 @@ def convert(path, ank8=None):
         rc, out = run_cli(TAPC, args)
     elif ext in ('.d88', '.2d', '.dsk'):
         dst = base + '_spc1500.dsk'
+        mixed = False
         try:
-            raw = DISKC.read_raw(path)
+            raw, info = DISKC.read_raw(path)                       # info 가 있으면 섹터 크기가 섞인 D88 (결과도 .d88)
+            mixed = info is not None
             load, exe = struct.unpack_from('<HH', raw, 0x14)
             is_cpm = raw[0] == 1 and load == 0xD400 and exe == 0xEA00
         except SystemExit:
             is_cpm = False
+        if mixed:
+            dst = base + '_spc1500.d88'
         if is_cpm and ext == '.d88':
             rc, out = run_cli(CPMD, [path, dst])
         else:
@@ -80,8 +129,8 @@ def convert(path, ank8=None):
 
 
 TAB_KINDS = {
-    'tap': ('카세트  (.tap  .wav)', '.tap  .wav   —   X1 카세트 게임', ('.tap', '.wav', '.cas')),
-    'disk': ('디스크  (.d88  .2d)', '.d88  .2d   —   X1 플로피 디스크(게임·CP/M)', ('.d88', '.2d', '.dsk')),
+    'tap': ('카세트  (.tap  .wav)', '.tap  .wav  .zip   —   X1 카세트 게임', ('.tap', '.wav', '.cas', '.zip')),
+    'disk': ('디스크  (.d88  .2d)', '.d88  .2d  .zip   —   X1 플로피 디스크(게임·CP/M)', ('.d88', '.2d', '.dsk', '.zip')),
 }
 
 
@@ -241,7 +290,13 @@ class App:
         """확장자로 탭을 정해 넣는다"""
         for p in paths:
             ext = os.path.splitext(p)[1].lower()
-            kind = 'disk' if ext in TAB_KINDS['disk'][2] else 'tap'
+            if ext == '.zip':                                   # zip 은 안에 든 것으로 탭을 정함 (디스크 이미지가 하나라도 있으면 디스크)
+                try:
+                    kind = 'disk' if any(os.path.splitext(n)[1].lower() in ('.d88', '.2d', '.dsk') for n in zip_members(p)) else 'tap'
+                except Exception:      # noqa: BLE001
+                    kind = 'disk'
+            else:
+                kind = 'disk' if ext in TAB_KINDS['disk'][2] else 'tap'
             self.nb.select(self.panels[kind])
             self.panels[kind].add(p)
 
@@ -256,7 +311,11 @@ class App:
                     if os.path.exists(c):
                         ank = c
                         break
-            rc, out, dst = convert(p, ank)
+            try:
+                rc, out, dst = convert(p, ank)
+            except BaseException as e:      # noqa: BLE001  (어떤 오류든 일꾼 스레드가 죽지 않게: 죽으면 끌어다 놓은 파일이 결과 없이 사라진 것처럼 보임)
+                import traceback
+                rc, out, dst = 1, '변환 중 오류: %r' % (e,) + NL + traceback.format_exc(), None
             ok = rc == 0 and bool(dst)
             self.done.put((panel, iid, out, dst if ok else None, ok))
 
