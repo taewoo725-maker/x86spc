@@ -58,6 +58,22 @@ def convert(src, dst):
         i = raw.find(pat, i + len(pat), e)
     if n:
         log.append('패치: 더블 액세스(그래픽 지우기) %d 곳' % n)
+    # X1 보조 CPU(키보드) 공통 라이브러리: 비우기 대기·명령 보내기는 SPC-1500 에 보조 CPU 가 없어 영원히 기다리므로 바로 돌아오게 한다
+    sub = {
+        '보조 CPU 비우기 대기': ([0x01, 0x01, 0x1A, 0xED, 0x78, 0xE6, 0x20, 0x28, 0x07, 0x1B, 0x7A, 0xB3, 0x20, 0xF2, 0x18, 0x07, 0x01, 0x00, 0x19, 0xED, 0x78, 0x18, 0xE6]),
+        '보조 CPU 명령 보내기': ([0xC5, 0xF5, 0xCD, None, None, 0xF1, 0x01, 0x00, 0x19, 0xED, 0x79, 0xC1, 0xC9]),
+    }
+    for name, sig in sub.items():
+        hits = []
+        for i in range(a, e - len(sig)):
+            if all(x is None or raw[i + k] == x for k, x in enumerate(sig)):
+                hits.append(i)
+        for i in hits:
+            if name.startswith('보조 CPU 비우기'):
+                i -= 3                                       # 앞의 LD DE,nnnn (3바이트)부터가 루틴 시작
+            raw[i] = 0xC9
+        if hits:
+            log.append('패치: %s -> RET (%d 곳)' % (name, len(hits)))
     open(dst, 'wb').write(bytes(raw))
     log.append('-> %s (%d 바이트)' % (dst, len(raw)))
     return log
