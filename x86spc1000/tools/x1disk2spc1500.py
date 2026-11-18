@@ -203,7 +203,10 @@ def read_raw(path, data=None):
 
 
 def mixed_d88(path):
-    return read_raw(path)[1] is not None
+    try:
+        return read_raw(path)[1] is not None
+    except SystemExit:                  # 표준 트랙이 없는 데이터 디스크: convert 가 그대로 내보냄
+        return True
 
 
 def convert(src, dst):
@@ -228,13 +231,26 @@ def convert(src, dst):
                 os.unlink(tf.name)
             log += plog
             rpath = os.path.splitext(src)[0] + '.d88'      # read_raw 가 D88 로 읽도록 (내용은 data)
-    rawb, d88 = read_raw(rpath, data)
+    try:
+        rawb, d88 = read_raw(rpath, data)
+    except SystemExit as e:
+        if src.lower().endswith('.d88') and '표준' in str(e):       # 표준 트랙이 없는 D88 = 데이터 디스크: 내용 그대로
+            open(dst, 'wb').write(open(src, 'rb').read() if data is None else bytes(data))
+            log.append('부팅 디스크가 아님(트랙 0 이 표준 모양이 아닌 데이터 디스크) — 내용을 그대로 내보냄 (같은 게임의 부팅 디스크 라이브러리가 읽음)')
+            log.append('-> %s' % dst)
+            return log
+        raise
     raw = bytearray(rawb)
     orig = bytes(raw)
     if d88:
         log.append('섞인 섹터 크기 디스크: 표준 트랙 %d 개(%d 섹터)만 고치고 나머지는 그대로 둔 D88 로 내보냄' % (len(raw) // 4096, len(raw) // 256))
     b = raw[:256]
     if b[0] != 1 or bytes(b[0x0E:0x11]).upper() != b'SYS':
+        if d88 or src.lower().endswith('.d88'):          # 부팅 디스크가 아닌 D88(데이터 디스크): 게임(부트 디스크의 라이브러리)이 읽으므로 내용은 그대로 내보냄
+            open(dst, 'wb').write(open(src, 'rb').read() if data is None else bytes(data))
+            log.append('부팅 디스크가 아님(데이터 디스크로 보고) — 내용을 그대로 내보냄 (같은 게임의 부팅 디스크 라이브러리가 읽음)')
+            log.append('-> %s' % dst)
+            return log
         raise SystemExit('X1 부팅 디스크가 아닙니다 (부트 섹터 머리 %s)' % bytes(b[:0x20]).hex(' '))
     raw[0x0E:0x11] = b'SYS'
     size, load, exe, start = struct.unpack_from('<H', b, 0x12)[0], struct.unpack_from('<H', b, 0x14)[0], struct.unpack_from('<H', b, 0x16)[0], struct.unpack_from('<H', b, 0x1E)[0]

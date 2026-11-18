@@ -30,3 +30,9 @@ X86SPC1000 [0-9]*/
 
 # 보관 자료(저장소에 넣지 않음)
 자료보관/
+
+# 변환기 산출물·캐시 (소스가 아님)
+__pycache__/
+*.pyc
+x86spc1000/tools/bin/
+x86spc1000/tools/x1conv_log.txt

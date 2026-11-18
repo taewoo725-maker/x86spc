@@ -327,6 +327,7 @@ SENSEI:  LD A,8               ; SENSE INTERRUPT STATUS → V_ST0, 현재 실린�
          CALL RDB
          LD (V_PCN),A
          RET
+; ===== 헤드 되돌리기 (RECAL) =====
 RECAL:   LD A,7
          CALL WRB
          LD A,(V_DRV)
@@ -409,11 +410,11 @@ RDID:    LD A,0x4A           ; READ ID → V_IDC V_IDH V_IDR V_IDN. 캐리 1 = �
          RET
 
 ; ===== 변수 =====
-V_DEST:  DW 0
-V_DRV:   DB 0
+V_DRV:   DB 0                 ; V_DRV~V_DEST 는 gall force 형이 인자 블록을 한 번에 복사하는 순서(드라이브 면 실린더 섹터 주소)
 V_HD:    DB 0
 V_CYL:   DB 0
 V_SEC:   DB 0
+V_DEST:  DW 0
 V_CHK:   DB 0
 V_WANT:  DB 0
 V_CTL:   DB 0
@@ -429,6 +430,110 @@ V_IDN:   DB 0
 V_E:     DB 0
 V_BHI:   DB 0
 V_IFF:   DB 0
+"""
+
+
+SRC_S = """
+; ===== 진입점: 스택 인자 라이브러리 읽기 (gall force 형) =====
+; 원래 라이브러리가 (@P) 부터 채워 둔 인자를 읽는다: +0 드라이브, +1 면(bit0), +2 실린더, +3 섹터 R, +4~5 읽어 넣을 주소.
+; 섹터 크기는 ID 의 N(128<<N)을 따른다 (부트 256바이트, 데이터 1024바이트가 섞여 있음). 돌아온 뒤 호출쪽은 오류를 보지 않으므로 재시도만 한다.
+SREAD:   DB 0xED,0x57
+         LD A,0
+         JP PO,SRIF
+         INC A
+SRIF:    LD (V_IFF),A
+         DI
+         PUSH HL
+         PUSH DE
+         PUSH BC
+         LD HL,@P
+         LD DE,V_DRV
+         LD BC,6
+         LDIR
+         LD A,(V_DRV)
+         AND 1
+         LD (V_DRV),A
+         LD A,(V_HD)
+         AND 1
+         ADD A,A
+         ADD A,A
+         LD (V_HD),A
+         LD A,5
+         LD (V_E),A
+SRTRY:   CALL SEL
+         JR C,SRBAD
+         CALL POS
+         JR C,SRBAD
+         CALL SRD
+         JR NC,SRDONE
+SRBAD:   LD A,(V_E)
+         DEC A
+         LD (V_E),A
+         JR NZ,SRTRY
+SRDONE:  POP BC
+         POP DE
+         POP HL
+         XOR A
+         JP FIN
+SRD:     LD A,(V_CYL)          ; 섹터 크기: 실린더 0(부트 트랙)은 256바이트(N=1), 나머지는 1024바이트(N=3) — 이 디스크의 모양
+         OR A
+         LD DE,256
+         LD A,1
+         JR Z,SRN2
+         LD DE,1024
+         LD A,3
+SRN2:    LD (V_IDN),A
+         LD A,0x46
+         CALL WRB
+         CALL HDUS
+         CALL WRB
+         LD A,(V_CYL)
+         CALL WRB
+         LD A,(V_HD)
+         RRCA
+         RRCA
+         CALL WRB
+         LD A,(V_SEC)
+         CALL WRB
+         LD A,(V_IDN)
+         CALL WRB
+         LD A,(V_SEC)
+         CALL WRB
+         LD A,0x1B
+         CALL WRB
+         LD A,0xFF
+         CALL WRB
+         LD HL,(V_DEST)
+         LD BC,0x0800
+SRLP:    IN A,(C)
+         RLCA
+         JR NC,SRLP
+         AND 0x40
+         JR Z,SREND
+         INC C
+         IN A,(C)
+         LD (HL),A
+         DEC C
+         INC HL
+         DEC DE
+         LD A,D
+         OR E
+         JR NZ,SRLP
+SREND:   CALL TC
+         CALL RES7
+         LD A,(V_ST0)
+         AND 0xC0
+         RET Z
+         CP 0x40
+         JR NZ,SRDF
+         LD A,(V_ST1)
+         AND 0x7F
+         RET Z
+SRDF:    SCF
+         RET
+RECAL:   XOR A                 ; 복구는 생략: 부트(IPL)가 헤드를 실린더 0 에 둔 채 넘겨줌 (이 로더는 실린더 0 부트 뒤에 읽음)
+         RET
+
 """
 
 
@@ -499,10 +604,19 @@ KTAB:
 SRC_K = _key_src()
 
 
-def pieces(drop=()):
+def gf_src(parm):
+    """gall force 형: 스택 인자 읽기(SREAD) + 필요한 도우미·상태 조각. parm = 원래 라이브러리가 인자를 모아 두는 주소"""
+    helpers = SRC_A[SRC_A.index('; ===== 도우미'):]
+    s = SRC_S
+    for k in range(5, 0, -1):
+        s = s.replace('@P+%d' % k, '0x%04X' % (parm + k))
+    return s.replace('@P', '0x%04X' % parm) + helpers + SRC_B
+
+
+def pieces(drop=(), src=None):
     """소스를 '; =====' 제목 줄 단위 조각으로 나눈다. drop 은 제목에 그 글자가 들어 있는 조각을 뺀다."""
     out = []
-    for blk in re.split(r'(?m)^(?=; =====)', SRC_A + SRC_B + SRC_K + SRC_I):
+    for blk in re.split(r'(?m)^(?=; =====)', src if src is not None else SRC_A + SRC_B + SRC_K + SRC_I):
         if not blk.strip():
             continue
         title = blk.splitlines()[0]
@@ -512,10 +626,10 @@ def pieces(drop=()):
     return out
 
 
-def make(spans, drop=()):
+def make(spans, drop=(), src=None):
     """조각들을 주어진 빈 자리(spans = [(시작, 끝 포함), ...])에 채워 넣는다(큰 것부터 첫 자리에).
        돌려주는 값: ([(주소, 바이트열), ...], {기호: 주소})"""
-    ps = pieces(drop)
+    ps = pieces(drop, src)
     names = [re.findall(r'^\s*([A-Za-z_]\w*):', b, re.M) for _, b in ps]
     allnames = [n for ns in names for n in ns]
     sizes = [len(asm(b, 0, {n: 0 for n in allnames if n not in ns}, lenient=False)[0]) for (_, b), ns in zip(ps, names)]

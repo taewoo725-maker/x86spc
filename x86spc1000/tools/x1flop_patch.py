@@ -100,6 +100,113 @@ def apply_lib(img, entry, kind, log, name):
     return sym
 
 
+# gall force 형 라이브러리(스택 인자): PUSH AF/DE/BC / LD BC,인자블록 / LD HL,5 / ADD HL,SP / LD A,(HL) / LD (BC),A / INC BC / LD HL,2 ...
+GF_SIG = [0xF5, 0xD5, 0xC5, 0x01, None, None, 0x21, 0x05, 0x00, 0x39, 0x7E, 0x02, 0x03, 0x21, 0x02, 0x00, 0x39, 0x7E]
+
+
+def apply_gf(img, body, load, pos, log):
+    """읽기 진입점 e = load+pos. 읽기 루틴 본체(e+0x2C 의 CALL)를 SD-1500A 읽기(SREAD)로, 쓰기 진입점(e+0x33)은 RET 로(읽기 전용),
+    원래 MB8877 루틴이 있던 e+0x34 ~ e+0x22A 에 새 코드를 넣는다 (JP 0 이 e+0x22B)."""
+    e = load + pos
+    parm = body[pos + 4] | body[pos + 5] << 8
+    assert body[pos + 0x2C] == 0xCD and body[pos + 0x33] == 0xF5, 'gall force 형 구조가 다름'
+    spans = [(e + 0x34, e + 0x22A)]
+    ch, sym = SH.make(spans, drop=('상태', '쓰기', 'READ ID', 'RECAL'), src=SH.gf_src(parm))
+    for a, c in ch:
+        img.write(a, c)
+    img.write(e + 0x2D, bytes([sym['SREAD'] & 255, sym['SREAD'] >> 8]))          # 읽기 진입점 안의 CALL (원래 MB8877 읽기) → SREAD
+    img.write(e + 0x33, bytes([0xC9]))                                            # 쓰기 진입점: 아무것도 안 하고 돌아감 (읽기 전용 디스크)
+    log.append('gall force 형 라이브러리 교체: 읽기 진입점 %04X, 인자 블록 %04X, 코드 %d 바이트 (%04X~%04X)' % (e, parm, sum(len(c) for _, c in ch), e + 0x34, e + 0x22A))
+
+
+# X1 보조 CPU 키 읽기(폴링형, 인터럽트 없는 게임): 명령 보내기 / 한 바이트 받기 두 루틴이 게임 안에 있음 (gall force)
+SUB_SEND = bytes.fromhex('571E4001011AED78A320FB010019ED51C9')     # LD D,A / LD E,40 / LD BC,1A01 / IN A,(C) / AND E / JR NZ / LD BC,1900 / OUT (C),D / RET
+SUB_RECV = bytes.fromhex('162001011AED78A220FB010019ED78C9')       # LD D,20 / LD BC,1A01 / IN A,(C) / AND D / JR NZ / LD BC,1900 / IN A,(C) / RET
+POLL_LEN = 112       # 본문 끝의 쓰지 않는 영 구간에 둘 키 루틴 자리
+
+# (행, 마스크, X1 코드): SPC-1500 키 행렬(눌림 = 1) → 이 게임이 보는 X1 키 코드
+POLL_KEYS = [(1, 0x04, 0x20), (1, 0x08, 0x0D), (3, 0x04, 0x1B), (0, 0x10, 0x03), (4, 0x08, 0x0C),
+             (3, 0x02, 0x1E), (4, 0x02, 0x1F), (2, 0x02, 0x1D), (1, 0x02, 0x1C),
+             (1, 0x80, 0x31), (2, 0x80, 0x32), (3, 0x80, 0x33), (7, 0x80, 0x37), (8, 0x80, 0x38), (9, 0x80, 0x39)]
+
+POLL_SRC = """GSEND:  CP 0xE6
+        RET NZ
+        PUSH BC
+        PUSH HL
+        LD HL,GTAB
+GS1:    LD C,(HL)
+        INC HL
+        LD A,C
+        INC A
+        JR Z,GS9
+        LD B,0x19
+        IN A,(C)
+        AND (HL)
+        INC HL
+        LD A,(HL)
+        INC HL
+        JR Z,GS1
+        JR GS8
+GS9:    XOR A
+GS8:    LD (KCODE),A
+        XOR A
+        LD (KTG),A
+        POP HL
+        POP BC
+        RET
+GRECV:  LD A,(KTG)
+        OR A
+        JR NZ,GR2
+        INC A
+        LD (KTG),A
+        LD A,0xFF
+        RET
+GR2:    XOR A
+        LD (KTG),A
+        LD A,(KCODE)
+        RET
+KTG:    DB 0
+KCODE:  DB 0
+GTAB:
+"""
+
+
+def poll_code(base):
+    """폴링형 키 읽기 게임용 작은 루틴 (GSEND: E6 를 받으면 눌린 키를 찾아 둠, GRECV: 두 번 불리면 상태 FF, 키 코드). (코드, 기호)"""
+    from z80asm_mini import asm
+    tab = ''.join('        DB 0x%02X,0x%02X,0x%02X\n' % k for k in POLL_KEYS) + '        DB 0xFF\n'
+    code, sym = asm(POLL_SRC + tab, base)
+    return bytes(code), sym
+
+
+def patch_poll(d, secs, img, load, size, log):
+    """게임 안의 X1 보조 CPU '보내기'·'받기' 루틴(폴링)을 SPC-1500 키 행렬 읽기로 돌린다. 코드는 부트 본문 끝의 영 구간에 둔다(게임이 이 구간을 쓰지 않음을 gall force 로 확인)."""
+    hits = []
+    for (t, r), (o, l) in sorted(secs.items()):
+        buf = bytes(d[o:o + l])
+        for nm, sg in (('send', SUB_SEND), ('recv', SUB_RECV)):
+            i = buf.find(sg)
+            while i >= 0:
+                hits.append((nm, o + i))
+                i = buf.find(sg, i + 1)
+    if not hits:
+        return 0
+    base = load + size - POLL_LEN
+    if any(img.read(base, POLL_LEN)):
+        log.append('폴링 키 패치 못 함: 부트 본문 끝 %d 바이트가 비어 있지 않음' % POLL_LEN)
+        return 0
+    code, sym = poll_code(base)
+    if len(code) > POLL_LEN:
+        log.append('폴링 키 패치 못 함: 키 루틴 %d 바이트가 자리(%d)보다 큼' % (len(code), POLL_LEN))
+        return 0
+    img.write(base, code)
+    for nm, off in hits:
+        tgt = sym['GSEND'] if nm == 'send' else sym['GRECV']
+        d[off:off + 3] = bytes([0xC3, tgt & 255, tgt >> 8])
+    log.append('패치: X1 보조 CPU 키 읽기(보내기·받기 %d 곳) → SPC-1500 키 행렬 (키 루틴 %d 바이트를 %04X 에)' % (len(hits), len(code), base))
+    return len(hits)
+
+
 # 기본 패치 규칙. SAFE_RULES = X1 코드가 SPC-1500 에서 기계를 엉키게 하는 것(어떤 X1 디스크에도 적용), LIB_RULES = 디스크 라이브러리를 교체했을 때만(벡터가 그 안에 있음).
 # 같은 형식으로 사용자가 x1rules/*.json 에 더할 수 있음 (tools/x1rules.py 설명)
 SAFE_RULES = [
@@ -216,6 +323,7 @@ def patch(data, disk_path=None):
     key_addr = None
     ivec = None
     boot_keys = set()
+    boot_img, boot_load, boot_size = None, 0, 0
     for (t, r), (off, ln) in sorted(secs.items()):
         if ln < 256:
             continue
@@ -249,6 +357,7 @@ def patch(data, disk_path=None):
                 img.add(load + k * 256, secs[key][0], 256)
                 boot_keys.add(key)
         body = img.read(load, size)
+        boot_img, boot_load, boot_size = img, load, size
         exe = struct.unpack_from('<H', d, boff + 0x16)[0]
         for pos in range(0, size - len(BOOT_SIG)):
             if match(body, BOOT_SIG, pos):
@@ -256,7 +365,15 @@ def patch(data, disk_path=None):
                 irq_stub(img, img.read(load, size), load, size, exe, log)
                 found += 1
                 break
+        else:
+            for pos in range(0, size - 0x240):
+                if match(body, GF_SIG, pos) and body[pos + 0x22B] == 0xC3:
+                    apply_gf(img, body, load, pos, log)
+                    found += 1
+                    break
     import x1rules as RU
+    if found and not key_addr and boot_img is not None:
+        found += patch_poll(d, secs, boot_img, boot_load, boot_size, log)
     if found and key_addr:
         n = patch_keyget(d, secs, key_addr, boot_keys)
         log.append('X1 보조 CPU 키 읽기(E6) %d 곳을 SPC-1500 키 행렬 읽기(%04X)로 교체' % (n, key_addr))

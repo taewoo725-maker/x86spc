@@ -320,6 +320,7 @@ int spc15_load_rom(Spc15 *s, int which, const uint8_t *data, size_t size)
 void spc15_reset(Spc15 *s)
 {
     s->fdc_last = 0;
+    s->fdc_ctl = 0;                         /* SD-1500A 제어 레지스터도 리셋: 게임이 드라이브를 선택한 채 두면 리부팅한 BASIC 이 FDC 를 들여다볼 때마다 '디스크 사용 중'(제한 없는 속도)으로 보여 키가 마구 반복됨 */
     memset(s->ram, 0, sizeof s->ram);
     memset(s->vram, 0, sizeof s->vram);
     memset(s->pcg, 0, sizeof s->pcg);
