@@ -150,9 +150,9 @@ static void fdc_command(SpcFdd *f)
         else result7(f, (hd << 2) | us, 0, 0);
         break;
     }
-    case 0x05: case 0x09: case 0x06: case 0x0C: {                                  /* WRITE / READ DATA (삭제 표시 포함) */
+    case 0x05: case 0x09: case 0x06: case 0x0C: {                                  /* WRITE / READ DATA (삭제 표시 포함). 물리 머리 = 명령 바이트 1 의 HD 비트 (명령의 H 칸은 ID 비교용이라 무시: SPC-1500 IPL 은 뒷면을 H=0 + HD=1 로 읽음) */
         f->ex_us = us; f->ex_op = op;
-        f->ex_c = f->cmd[2]; f->ex_h = f->cmd[3]; f->ex_r = f->cmd[4]; f->ex_n = f->cmd[5]; f->ex_eot = f->cmd[6];
+        f->ex_c = f->cmd[2]; f->ex_h = hd; f->ex_r = f->cmd[4]; f->ex_n = f->cmd[5]; f->ex_eot = f->cmd[6];
         f->buf_write = (op == 0x05 || op == 0x09);
         f->tc = 0;
         rw_start_sector(f);
