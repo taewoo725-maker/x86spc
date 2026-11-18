@@ -145,7 +145,11 @@ def stage_image(start, size, load, exe, vec_slot, dval=0xFF):
     img[:len(code)] = code
     img[VEC - STG] = sym['KIRQ'] & 255
     img[VEC + 1 - STG] = sym['KIRQ'] >> 8
-    kt = CPM.key_table()
+    kt = bytearray(CPM.key_table())
+    # 방향키: galaxian·galaga 의 X1 키 핸들러 뒤 해독기는 1F→오른쪽 1D→왼쪽 2C→위 1C→아래 (CP/M 의 1C→ 1D← 1E↑ 1F↓ 와 다름)
+    swap = {0x1C: 0x1F, 0x1F: 0x1C, 0x1E: 0x2C}
+    for i, v in enumerate(kt):
+        kt[i] = swap.get(v, v)
     img[KTAB - STG:KTAB - STG + len(kt)] = kt
     img[TBL - STG:TBL - STG + 2] = struct.pack('<H', vec_slot)
     return bytes(img), sym
