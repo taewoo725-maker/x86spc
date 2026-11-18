@@ -8,6 +8,147 @@ import os
 import struct
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from z80asm_mini import asm          # noqa: E402
+import x1cpm2spc1500 as CPM          # noqa: E402
+
+STG = 0xF900             # 1단계(부트 로더 + 키 처리) 메모리 자리: 게임 본문 끝 위쪽
+VEC = 0xFAFF             # IM 2 벡터 표 (I = FA, 버스 값 FF): 키 스캔 인터럽트 주소
+KTAB = 0xFC00            # 키표 160바이트 (쪽 정렬 필요)
+KPREV = 0xFCA0
+KCAPS = 0xFCAA
+KHELD = 0xFCAB
+MBOX = 0xFCAC            # 보조 CPU 대신 게임 핸들러에 건넬 2바이트 (D, E)
+MTOG = 0xFCAE
+TBL = 0xFCB0             # 게임의 벡터 표 칸(보통 0052) 주소를 담는 곳: 게임 핸들러 주소는 그 칸 안에 있음
+
+KSCAN_SRC = """KSCAN:   PUSH BC
+         PUSH DE
+         LD HL,@KPREV
+         LD BC,0x1900
+         IN A,(C)
+         LD E,A
+KS1:     IN A,(C)
+         LD D,A
+         XOR (HL)
+         AND D
+         LD (HL),D
+         INC HL
+         CALL NZ,NEWK
+         INC C
+         LD A,C
+         CP 10
+         JR C,KS1
+         LD HL,@KPREV1
+         LD B,9
+         XOR A
+KANYL:   OR (HL)
+         INC HL
+         DJNZ KANYL
+         OR A
+         JR NZ,KANYE
+         LD A,(@KHELD)
+         OR A
+         JR Z,KANYE
+         XOR A
+         LD (@KHELD),A
+         CALL KPUT
+KANYE:   POP DE
+         POP BC
+         RET
+"""
+
+MAIN_SRC = """        DI
+        LD SP,0xFFE0
+        LD BC,0x1D00
+        OUT (C),A
+        LD A,@NSEC
+        LD DE,@START
+        LD HL,@LOAD
+        CALL 0x02A9
+        DI
+        LD BC,0x1E00
+        OUT (C),A
+        JP @EXEC
+KIRQ:   PUSH AF
+        PUSH BC
+        PUSH DE
+        PUSH HL
+        CALL KSCAN
+        POP HL
+        POP DE
+        POP BC
+        POP AF
+        EI
+        RETI
+KPUT:   PUSH AF
+        PUSH BC
+        PUSH DE
+        PUSH HL
+        LD (@MBOX1),A
+        LD A,0xFF
+        LD (@MBOX),A
+        XOR A
+        LD (@MTOG),A
+        LD HL,(@TBL)
+        LD A,H
+        OR L
+        JR Z,KPEND
+        LD E,(HL)
+        INC HL
+        LD D,(HL)
+        EX DE,HL
+        LD DE,KPEND
+        PUSH DE
+        JP (HL)
+KPEND:  DI
+        POP HL
+        POP DE
+        POP BC
+        POP AF
+        RET
+KRD:    LD A,(@MTOG)
+        OR A
+        JR NZ,KRD2
+        INC A
+        LD (@MTOG),A
+        LD A,(@MBOX)
+        RET
+KRD2:   XOR A
+        LD (@MTOG),A
+        LD A,(@MBOX1)
+        RET
+"""
+
+
+def stage_image(start, size, load, exe, vec_slot):
+    """1단계 이미지(F900~): [로더][키 인터럽트 코드][IM2 벡터][키표·변수]. 로더는 IPL ROM 의 섹터 읽기(02A9)로 원래 본문을 올리고 실행 주소로 뛴다."""
+    NL = chr(10)
+    sub = {'@KPREV1': hex(KPREV + 1), '@KPREV': hex(KPREV), '@KHELD': hex(KHELD), '@MBOX1': hex(MBOX + 1), '@MBOX': hex(MBOX), '@MTOG': hex(MTOG), '@TBL': hex(TBL),
+           '@NSEC': str(((size + 255) // 256) & 255), '@START': str(start), '@LOAD': hex(load), '@EXEC': hex(exe)}
+
+    def fill(t):
+        for k in sorted(sub, key=len, reverse=True):
+            t = t.replace(k, sub[k])
+        return t
+    src = dict(CPM.BLOCKS)
+    nk = src['NEWK']
+    ok = src['ONEK'].replace('0xFEAA', hex(KCAPS)).replace('LD H,0xFE', 'LD H,0x%02X' % (KTAB >> 8))
+    ok = ok.replace('CALL 0xF69D', 'LD A,1' + NL + '         LD (' + hex(KHELD) + '),A' + NL + '         LD A,E' + NL + '         CALL KPUT')
+    ok = ok.replace('OFKEY:   AND 0x0F', 'OFKEY:   JR ODONE' + NL + 'OFK0:    AND 0x0F')
+    code, sym = asm(fill(MAIN_SRC) + fill(KSCAN_SRC) + nk + ok, STG)
+    if STG + len(code) > VEC:
+        raise SystemExit('1단계 코드가 너무 깁니다 (%d)' % len(code))
+    img = bytearray(TBL + 4 - STG)
+    img[:len(code)] = code
+    img[VEC - STG] = sym['KIRQ'] & 255
+    img[VEC + 1 - STG] = sym['KIRQ'] >> 8
+    kt = CPM.key_table()
+    img[KTAB - STG:KTAB - STG + len(kt)] = kt
+    img[TBL - STG:TBL - STG + 2] = struct.pack('<H', vec_slot)
+    return bytes(img), sym
+
+
 
 def read_raw(path):
     d = open(path, 'rb').read()
@@ -74,6 +215,42 @@ def convert(src, dst):
             raw[i] = 0xC9
         if hits:
             log.append('패치: %s -> RET (%d 곳)' % (name, len(hits)))
+    # 키보드 인터럽트: X1 게임은 IM 2 + 보조 CPU 에서 키 패킷을 읽는 핸들러를 쓴다. SPC-1500 에는 보조 CPU 가 없어 인터럽트 벡터가 엉뚱한 곳을 가리키므로
+    # (1) 벡터 표를 우리 쪽(I=FA)으로 옮기고, (2) 보조 CPU 에서 읽는 루틴을 SPC-1500 키 행렬에서 만든 패킷을 돌려주는 코드로 바꾼다.
+    # 우리 코드는 부팅 때 먼저 올라가는 1단계 이미지(디스크의 쓰지 않는 섹터에 둠)에 넣고, 1단계가 원래 본문을 IPL ROM 의 섹터 읽기로 올린다.
+    im2 = [0x21, None, None, 0x7C, 0xED, 0x47]
+    rd = [0xC5, 0xCD, None, None, 0x01, 0x00, 0x19, 0xED, 0x78, 0xC1, 0xC9]
+    def find(sig):
+        out_ = []
+        for i in range(a, e - len(sig)):
+            if all(x is None or raw[i + k] == x for k, x in enumerate(sig)):
+                out_.append(i)
+        return out_
+    h_im2, h_rd = find(list(im2)), find(list(rd))
+    if h_im2 and h_rd:
+        slot = raw[h_im2[0] + 1] | raw[h_im2[0] + 2] << 8
+        # 1단계 이미지가 들어갈 쓰지 않는 섹터(연속 4개, 값이 한 가지로 채워진 것)를 찾는다
+        img, sym = stage_image(start, size, load, exe, slot)
+        nsec = (len(img) + 255) // 256
+        spot = None
+        for s0 in range(1, start - nsec + 1):
+            chunk = raw[s0 * 256:(s0 + nsec) * 256]
+            if len(set(chunk)) == 1 and chunk[0] in (0xFF, 0xE5, 0x00):
+                spot = s0
+                break
+        if spot is None or load + size > STG:
+            log.append('키보드 패치 못 함: 1단계를 둘 빈 섹터가 없거나 본문이 F900 을 넘음')
+        else:
+            raw[spot * 256:spot * 256 + len(img)] = img
+            raw[h_im2[0] + 1:h_im2[0] + 3] = bytes([0x00, VEC >> 8])                  # LD HL,FA00 -> LD A,H / LD I,A  (벡터 표 = FAFF)
+            raw[h_rd[0]:h_rd[0] + 3] = bytes([0xC3, sym['KRD'] & 255, sym['KRD'] >> 8])   # 보조 CPU 읽기 -> KRD
+            b2 = raw[:256]
+            struct.pack_into('<HHHH', b2, 0x12, len(img), STG, STG, 0)
+            struct.pack_into('<H', b2, 0x1E, spot)
+            raw[:256] = b2
+            log.append('패치: 키보드 인터럽트(SPC-1500 키 행렬 -> X1 키 패킷) — 1단계 이미지 %d 바이트를 섹터 %d~%d 에 둠, 게임 핸들러 칸 %04X' % (len(img), spot, spot + nsec - 1, slot))
+    else:
+        log.append('키보드 패치 안 함: X1 키 인터럽트 서명(IM 2 / 보조 CPU 읽기)을 못 찾음')
     open(dst, 'wb').write(bytes(raw))
     log.append('-> %s (%d 바이트)' % (dst, len(raw)))
     return log
