@@ -3,7 +3,9 @@
 X1 IPL 부트 섹터 형식은 SPC-1500 과 같다(+0 = 01, +0E..10 = "SYS", +12 크기, +14 적재, +16 실행, +1E 시작 섹터).
 SPC-1500 IPL 은 "SYS" 가 대문자여야 하므로 고치고, 흔한 X1 관용구를 SPC-1500 용으로 바꾼다:
   - 그래픽 지우기(8255 PC5 로 더블 액세스): PC5 가 이미 1 이면 0->1 에지가 없어 더블 액세스가 안 켜짐 -> 먼저 내렸다 올림
-사용: python x1disk2spc1500.py game.d88|game.2d [out.dsk]"""
+섞인 섹터 크기 디스크(트랙 0 만 256B x 16 이고 나머지는 1024B 등): 앞쪽 표준 트랙의 부트 영역만 고치고 나머지는 그대로 둔 .d88 로 내보낸다
+  (에뮬레이터 FDC 의 D88 직접 모드가 읽음, docs/08 §6.12).
+사용: python x1disk2spc1500.py game.d88|game.2d [out.dsk|out.d88]"""
 import os
 import struct
 import sys
@@ -150,37 +152,67 @@ def stage_image(start, size, load, exe, vec_slot):
 
 
 
+def d88_tracks(d):
+    """D88 -> [(트랙, [(R, N, 데이터 위치, 길이)])] (트랙 위치표 순서)"""
+    out = []
+    for t in range(164):
+        o = struct.unpack_from('<I', d, 0x20 + 4 * t)[0]
+        if not o:
+            continue
+        p = o
+        ns = struct.unpack_from('<H', d, p + 4)[0]
+        secs = []
+        for _ in range(ns):
+            if p + 16 > len(d):
+                raise SystemExit('D88 파일이 잘렸습니다')
+            ln = struct.unpack_from('<H', d, p + 14)[0]
+            secs.append((d[p + 2], d[p + 3], p + 16, ln))
+            p += 16 + ln
+        out.append((t, secs))
+    return out
+
+
+def is_std(t, secs):
+    return t < 80 and len(secs) == 16 and sorted(s[0] for s in secs) == list(range(1, 17)) and all(s[1] == 1 and s[3] == 256 for s in secs)
+
+
 def read_raw(path):
+    """(원시 이미지, D88 정보). 균일 256B x 16 이면 정보 None.
+    섞인 D88(1024B 섹터 등)이면 앞쪽의 표준 트랙만 원시로 주고, (원본 바이트, {논리 섹터: 파일 위치}) 를 같이 돌려준다 —
+    부트 섹터와 IPL 이 읽는 본문은 표준 트랙 안에 있으므로 그 부분만 고치면 된다."""
     d = open(path, 'rb').read()
-    if path.lower().endswith('.d88'):
-        offs = [struct.unpack_from('<I', d, 0x20 + 4 * i)[0] for i in range(164)]
-        raw = bytearray(b'\xE5' * (80 * 16 * 256))
-        n = 0
-        for t, o in enumerate(offs):
-            if not o:
-                continue
-            p = o
-            secs = 0
-            while p + 16 <= len(d):
-                c, h, r, nn, ns, dens, dd, st = struct.unpack_from('<BBBBHBBB', d, p)
-                ln = struct.unpack_from('<H', d, p + 14)[0]
-                if ln != 256 or not 1 <= r <= 16 or t >= 80:
-                    raise SystemExit('이 도구는 256바이트 x 16섹터 표준 디스크만 지원합니다 (트랙 %d R=%d 길이 %d)' % (t, r, ln))
-                raw[(t * 16 + r - 1) * 256:(t * 16 + r) * 256] = d[p + 16:p + 16 + ln]
-                p += 16 + ln
-                secs += 1
-                if secs >= ns:
-                    break
-            n = max(n, t + 1)
-        return bytes(raw[:n * 16 * 256])
-    if len(d) % 4096:
-        raise SystemExit('원시 디스크 크기가 이상합니다: %d' % len(d))
-    return d
+    if not path.lower().endswith('.d88'):
+        if len(d) % 4096:
+            raise SystemExit('원시 디스크 크기가 이상합니다: %d' % len(d))
+        return d, None
+    trks = d88_tracks(d)
+    raw = bytearray(b'\xE5' * (80 * 16 * 256))
+    smap = {}
+    n = 0
+    for t, secs in trks:
+        if t != n or not is_std(t, secs):
+            break
+        for r, _, fo, _ in secs:
+            raw[(t * 16 + r - 1) * 256:(t * 16 + r) * 256] = d[fo:fo + 256]
+            smap[t * 16 + r - 1] = fo
+        n = t + 1
+    if n == 0:
+        raise SystemExit('트랙 0 이 표준(256바이트 x 16섹터)이 아닙니다 — 부트 섹터를 못 찾음')
+    mixed = n != len(trks)
+    return bytes(raw[:n * 16 * 256]), ((bytearray(d), smap) if mixed else None)
+
+
+def mixed_d88(path):
+    return read_raw(path)[1] is not None
 
 
 def convert(src, dst):
-    raw = bytearray(read_raw(src))
+    rawb, d88 = read_raw(src)
+    raw = bytearray(rawb)
+    orig = bytes(raw)
     log = []
+    if d88:
+        log.append('섞인 섹터 크기 디스크: 표준 트랙 %d 개(%d 섹터)만 고치고 나머지는 그대로 둔 D88 로 내보냄' % (len(raw) // 4096, len(raw) // 256))
     b = raw[:256]
     if b[0] != 1 or bytes(b[0x0E:0x11]).upper() != b'SYS':
         raise SystemExit('X1 부팅 디스크가 아닙니다 (부트 섹터 머리 %s)' % bytes(b[:0x20]).hex(' '))
@@ -251,6 +283,12 @@ def convert(src, dst):
             log.append('패치: 키보드 인터럽트(SPC-1500 키 행렬 -> X1 키 패킷) — 1단계 이미지 %d 바이트를 섹터 %d~%d 에 둠, 게임 핸들러 칸 %04X' % (len(img), spot, spot + nsec - 1, slot))
     else:
         log.append('키보드 패치 안 함: X1 키 인터럽트 서명(IM 2 / 보조 CPU 읽기)을 못 찾음')
+    if d88:
+        out, smap = d88
+        for idx, fo in smap.items():
+            if raw[idx * 256:(idx + 1) * 256] != orig[idx * 256:(idx + 1) * 256]:
+                out[fo:fo + 256] = raw[idx * 256:(idx + 1) * 256]
+        raw = out
     open(dst, 'wb').write(bytes(raw))
     log.append('-> %s (%d 바이트)' % (dst, len(raw)))
     return log
@@ -261,7 +299,8 @@ def main():
         print(__doc__)
         return 1
     src = sys.argv[1]
-    dst = sys.argv[2] if len(sys.argv) > 2 else os.path.splitext(src)[0] + '_spc1500.dsk'
+    mixed = src.lower().endswith('.d88') and mixed_d88(src)
+    dst = sys.argv[2] if len(sys.argv) > 2 else os.path.splitext(src)[0] + ('_spc1500.d88' if mixed else '_spc1500.dsk')
     for line in convert(src, dst):
         print(line)
     return 0
