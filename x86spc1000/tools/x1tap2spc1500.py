@@ -194,8 +194,8 @@ def block_bits(data, header):
     return bits
 
 
-def tape_bits(files, stage_data=None):
-    """files = [(X1 헤더 128바이트, 본문)]. 테이프 = [FCB 블록][부트스트랩 128바이트][본문들...]"""
+def tape_bits(files, stage_data=None, chain=(), keys_block=None):
+    """files = [(X1 헤더 128바이트, 본문)]. 테이프 = [FCB 블록][부트스트랩 128바이트][본문들...][연쇄 적재: (머리 32바이트 블록, 본문 블록) 들]"""
     ents = [(h[0x14] | h[0x15] << 8, len(b)) for h, b in files]
     exe = files[0][0][0x16] | files[0][0][0x17] << 8
     bits = '0' * 22000                                  # 실제 SAVE 가 내는 것과 같은 길이의 0 비트 리더
@@ -204,6 +204,11 @@ def tape_bits(files, stage_data=None):
     if stage_data:
         bits += block_bits(stage_data, False) + '0' * 11000
     for hdr, body in files:
+        bits += block_bits(body, False) + '0' * 11000
+    for n, (hdr, body) in enumerate(chain):              # 연쇄 적재 파일: 적재기가 머리 32바이트 → (첫 파일은 키 루틴 덩어리) → 본문 순으로 읽음
+        bits += block_bits(bytes(hdr[:0x20]), False) + '0' * 11000
+        if n == 0 and keys_block:
+            bits += block_bits(keys_block, False) + '0' * 11000
         bits += block_bits(body, False) + '0' * 11000
     return bits
 
@@ -223,6 +228,137 @@ def kbd_packet(body):
     b[rd:rd + len(read_sig)] = bytes([0xCD, sym['KRD'] & 255, sym['KRD'] >> 8, 0xC9]) + bytes(len(read_sig) - 4)
     print('  X1 키 패킷 읽기(%04X) → KRD, IM 2 표(%04X) → %04X 으로' % (rd, slot, DISKC.VEC & 0xFF00))
     return bytes(b), img
+
+
+# 연쇄 적재 테이프: 첫 파일(적재기)이 자기 안의 X1 카세트 라이브러리(MB 없이 8255 포트 B bit1 을 직접 재는 루틴)로 다음 파일을 읽어 같은 주소 0100 에 덮어쓴다 (castle).
+# SPC-1500 은 펄스 폭이 달라 그 루틴이 못 읽으므로, 라이브러리의 "머리 읽기"(A=4)·"본문 읽기"(A=8) 진입점을 IPL ROM 의 블록 읽기(21B0) 호출로 바꾸고,
+# 테이프에는 [머리 앞 32바이트 블록][본문 블록] 을 파일마다 뒤에 이어 붙인다 (적재기가 HL=주소, BC=길이 로 부름).
+CHAIN_ENT = bytes.fromhex('3E04 1802 3E08 D557 F3CD 08F3'.replace(' ', ''))     # LD A,4 / JR +2 / LD A,8 / PUSH DE / LD D,A / DI / CALL F308
+CHAIN_COPY = [0x21, None, None, 0x11, None, None, 0x01, None, None, 0xED, 0xB0]    # LD HL,원본 / LD DE,복사 위치 / LD BC,길이 / LDIR
+
+
+def chain_patch(body, load, keys=None):
+    """첫 파일 body 안에서 연쇄 적재 라이브러리를 찾아 읽기 진입점 두 개를 IPL 블록 읽기로 바꾼다. 찾으면 (새 본문, 진입점 주소, 스텁 길이, 본문 안 위치) 아니면 None
+    keys = (주소, 길이): 머리(32바이트) 읽기 직후 테이프의 다음 블록을 그 주소에 더 읽는다 — 이 시점은 적재기의 초기화가 끝난 뒤라 게임이 맨 위 메모리를 덮어쓰기 전에 올림"""
+    b = bytearray(body)
+    ent = bytes(b).find(CHAIN_ENT)
+    if ent < 0:
+        return None
+    rt = None
+    for i in range(len(b) - len(CHAIN_COPY)):
+        if all(c is None or b[i + k] == c for k, c in enumerate(CHAIN_COPY)):
+            src, dst, ln = b[i + 1] | b[i + 2] << 8, b[i + 4] | b[i + 5] << 8, b[i + 7] | b[i + 8] << 8
+            a = load + ent
+            if src <= a < src + ln:
+                rt = dst + (a - src)
+                break
+    if rt is None:
+        return None
+    src_s = """
+        JR S
+        NOP
+        NOP
+        JR S
+S:      LD (SAVSP),SP
+        LD A,(SAVSP+1)
+        CP 0x80
+        JR NC,HI
+        LD SP,0xFF80
+HI:     DI
+        LD (SAVBC),BC
+        PUSH HL
+        PUSH BC
+        LD BC,0x1A01
+        IN A,(C)
+        AND 1
+        CALL NZ,MTOG
+        LD BC,0x1D00
+        OUT (C),A
+        POP BC
+        POP HL
+        CALL 0x21B0
+        DI
+@EXTRA
+DONE:   LD BC,0x1E00
+        OUT (C),A
+        LD BC,0x1A01
+        IN A,(C)
+        AND 1
+        CALL Z,MTOG
+        LD SP,(SAVSP)
+        XOR A
+        RET
+MTOG:   LD BC,0x1C00
+        LD A,0x0F
+        OUT (C),A
+        LD BC,0x1B00
+        IN A,(C)
+        OR 0x80
+        OUT (C),A
+        AND 0x7F
+        OUT (C),A
+        RET
+SAVSP:  DW 0
+SAVBC:  DW 0
+"""
+    extra = ''
+    if keys:                                             # 머리(BC=0020) 읽기 직후 다음 블록을 keys 주소에 더 읽음
+        extra = """        LD BC,(SAVBC)
+        LD A,B
+        OR A
+        JR NZ,DONE
+        LD A,C
+        CP 0x20
+        JR NZ,DONE
+        LD HL,0x%04X
+        LD BC,0x%04X
+        CALL 0x21B0
+        DI
+""" % keys
+    src_s = src_s.replace('@EXTRA', extra)
+    code, sym = asm(src_s, rt)
+    if len(code) > 0xFC:
+        return None
+    b[ent:ent + len(code)] = code
+    return bytes(b), rt, len(code), ent
+
+
+SEND2 = bytes.fromhex('01011A57ED78E64020FA010019ED51C9')       # LD BC,1A01 / LD D,A / IN A,(C) / AND 40 / JR NZ / LD BC,1900 / OUT (C),D / RET   (castle 의 런타임 라이브러리)
+RECV2 = bytes.fromhex('01011AED78E62020FA010019ED78C9')         # LD BC,1A01 / IN A,(C) / AND 20 / JR NZ / LD BC,1900 / IN A,(C) / RET
+LIBJT = bytes.fromhex('C351AFC331B0')                           # 런타임 라이브러리 점프표(AF20 ...)
+
+
+KEYS_RT = 0xA840         # castle: 게임 스택(A800 에서 아래로 자람) 위, 라이브러리(AC00~) 아래의 빈 자리 — 쓰기 지도(--wrmap)로 게임이 안 쓰는 것을 확인. FF00 은 게임이 시작 때 덮어씀(확인함)
+
+
+def lib_keys(body):
+    """castle 형: 런타임 라이브러리(파일 안 이미지가 부팅 때 옮겨져 AF20~ 에 올라감)의 X1 보조 CPU '보내기'·'받기'를 SPC-1500 키 행렬 읽기 루틴(KEYS_RT)으로 연결.
+    키 루틴은 라이브러리 안(점프표 앞 영 구간 AEB0 이나 연쇄 적재기 자리 F133)에 두면 게임이 변수로 쓰다가 덮어써서(확인함) 맨 위 FF00 에 둔다.
+    돌려주는 값: (새 본문, 키 루틴 바이트열) | None"""
+    import x1flop_patch as FLP
+    b = bytearray(body)
+    s2, r2 = bytes(b).find(SEND2), bytes(b).find(RECV2)
+    if bytes(b).find(LIBJT) < 0 or s2 < 0 or r2 < 0:
+        return None
+    code, sym = FLP.poll_code(KEYS_RT, FLP.POLL_KEYS_DIGITS)
+    b[s2:s2 + 3] = bytes([0xC3, sym['GSEND'] & 255, sym['GSEND'] >> 8])
+    b[r2:r2 + 3] = bytes([0xC3, sym['GRECV'] & 255, sym['GRECV'] >> 8])
+    # 글자 쓰기 루틴이 범위 밖 좌표(게임이 계산한 엉뚱한 줄)로 BC 를 만들면 X1 에서는 없는 포트라 무해하지만 SPC-1500 에서는 1D00(ROM 선택) 등을 건드림 →
+    # BC 의 위쪽 바이트를 20~3F 로 눌러 줌. 자리는 옛 '보내기' 루틴의 남은 13바이트(점프 뒤).
+    pc = bytes(b).find(bytes.fromhex('2630 19 44 4D 3A14B1'.replace(' ', '')))   # LD H,30 / ADD HL,DE / LD B,H / LD C,L / LD A,(B114)
+    if pc >= 0 and os.environ.get('X1_CLAMP'):           # 시험 결과 게임이 더 일찍 망가져(스택이 0038 로) 기본은 끔
+        pass
+    if pc >= 0 and os.environ.get('X1_CLAMP'):
+        jt = bytes(b).find(LIBJT)
+        delta = 0xAF20 - (0x100 + jt)                    # 파일 주소 → 런타임 주소 (점프표 = AF20; 적재 주소 0100 가정)
+        clamp_off = s2 + 3
+        clamp_rt = 0x100 + clamp_off + delta
+        clamp = bytes([0x7C, 0xE6, 0x3F, 0xF6, 0x20, 0x47, 0x4D, 0x3A, 0x14, 0xB1, 0xC9])   # LD A,H / AND 3F / OR 20 / LD B,A / LD C,L / LD A,(B114) / RET
+        b[clamp_off:clamp_off + len(clamp)] = clamp
+        b[pc + 3:pc + 8] = bytes([0xCD, clamp_rt & 255, clamp_rt >> 8, 0x00, 0x00])
+        print('  글자 쓰기 루틴의 BC 를 20~3F 쪽으로 눌러 줌(범위 밖 좌표가 1D00 ROM 선택 등을 건드리지 않게)')
+    print('  런타임 라이브러리의 X1 보조 CPU 키 읽기 → SPC-1500 키 행렬 (키 루틴 %d 바이트를 %04X 에, 테이프의 별도 덩어리)' % (len(code), KEYS_RT))
+    return bytes(b), code
 
 
 def safe_rules(body, im2=True):
@@ -256,6 +392,8 @@ def main():
         k = argv.index('--ank8')
         ank8 = argv[k + 1]
         del argv[k:k + 2]
+    crtc200 = '--crtc200' in argv                       # X1 그래픽(200줄·글자줄당 8줄)을 그리는 게임: 시작 전에 CRTC R9 = 7(글자 한 줄 8줄)로
+    argv = [x for x in argv if x != '--crtc200']
     a = [x for x in argv if not x.startswith('--')]
     if not a:
         print(__doc__)
@@ -289,6 +427,28 @@ def main():
             body, nim2 = safe_rules(body, im2=not kb)
             need_vec = need_vec or (nim2 > 0 and not kb)
         out.append((bytes(hdr), body))
+    irq38 = False
+    keys_code = None
+    chain = []
+    if len(out) >= 2:                                    # 첫 파일이 연쇄 적재기면 나머지 파일은 부팅 때 올리지 않고 테이프 뒤쪽에 이어 붙임
+        b0 = out[0][1]
+        lk = lib_keys(b0)                                # 런타임 라이브러리형 X1 키 읽기(castle)
+        if lk:
+            b0, keys_code = lk
+            irq38 = True
+        cp = chain_patch(b0, out[0][0][0x14] | out[0][0][0x15] << 8, (KEYS_RT, len(keys_code)) if keys_code else None)
+        if cp:
+            body0, rt, stub_len, ent = cp
+            out[0] = (out[0][0], body0)
+            chain = out[1:]
+            out = out[:1]
+            print('연쇄 적재 테이프: 첫 파일의 X1 카세트 읽기(%04X)를 IPL 블록 읽기로 바꾸고 나머지 %d 파일은 테이프 뒤에 이어 붙임' % (rt, len(chain)))
+    if irq38:                                            # EI 한 채 도는 게임: SPC-1500 의 60Hz IRQ(IM 0/1 모두 RST 38)가 게임 쪽 0038(엉뚱한 자료)로 뛰지 않게 EI/RETI 를 둠
+        h = bytearray(out[0][0])
+        h[0x12:0x14] = struct.pack('<H', 3)
+        h[0x14:0x16] = struct.pack('<H', 0x0038)
+        out.append((bytes(h), bytes([0xFB, 0xED, 0x4D])))
+        print('0038 에 EI/RETI 를 넣음 (60Hz IRQ 안전)')
     if used_kbd:
         kblk, ktab, ksym = keyboard_block()           # ARROW_DIGITS 가 정해진 뒤 표를 다시 만듦
         for addr, data in ((KTAB, ktab), (KVEC, kblk)):
@@ -316,8 +476,19 @@ def main():
             raise SystemExit('ank8.rom 이 2048바이트보다 작습니다')
         stage = pcg_stage(font)
         print('X1 ANK 8x8 글꼴(%s)을 PCG 에 올리는 단계를 넣음' % ank8)
+    if crtc200 and stage is None:
+        stage = asm('''
+        LD BC,0x1800
+        LD A,9
+        OUT (C),A
+        INC C
+        LD A,7
+        OUT (C),A
+        RET
+''', STAGE)[0]
+        print('CRTC R9 = 7(8줄 글자) 단계를 넣음')
     dst = a[1] if len(a) > 1 else os.path.splitext(src)[0] + '_spc1500.tap'
-    open(dst, 'wb').write(tape_bits(out, stage).encode('ascii'))
+    open(dst, 'wb').write(tape_bits(out, stage, chain, keys_code if chain else None).encode('ascii'))
     print('->', dst)
     return 0
 

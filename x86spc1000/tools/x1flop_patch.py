@@ -128,6 +128,7 @@ POLL_LEN = 112       # 본문 끝의 쓰지 않는 영 구간에 둘 키 루틴 
 POLL_KEYS = [(1, 0x04, 0x20), (1, 0x08, 0x0D), (3, 0x04, 0x1B), (0, 0x10, 0x03), (4, 0x08, 0x0C),
              (3, 0x02, 0x1E), (4, 0x02, 0x1F), (2, 0x02, 0x1D), (1, 0x02, 0x1C),
              (1, 0x80, 0x31), (2, 0x80, 0x32), (3, 0x80, 0x33), (7, 0x80, 0x37), (8, 0x80, 0x38), (9, 0x80, 0x39)]
+POLL_KEYS_DIGITS = [k for k in POLL_KEYS if k[2] != 0x0C] + [(4, 0x80, 0x34), (5, 0x80, 0x35), (6, 0x80, 0x36)]   # castle 용: 홈 대신 숫자 4 5 6
 
 POLL_SRC = """GSEND:  CP 0xE6
         RET NZ
@@ -171,10 +172,10 @@ GTAB:
 """
 
 
-def poll_code(base):
+def poll_code(base, keys=None):
     """폴링형 키 읽기 게임용 작은 루틴 (GSEND: E6 를 받으면 눌린 키를 찾아 둠, GRECV: 두 번 불리면 상태 FF, 키 코드). (코드, 기호)"""
     from z80asm_mini import asm
-    tab = ''.join('        DB 0x%02X,0x%02X,0x%02X\n' % k for k in POLL_KEYS) + '        DB 0xFF\n'
+    tab = ''.join('        DB 0x%02X,0x%02X,0x%02X\n' % k for k in (keys or POLL_KEYS)) + '        DB 0xFF\n'
     code, sym = asm(POLL_SRC + tab, base)
     return bytes(code), sym
 

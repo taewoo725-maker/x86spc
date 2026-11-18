@@ -44,14 +44,16 @@ static void iow_add(uint16_t pc, uint16_t port, uint8_t v)
 }
 static void on_io(void *u, int w, uint16_t port, uint8_t v)
 {
-    if (w && iow_from >= 0 && (int)((Spc15 *)u)->frame_count >= iow_from && (int)((Spc15 *)u)->frame_count <= iow_to) iow_add(((Spc15 *)u)->cpu.pc, port, v);
+    if (w && iow_from >= 0 && (int)((Spc15 *)u)->frame_count >= iow_from && (int)((Spc15 *)u)->frame_count <= iow_to && (!getenv("IOWHI") || (port >> 8) == (unsigned)strtoul(getenv("IOWHI"), 0, 16))) iow_add(((Spc15 *)u)->cpu.pc, port, v);
     ring[ring_n++ & 63].w = w; ring[(ring_n - 1) & 63].port = port; ring[(ring_n - 1) & 63].v = v;
     if (io_count < io_limit) { printf("  io %s %04X %02X pc=%04X\n", w ? "W" : "R", port, v, ((Spc15 *)u)->cpu.pc); io_count++; }
 }
 static int mw_lo = -1, mw_hi, mw_count;
+static int wrmap_from = -1, wrmap_now; static uint8_t wrmap[65536];     /* --wrmap 시작프레임: 그 프레임부터 쓰여진 주소 표시 → 끝에 '한 번도 안 쓴 영 구간' 출력 */
 static void on_mem(void *u, uint16_t a, uint8_t v, uint16_t pc)
 {
     (void)u;
+    if (wrmap_from >= 0 && wrmap_now >= wrmap_from) wrmap[a] = 1;
     if (a >= mw_lo && a <= mw_hi && v != 0 && mw_count < 24) {                  /* 0 쓰기(RAM 지우기)는 건너뜀 */ printf("  memwrite %04X <- %02X  by pc=%04X\n", a, v, pc); mw_count++; }
 }
 static void dump_ring(void)
@@ -84,6 +86,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--diskb") && i + 1 < argc) diskb = argv[++i];         /* 드라이브 B 에 디스크 이미지 */
         else if (!strcmp(argv[i], "--fddtrace")) fddtrace = 1;        else if (!strcmp(argv[i], "--type") && i + 1 < argc) type_text = argv[++i];
         else if (!strcmp(argv[i], "--typeat") && i + 1 < argc) type_frame = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--wrmap") && i + 1 < argc) { wrmap_from = atoi(argv[++i]); if (mw_lo < 0) { mw_lo = 0x10000; mw_hi = 0; } }
         else if (!strcmp(argv[i], "--wwatch") && i + 1 < argc) { unsigned a, b; int k = sscanf(argv[++i], "%x-%x", &a, &b); if (k >= 1) { mw_lo = (int)a; mw_hi = k == 2 ? (int)b : (int)a; } }
         else if (!strcmp(argv[i], "--ramdump") && i + 1 < argc) { unsigned a, l; if (sscanf(argv[++i], "%x:%u", &a, &l) == 2) { dump_addr = a; dump_len = (int)l; } }
         else if (!strcmp(argv[i], "--joy") && i + 1 < argc && njoy < 16) { unsigned m; int f, h = 20; if (sscanf(argv[++i], "%x@%d+%d", &m, &f, &h) >= 2) { joyp[njoy].mask = m; joyp[njoy].frame = f; joyp[njoy].hold = h; njoy++; } }
@@ -136,6 +139,7 @@ int main(int argc, char **argv)
                 if (f == press[k].frame + press[k].hold) spc15_key(&s, press[k].row, press[k].bit, 0);
             }
             for (int k = 0; k < njoy; k++) { if (f == joyp[k].frame) s.joy |= (uint8_t)joyp[k].mask; if (f == joyp[k].frame + joyp[k].hold) s.joy &= (uint8_t)~joyp[k].mask; }
+            wrmap_now = f;
             uint64_t target = s.frame_count + 1;
             while (s.frame_count < target) {
                 { static uint16_t prev; int d = (int)s.cpu.pc - (int)prev; if (d < 0 || d > 4) { br[br_n & 31][0] = prev; br[br_n & 31][1] = s.cpu.pc; br_n++; } prev = s.cpu.pc; }
@@ -148,6 +152,8 @@ int main(int argc, char **argv)
                   pcs[pn++ & 8191] = s.cpu.pc; }
                 if (s.cpu.pc == (uint16_t)watch) { if (hits == (getenv("WATCHHIST") ? atoi(getenv("WATCHHIST")) : 1)) { printf("  last control transfers (from -> to):"); for (unsigned i = br_n > 32 ? br_n - 32 : 0; i < br_n; i++) printf(" %04X>%04X", br[i & 31][0], br[i & 31][1]); printf("\n"); } if (hits >= (getenv("WATCHSKIP") ? atoi(getenv("WATCHSKIP")) : 0) && hits < (getenv("WATCHSKIP") ? atoi(getenv("WATCHSKIP")) : 0) + (getenv("WATCHN") ? atoi(getenv("WATCHN")) : 12)) printf("  watch %04X hit #%d at frame %d sp=%04X AF=%04X BC=%04X DE=%04X HL=%04X ret=%02X%02X ram_sel=%d cpu-sees@pc=%02X %02X %02X %02X\n", watch, hits + 1, f, s.cpu.sp.w, s.cpu.af.w, s.cpu.bc.w, s.cpu.de.w, s.cpu.hl.w, s.ram[(s.cpu.sp.w + 1) & 0xFFFF], s.ram[s.cpu.sp.w], s.ram_sel, s.cpu.mem_read(s.cpu.ctx, (uint16_t)watch), s.cpu.mem_read(s.cpu.ctx, (uint16_t)(watch + 1)), s.cpu.mem_read(s.cpu.ctx, (uint16_t)(watch + 2)), s.cpu.mem_read(s.cpu.ctx, (uint16_t)(watch + 3))); if (hits == 1) dump_ring(); hits++; }
                 spc15_step(&s);
+                if (getenv("WATCHRAM")) { static int pr = 1, n; if (s.ram_sel != pr && f >= atoi(getenv("WATCHRAM")) && n < 8) { printf("  ram_sel %d->%d at frame %d, pc now %04X sp=%04X BC=%04X DE=%04X HL=%04X AF=%04X\n", pr, s.ram_sel, f, s.cpu.pc, s.cpu.sp.w, s.cpu.bc.w, s.cpu.de.w, s.cpu.hl.w, s.cpu.af.w); if (n == 0) { printf("  last control transfers:"); for (unsigned i = br_n > 32 ? br_n - 32 : 0; i < br_n; i++) printf(" %04X>%04X", br[i & 31][0], br[i & 31][1]); printf("\n"); } n++; } pr = s.ram_sel; }
+                if (getenv("WATCHIFF")) { static int pi, n; if (s.cpu.iff1 && !pi && f >= (getenv("WATCHIFF_FROM") ? atoi(getenv("WATCHIFF_FROM")) : 0) && n < atoi(getenv("WATCHIFF"))) { printf("  iff1 0->1 at frame %d, pc now %04X, previous instruction near %04X\n", f, s.cpu.pc, (unsigned)(s.cpu.pc - 1) & 0xFFFF); n++; } pi = s.cpu.iff1; }
             }
         }
         printf("watch %04X total hits: %d\n", watch, hits);
@@ -207,6 +213,17 @@ int main(int argc, char **argv)
     if (tail) {
         dump_ring();
         if (br_n) { printf("  last control transfers:"); for (unsigned i = br_n > 24 ? br_n - 24 : 0; i < br_n; i++) printf(" %04X>%04X", br[i & 31][0], br[i & 31][1]); printf("\n"); }
+    }
+    if (wrmap_from >= 0 && getenv("WRMAPQ")) {           /* WRMAPQ=시작-끝(16진수): 그 구간에서 쓰인 주소 개수·첫 주소 */
+        unsigned q0 = 0, q1 = 0; sscanf(getenv("WRMAPQ"), "%x-%x", &q0, &q1); int n = 0; int first = -1;
+        for (unsigned a = q0; a <= q1 && a < 0x10000; a++) if (wrmap[a]) { n++; if (first < 0) first = (int)a; }
+        printf("wrmapq %04X-%04X written %d first %04X\n", q0, q1, n, first < 0 ? 0 : first);
+    }
+    if (wrmap_from >= 0) {                               /* --wrmap 결과: 쓰이지 않았고 지금도 0 인 112 바이트 이상 구간 */
+        int a = 0;
+        while (a < 0x10000) {
+            if (!wrmap[a] && s.ram[a] == 0) { int b = a; while (b < 0x10000 && !wrmap[b] && s.ram[b] == 0) b++; if (b - a >= 112) printf("wrmap free %04X..%04X (%d)\n", a, b - 1, b - a); a = b; } else a++;
+        }
     }
     for (int k = 0; k < iow_n; k++) {                    /* --iowin 결과: pc 별 포트 쓰기 요약 */
         printf("iow pc=%04X ports %04X..%04X n=%u vals:", iow[k].pc, iow[k].lo, iow[k].hi, iow[k].n);
