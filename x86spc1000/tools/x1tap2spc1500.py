@@ -38,7 +38,8 @@ def keyboard_block():
                     'KANYE:   POP DE' + NL + '         POP BC'))      # 눌린 키가 하나도 없으면 마지막 키를 지움
     ok = ok.replace('OFKEY:   AND 0x0F', 'OFKEY:   JR ODONE' + NL + 'OFK0:    AND 0x0F')
     wrap = ('KIRQ:    LD (' + hex(KSP) + '),SP' + NL + '         LD SP,0xF580' + NL + '         PUSH AF' + NL + '         PUSH BC' + NL + '         PUSH DE' + NL + '         PUSH HL' + NL + '         CALL KSCAN' + NL +
-            '         POP HL' + NL + '         POP DE' + NL + '         POP BC' + NL + '         POP AF' + NL + '         LD SP,(' + hex(KSP) + ')' + NL + '         EI' + NL + '         RETI' + NL)   # 게임 스택 아래를 건드리지 않게 전용 스택
+            '         POP HL' + NL + '         POP DE' + NL + '         POP BC' + NL + '         POP AF' + NL + '         LD SP,(' + hex(KSP) + ')' + NL + '         EI' + NL + '         RETI' + NL +
+            'KCLR:    IN A,(C)' + NL + '         LD BC,0x1A03' + NL + '         LD A,0x0A' + NL + '         OUT (C),A' + NL + '         EI' + NL + '         RET' + NL)   # 게임 스택 아래를 건드리지 않게 전용 스택
     code, sym = asm(wrap + ks + nk + ok, KCODE)
     assert KCODE + len(code) <= 0xF700, len(code)
     blk = bytes([sym['KIRQ'] & 255, sym['KIRQ'] >> 8]) + code            # F5FF 부터: 벡터(2) + 코드
@@ -52,7 +53,11 @@ def patch_bat(body, sym):
     body = bytearray(body)
     if not (len(body) > 0xC05 and body[0xBFE:0xC02] == bytes([1, 0, 0, 0xF3]) and body[0x1FE:0x201] == bytes([0x21, 0x50, 0x00]) and body[0x1D7:0x1DA] == bytes([1, 1, 0x1A]) and body[0xB40] == 0xC5):
         return None
-    body[0xBFF], body[0xC00] = 0x00, 0x20                 # 화면 지우기: I/O 0000 부터 쓰던 것을 2000 부터
+    # 그래픽 지우기: 8255 PC5 를 올려 '더블 액세스'(포트 0000~3FFF 쓰기 = 그래픽 3면에 같이 씀)를 켠다. 더블 액세스 중 8255 쓰기는 8255 에 안 닿고(MAME 와 같음)
+    # I/O 읽기가 해제하므로, 끝의 IN 뒤에 PC5 를 내리는 쓰기를 해야 다음 지우기 때 0->1 에지가 생긴다. 또 BSR 과 DI 사이에 인터럽트(키 스캔의 IN)가 끼면 해제되므로 DI 를 앞으로.
+    assert body[0xBF4:0xC02] == bytes([1, 3, 0x1A, 0x3E, 0x0B, 0xED, 0x79, 0x3D, 0xED, 0x79, 1, 0, 0, 0xF3]) and body[0xC53:0xC57] == bytes([0xED, 0x78, 0xFB, 0xC9])
+    body[0xBF4:0xC02] = bytes([0xF3, 1, 3, 0x1A, 0x3E, 0x0A, 0xED, 0x79, 0x3C, 0xED, 0x79, 1, 0, 0])   # DI; PC5 내림(0A) -> 올림(0B): 반드시 0->1 에지가 생기게
+    body[0xC53:0xC57] = bytes([0xC3, sym['KCLR'] & 255, sym['KCLR'] >> 8, 0])
     body[0x1D7:0x1DA] = bytes([0xC3, 0xEE, 0x01])        # 보조 CPU 비우기 대기 건너뜀
     body[0xB40] = 0xC9                                    # 보조 CPU 명령 보내기 = 즉시 반환
     body[0x1FF:0x201] = bytes([0x00, KVEC >> 8])           # IM 2 의 I 레지스터 = F5 (LD HL,0050 -> LD HL,F500; 뒤의 LD A,H / LD I,A 가 씀)
