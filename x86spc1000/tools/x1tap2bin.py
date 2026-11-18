@@ -102,6 +102,21 @@ def read_block(s, start, zeros, ones, nbytes):
     return bytes(data[:nbytes]), cnt == chk, cnt, chk
 
 
+def files(path):
+    """테이프의 모든 파일: [(헤더 128바이트, 본문, 본문체크섬OK)]"""
+    s = pulses(load_bits(path))
+    pil = list(find_pilots(s))
+    out = []
+    i = 0
+    while i + 1 < len(pil):
+        hdr, _, _, _ = read_block(s, *pil[i], 128)
+        size = hdr[0x12] | hdr[0x13] << 8
+        body, ok, _, _ = read_block(s, *pil[i + 1], size)
+        out.append((hdr, body, ok))
+        i += 2
+    return out
+
+
 def main():
     if len(sys.argv) < 3:
         print(__doc__)

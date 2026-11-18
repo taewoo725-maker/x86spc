@@ -1,51 +1,165 @@
 #!/usr/bin/env python3
-"""X1 카세트 .tap -> SPC-1500 부팅 디스크(.dsk, 320KB 원시 섹터 순서).
-.tap 을 x1tap2bin 으로 풀어서, 0x8000 에 올라가는 작은 시작 코드(램 선택 → 0번지로 복사 → JP 적재/실행주소)와 함께 부트 섹터에 싣는다.
-사용: python x1tap2spc1500.py game.tap out.dsk"""
-import struct, sys, os
+"""X1 카세트(.tap/.wav) -> SPC-1500 카세트 이미지(.tap, 바이트 하나 = 비트 하나 '0'/'1').
+
+X1 와 SPC-1500 의 테이프 논리 형식은 같다(IPL ROM 로더 비교): 블록 = 파일럿(0 을 N 개, 1 을 N+2 개; 헤더 N=40, 본문 N=20)
+ + (8비트 MSB 먼저 + 뒤따르는 펄스 1개) x 바이트 + 1 인 비트 수(16비트, 상위 먼저). 헤더 128바이트: +0 종류, +1.. 이름, +0x12 크기, +0x14 적재, +0x16 실행.
+다른 것은 펄스 폭뿐이므로, 풀어낸 바이트로 SPC-1500 비트열을 다시 만들면 SPC-1500 의 카세트 시스템(부팅 메뉴 C)이 읽는다.
+사용: python x1tap2spc1500.py game.tap [out.tap]   (--dsk out.dsk 는 옛 방식: 부팅 디스크)"""
+import os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import x1tap2bin as T
+from z80asm_mini import asm
+import x1cpm2spc1500 as CPM
+
+
+def apply_patches(name, load, body, sym):
+    """알려진 게임 패치 (바이트 서명이 맞을 때만). 패치했으면 바뀐 본문, 아니면 None"""
+    return patch_bat(body, sym)
+
+
+KCODE = 0xF600           # 키 스캔 코드 / 표 / 변수 (X1 게임 본문 끝과 IPL 변수(F800~) 사이)
+KVEC = 0xF6FF            # IM 2 벡터 표(I=F6, 버스 값 FF): 키 스캔 인터럽트 핸들러 주소
+KTAB = 0xF710
+KPREV = 0xF7B0
+KCAPS = 0xF7BA
+
+
+def keyboard_block():
+    """SPC-1500 키 행렬을 읽어 게임의 키 링버퍼(0B0F 가 쓰는 것)에 ASCII 를 넣는 코드. X1 CP/M 변환기의 키 스캔과 같은 코드."""
+    src = dict(CPM.BLOCKS)
+    NL = chr(10)
+    ks = src['KSCAN'].replace('0xFEA0', hex(KPREV)).replace('LD HL,(0xEA66)' + NL, '')
+    nk = src['NEWK']
+    ok = src['ONEK'].replace('0xFEAA', hex(KCAPS)).replace('LD H,0xFE', 'LD H,0x%02X' % (KTAB >> 8)).replace('CALL 0xF69D', 'CALL 0x0B0F')
+    ok = ok.replace('OFKEY:   AND 0x0F', 'OFKEY:   JR ODONE' + NL + 'OFK0:    AND 0x0F')
+    wrap = ('KIRQ:    PUSH AF' + NL + '         PUSH BC' + NL + '         PUSH DE' + NL + '         PUSH HL' + NL + '         CALL KSCAN' + NL +
+            '         POP HL' + NL + '         POP DE' + NL + '         POP BC' + NL + '         POP AF' + NL + '         EI' + NL + '         RETI' + NL)
+    code, sym = asm(wrap + ks + nk + ok, KCODE)
+    assert KCODE + len(code) <= KVEC, len(code)
+    blk = bytearray(KCAPS + 1 - KCODE)
+    blk[:len(code)] = code
+    blk[KVEC - KCODE] = sym['KIRQ'] & 255
+    blk[KVEC + 1 - KCODE] = sym['KIRQ'] >> 8
+    blk[KTAB - KCODE:KTAB - KCODE + 160] = CPM.key_table()
+    return bytes(blk), sym
+
+
+def patch_bat(body, sym):
+    """'BAT' (X1 카세트 게임) 용: 키보드를 SPC-1500 행렬로, 보조 CPU 대기·명령 제거"""
+    body = bytearray(body)
+    if not (len(body) > 0xC05 and body[0xBFE:0xC02] == bytes([1, 0, 0, 0xF3]) and body[0x1FE:0x201] == bytes([0x21, 0x50, 0x00]) and body[0x1D7:0x1DA] == bytes([1, 1, 0x1A]) and body[0xB40] == 0xC5):
+        return None
+    body[0xBFF], body[0xC00] = 0x00, 0x20                 # 화면 지우기: I/O 0000 부터 쓰던 것을 2000 부터
+    body[0x1D7:0x1DA] = bytes([0xC3, 0xEE, 0x01])        # 보조 CPU 비우기 대기 건너뜀
+    body[0xB40] = 0xC9                                    # 보조 CPU 명령 보내기 = 즉시 반환
+    body[0x1FF:0x201] = bytes([KCODE & 255, KCODE >> 8])   # IM 2 의 I 레지스터 = F6 (LD HL,0050 -> LD HL,F600; 뒤의 LD A,H / LD I,A 가 씀)
+    return bytes(body)
+
+LOADER = 0xF500          # IPL 변수(F800~)·게임 영역 사이의 빈 자리
+
+
+def make_bootstrap(files, exe):
+    """IPL 카세트 부팅(메뉴 C)이 0번지에 올리는 128바이트: 자기를 F500 으로 옮긴 뒤 IPL ROM 의 블록 읽기(21B0)로 모든 파일을 적재 주소에 올리고 실행 주소로 뛴다."""
+    NL = chr(10)
+    tab = ''.join('        DW 0x%04X,0x%04X' % (ld, sz) + NL for ld, sz in files) + '        DW 0,0' + NL
+    body = '''
+        LD SP,0xFFE0
+        LD BC,0x1D00
+        OUT (C),A
+        LD HL,TAB
+L1:     LD E,(HL)
+        INC HL
+        LD D,(HL)
+        INC HL
+        LD C,(HL)
+        INC HL
+        LD B,(HL)
+        INC HL
+        LD A,B
+        OR C
+        JR Z,DONE
+        PUSH HL
+        EX DE,HL
+        CALL 0x21B0
+        POP HL
+        JR L1
+DONE:   DI
+        LD BC,0x1E00
+        OUT (C),A
+        JP 0x%04X
+TAB:
+''' % exe + tab
+    lo, _ = asm(body, LOADER)
+    stub_src = '''
+        DI
+        LD HL,0x%04X
+        LD DE,0x%04X
+        LD BC,0x%04X
+        LDIR
+        JP 0x%04X
+''' 
+    n_stub = len(asm(stub_src % (0, 0, 0, 0), 0)[0])
+    stub = asm(stub_src % (n_stub, LOADER, len(lo), LOADER), 0)[0]
+    out = stub + lo
+    if len(out) > 128:
+        raise SystemExit('부트스트랩이 128바이트를 넘습니다 (%d) — 파일이 너무 많음' % len(out))
+    return out + bytes(128 - len(out))
+
+
+def block_bits(data, header):
+    n = 40 if header else 20
+    bits = '1' * n + '0' * n + '11'                    # SPC-1500: 1 이 N 개 -> 0 이 N 개 (X1 은 반대 순서) + 여분 펄스 1 + 시작 펄스 1
+    for b in data:
+        bits += format(b, '08b') + '1'
+    cnt = sum(bin(b).count('1') for b in data) & 0xFFFF
+    for b in (cnt >> 8, cnt & 255):
+        bits += format(b, '08b') + '1'
+    return bits
+
+
+def tape_bits(files):
+    """files = [(X1 헤더 128바이트, 본문)]. 테이프 = [FCB 블록][부트스트랩 128바이트][본문들...]"""
+    ents = [(h[0x14] | h[0x15] << 8, len(b)) for h, b in files]
+    exe = files[0][0][0x16] | files[0][0][0x17] << 8
+    bits = '0' * 22000                                  # 실제 SAVE 가 내는 것과 같은 길이의 0 비트 리더
+    bits += block_bits(bytes(files[0][0]), True) + '0' * 11000
+    bits += block_bits(make_bootstrap(ents, exe), False) + '0' * 11000
+    for hdr, body in files:
+        bits += block_bits(body, False) + '0' * 11000
+    return bits
+
 
 def main():
-    if len(sys.argv) == 2:                      # exe 위로 .tap 을 끌어다 놓으면 같은 이름의 .dsk 로
-        sys.argv.append(os.path.splitext(sys.argv[1])[0] + '.dsk')
-    if len(sys.argv) < 3:
-        print(__doc__); return
-    s = T.pulses(T.load_bits(sys.argv[1]))
-    pil = list(T.find_pilots(s))
-    hdr, _, _, _ = T.read_block(s, *pil[0], 128)
-    size = hdr[0x12] | hdr[0x13] << 8
-    load = hdr[0x14] | hdr[0x15] << 8
-    exe = hdr[0x16] | hdr[0x17] << 8
-    body, ok, cnt, chk = T.read_block(s, *pil[1], size)
-    if not ok:
-        raise SystemExit('본문 체크섬 불일치')
-    body = bytearray(body)
-    # 알려진 패치: 이 X1 코드는 '0번 면' 지우기에서 I/O 0000~3FFF 에 0 을 쓴다(X1 에선 무해, SPC-1500 에선 PSG/뱅크/FDC 를 건드림)
-    if body[0xBFE:0xC02] == bytes([1, 0, 0, 0xF3]) and body[0xC02:0xC05] == bytes([0x11, 0x08, 0x19]):
-        body[0xBFF], body[0xC00] = 0x00, 0x20
-        print('패치: 화면 지우기 시작 포트 0000 -> 2000')
-    body = bytes(body)
-    BASE = 0x8000
-    stub_len = 23
-    src = BASE + stub_len
-    stub = bytes([0xF3,                                  # di
-                  0x31, 0xF0, 0xFF,                      # ld sp,FFF0
-                  0x01, 0x00, 0x1E, 0xED, 0x79,          # ld bc,1E00 / out (c),a  (RAM 선택)
-                  0x21]) + struct.pack('<H', src) + bytes([0x11]) + struct.pack('<H', load) \
-         + bytes([0x01]) + struct.pack('<H', len(body)) + bytes([0xED, 0xB0, 0xC3]) + struct.pack('<H', exe)
-    assert len(stub) == stub_len, len(stub)
-    payload = stub + body
-    img = bytearray([0xE5]) * (40 * 2 * 16 * 256)
-    boot = bytearray(256)
-    boot[0] = 1
-    boot[0x0E:0x11] = b'SYS'
-    struct.pack_into('<HHHH', boot, 0x12, len(payload), BASE, BASE, 0)
-    struct.pack_into('<H', boot, 0x1E, 1)
-    img[0:256] = boot
-    img[256:256 + len(payload)] = payload
-    open(sys.argv[2], 'wb').write(img)
-    print('적재 %04X 실행 %04X 크기 %d -> %s' % (load, exe, len(body), sys.argv[2]))
+    a = [x for x in sys.argv[1:] if not x.startswith('--')]
+    if not a:
+        print(__doc__)
+        return 1
+    src = a[0]
+    fl = T.files(src)
+    kblk, ksym = keyboard_block()
+    out = []
+    used_kbd = False
+    for hdr, body, ok in fl:
+        name = bytes(hdr[1:14]).decode('ascii', 'replace').strip()
+        load = hdr[0x14] | hdr[0x15] << 8
+        exe = hdr[0x16] | hdr[0x17] << 8
+        print('파일 %r 크기 %d 적재 %04X 실행 %04X 체크섬 %s' % (name, len(body), load, exe, 'OK' if ok else '불일치'))
+        pb = apply_patches(name, load, body, ksym)
+        if pb is not None:
+            print('  패치 적용: 키보드(SPC-1500 행렬)·보조 CPU 대기 제거·화면 지우기')
+            body = pb
+            used_kbd = True
+        out.append((bytes(hdr), body))
+    if used_kbd:
+        h = bytearray(out[0][0])
+        h[0x12:0x14] = struct.pack('<H', len(kblk))
+        h[0x14:0x16] = struct.pack('<H', KCODE)
+        out.append((bytes(h), kblk))
+    dst = a[1] if len(a) > 1 else os.path.splitext(src)[0] + '_spc1500.tap'
+    open(dst, 'wb').write(tape_bits(out).encode('ascii'))
+    print('->', dst)
+    return 0
+
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())
