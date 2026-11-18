@@ -31,9 +31,8 @@ static int tail, dump_len; static unsigned dump_addr;
 static uint16_t br[32][2]; static unsigned br_n;     /* 흐름이 이어지지 않은 곳(분기·호출·반환)의 (출발, 도착) */
 static void on_io(void *u, int w, uint16_t port, uint8_t v)
 {
-    (void)u;
     ring[ring_n++ & 63].w = w; ring[(ring_n - 1) & 63].port = port; ring[(ring_n - 1) & 63].v = v;
-    if (io_count < io_limit) { printf("  io %s %04X %02X\n", w ? "W" : "R", port, v); io_count++; }
+    if (io_count < io_limit) { printf("  io %s %04X %02X pc=%04X\n", w ? "W" : "R", port, v, ((Spc15 *)u)->cpu.pc); io_count++; }
 }
 static int mw_lo = -1, mw_hi, mw_count;
 static void on_mem(void *u, uint16_t a, uint8_t v, uint16_t pc)
@@ -89,7 +88,7 @@ int main(int argc, char **argv)
     }
     spc15_load_rom(&s, 2, font, sizeof font);
     spc15_reset(&s);
-    s.on_io = on_io;
+    s.on_io = on_io; s.on_io_user = &s;
     if (diskin || diskb) {
         spcfdd_init(&fdd); fdd.us_off = 1; fdd.trace = fddtrace;
         const char *dn_[2] = { diskin, diskb };
@@ -125,7 +124,14 @@ int main(int argc, char **argv)
             uint64_t target = s.frame_count + 1;
             while (s.frame_count < target) {
                 { static uint16_t prev; int d = (int)s.cpu.pc - (int)prev; if (d < 0 || d > 4) { br[br_n & 31][0] = prev; br[br_n & 31][1] = s.cpu.pc; br_n++; } prev = s.cpu.pc; }
-                if (s.cpu.pc == (uint16_t)watch) { if (hits == 1) { printf("  last control transfers (from -> to):"); for (unsigned i = br_n > 32 ? br_n - 32 : 0; i < br_n; i++) printf(" %04X>%04X", br[i & 31][0], br[i & 31][1]); printf("\n"); } if (hits >= (getenv("WATCHSKIP") ? atoi(getenv("WATCHSKIP")) : 0) && hits < (getenv("WATCHSKIP") ? atoi(getenv("WATCHSKIP")) : 0) + (getenv("WATCHN") ? atoi(getenv("WATCHN")) : 12)) printf("  watch %04X hit #%d at frame %d sp=%04X AF=%04X BC=%04X DE=%04X HL=%04X ret=%02X%02X\n", watch, hits + 1, f, s.cpu.sp.w, s.cpu.af.w, s.cpu.bc.w, s.cpu.de.w, s.cpu.hl.w, s.ram[(s.cpu.sp.w + 1) & 0xFFFF], s.ram[s.cpu.sp.w]); if (hits == 1) dump_ring(); hits++; }
+                { static uint16_t pcs[8192]; static unsigned pn; static int hitc;      /* WATCHPCS=n: n 번째 도달 때, 직전 8192 개 명령 중 PCS_AT 주소(기본 0) 로 마지막에 들어간 곳 앞뒤의 PC 를 출력 */
+                  if (s.cpu.pc == (uint16_t)watch && getenv("WATCHPCS")) { if (++hitc == atoi(getenv("WATCHPCS"))) {
+                      unsigned at = getenv("PCS_AT") ? (unsigned)strtoul(getenv("PCS_AT"), 0, 16) : 0x10000; int found = -1;
+                      for (int i = 8191; i >= 1; i--) if (pcs[(pn + i) & 8191] == at && pcs[(pn + i - 1) & 8191] != at) { found = i; break; }
+                      int from = found >= 0 ? found - 40 : 8192 - 64; if (from < 0) from = 0;
+                      printf("  PCs around %04X (idx %d):", at, found); for (int i = from; i < from + 90 && i < 8192; i++) printf(" %04X", pcs[(pn + i) & 8191]); printf("\n"); } }
+                  pcs[pn++ & 8191] = s.cpu.pc; }
+                if (s.cpu.pc == (uint16_t)watch) { if (hits == (getenv("WATCHHIST") ? atoi(getenv("WATCHHIST")) : 1)) { printf("  last control transfers (from -> to):"); for (unsigned i = br_n > 32 ? br_n - 32 : 0; i < br_n; i++) printf(" %04X>%04X", br[i & 31][0], br[i & 31][1]); printf("\n"); } if (hits >= (getenv("WATCHSKIP") ? atoi(getenv("WATCHSKIP")) : 0) && hits < (getenv("WATCHSKIP") ? atoi(getenv("WATCHSKIP")) : 0) + (getenv("WATCHN") ? atoi(getenv("WATCHN")) : 12)) printf("  watch %04X hit #%d at frame %d sp=%04X AF=%04X BC=%04X DE=%04X HL=%04X ret=%02X%02X\n", watch, hits + 1, f, s.cpu.sp.w, s.cpu.af.w, s.cpu.bc.w, s.cpu.de.w, s.cpu.hl.w, s.ram[(s.cpu.sp.w + 1) & 0xFFFF], s.ram[s.cpu.sp.w]); if (hits == 1) dump_ring(); hits++; }
                 spc15_step(&s);
             }
         }

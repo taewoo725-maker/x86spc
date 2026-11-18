@@ -207,6 +207,21 @@ def tape_bits(files, stage_data=None):
     return bits
 
 
+def safe_rules(body):
+    """디스크 변환기와 같은 규칙 엔진(tools/x1rules.py)의 안전 규칙을 테이프 본문에 적용: X1 이 포트 전체에 0 을 쓰는 화면 지우기(1D/1E = ROM/RAM 선택까지 건드려
+    ROM BASIC 으로 빠짐)·수직 귀선 대기 등. 남은 X1 전용 접근은 출력해서 어디를 더 고칠지 알림"""
+    import x1flop_patch as FLP
+    import x1rules as RU
+    d = bytearray(body)
+    secs = {(0, 0): (0, len(d))}
+    lg = []
+    RU.apply(d, secs, [RU.Rule(r, '기본') for r in FLP.SAFE_RULES], lg)
+    RU.scan(d, secs, lg)
+    for line in lg:
+        print('  ' + line)
+    return bytes(d)
+
+
 def main():
     argv = sys.argv[1:]
     ank8 = None
@@ -238,6 +253,8 @@ def main():
             print('  패치 적용: 키보드(SPC-1500 행렬)·보조 CPU 대기 제거·화면 지우기')
             body = pb
             used_kbd = True
+        else:                                          # 아는 게임이 아니면 SPC-1500 안전 규칙(포트 전체 지우기·vsync 등)만 일반 적용하고 남은 X1 전용 접근을 보고
+            body = safe_rules(body)
         out.append((bytes(hdr), body))
     if used_kbd:
         kblk, ktab, ksym = keyboard_block()           # ARROW_DIGITS 가 정해진 뒤 표를 다시 만듦
