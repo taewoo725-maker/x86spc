@@ -241,7 +241,7 @@ class App:
         self.ank8 = None
         if os.path.exists(os.path.join(app_dir(), 'ank8.rom')):
             self.ank8 = os.path.join(app_dir(), 'ank8.rom')
-        self.jobs, self.done = queue.Queue(), queue.Queue()
+        self.jobs, self.done, self.drops = queue.Queue(), queue.Queue(), queue.Queue()
         threading.Thread(target=self.worker, daemon=True).start()
         root.after(100, self.poll)
 
@@ -312,14 +312,27 @@ class App:
                         ank = c
                         break
             try:
+                lf = getattr(sys, '_x1log', None)
+                if lf:
+                    lf.write('변환 시작: %s\n' % p)
                 rc, out, dst = convert(p, ank)
+                if lf:
+                    lf.write('변환 끝: rc=%s\n' % rc)
             except BaseException as e:      # noqa: BLE001  (어떤 오류든 일꾼 스레드가 죽지 않게: 죽으면 끌어다 놓은 파일이 결과 없이 사라진 것처럼 보임)
                 import traceback
                 rc, out, dst = 1, '변환 중 오류: %r' % (e,) + NL + traceback.format_exc(), None
+                if getattr(sys, '_x1log', None):
+                    sys._x1log.write(out)
             ok = rc == 0 and bool(dst)
             self.done.put((panel, iid, out, dst if ok else None, ok))
 
     def poll(self):
+        while True:                                    # 끌어다 놓은 파일 (창 메시지 처리기가 넣어 둠)
+            try:
+                files = self.drops.get_nowait()
+            except queue.Empty:
+                break
+            self.start(files)
         while True:
             try:
                 panel, iid, out, dst, ok = self.done.get_nowait()
@@ -354,7 +367,7 @@ class App:
                     shell32.DragQueryFileW(wp, i, buf, 1024)
                     files.append(buf.value)
                 shell32.DragFinish(wp)
-                self.root.after(0, self.start, files)
+                self.drops.put(files)            # 창 메시지 처리 안에서는 Tk 를 부르지 않는다(Tk 이벤트 안에서 root.after 를 부르면 파이썬 GIL 오류로 프로세스가 통째로 죽음) — poll() 이 꺼내 처리
                 return 0
             return user32.CallWindowProcW(self._old, h, msg, wp, lp)
 
@@ -363,8 +376,31 @@ class App:
         self._old = user32.SetWindowLongPtrW(hwnd, GWL_WNDPROC, ctypes.cast(self._proc, ctypes.c_void_p))
 
 
+def setup_crash_log():
+    """오류 없이 창이 사라지는 경우를 잡기 위해 모든 실패(파이썬 예외·스레드 예외·창 콜백 예외·네이티브 충돌)를 프로그램 옆 x1conv_log.txt 에 남긴다"""
+    import datetime
+    import faulthandler
+    import traceback
+    path = os.path.join(app_dir(), 'x1conv_log.txt')
+    try:
+        f = open(path, 'a', encoding='utf-8', buffering=1)
+    except OSError:
+        return None
+    f.write('=== %s 시작 ===\n' % datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
+    faulthandler.enable(file=f, all_threads=True)               # 네이티브 충돌(접근 위반 등)도 파이썬 호출 위치와 함께 기록
+    def hook(et, ev, tb):
+        f.write(''.join(traceback.format_exception(et, ev, tb)))
+    sys.excepthook = hook
+    threading.excepthook = lambda a: hook(a.exc_type, a.exc_value, a.exc_traceback)
+    return f, hook
+
+
 def main():
     root = tk.Tk()
+    cl = setup_crash_log()
+    sys._x1log = cl[0] if cl else None
+    if cl:
+        root.report_callback_exception = lambda et, ev, tb: cl[1](et, ev, tb)   # 창 안 콜백에서 난 예외
     app = App(root)
     paths = [p for p in sys.argv[1:] if os.path.exists(p)]       # exe 위로 파일을 끌어다 놓아 연 경우
     if paths:
