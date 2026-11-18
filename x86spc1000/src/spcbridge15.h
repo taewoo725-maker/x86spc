@@ -25,6 +25,7 @@ void s15b_row(int y, uint32_t *line640);      /* 화면 줄 하나(0~399, 0x00RR
 uint32_t s15b_frame_id(void);                 /* 프레임이 돌 때마다 늘어남 (화면 다시 그릴지 판단) */
 
 /* SD-1500A 디스크 카드 (프로필 DiskCard=1). 드라이브 d = 0 A, 1 B */
+void s15b_kanji(const uint8_t *data);        /* X1 한자 ROM 장치 (선택, 128 KB 이미지. 0 = 없음) */
 void s15b_fdd_setup(void);
 int  s15b_fdd_present(void);
 int  s15b_disk_insert(int d, uint8_t *data, uint32_t size, int wp);

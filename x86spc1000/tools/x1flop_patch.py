@@ -75,14 +75,19 @@ class Image:
 
 def apply_lib(img, entry, kind, log, name):
     """entry = 읽기 진입점의 RAM 주소. kind 'game' | 'boot'"""
+    ivec = None
     if kind == 'game':
-        spans = [(entry + 0xA4, entry + 0x2B0), (entry + 0x30C, entry + 0x52F)]
+        s1, e1 = entry + 0xA4, entry + 0x2B0
+        ivec = next(a for a in range(s1, e1) if a & 0xFF == 0xFF)           # IM 2 벡터(2바이트) 자리 = (I<<8)|FF — 게임이 지우지 않는 이 라이브러리 안에 둔다
+        spans = [(s1, ivec - 1), (ivec + 2, e1), (entry + 0x30C, entry + 0x52F)]
         stubs = {entry: 'READ', entry + 0x9F: 'WRITE', entry + 0x2B1: 'STATUS', entry + 0x308: 'WRITE'}
         ch, sym = SH.make(spans)
+        img.write(ivec, bytes([sym['IHAND'] & 255, sym['IHAND'] >> 8]))
+        sym['IVEC'] = ivec
     else:
         spans = [(entry + 3, entry + 0x20A), (entry + 0x20F, entry + 0x25E), (entry + 0x260, entry + 0x2D2)]
         stubs = {entry: 'READ'}
-        ch, sym = SH.make(spans, drop=('상태', '쓰기'))
+        ch, sym = SH.make(spans, drop=('상태', '쓰기', '키 입력', '인터럽트 응답'))
     for a, c in ch:
         img.write(a, c)
     for a, sname in stubs.items():
@@ -92,60 +97,42 @@ def apply_lib(img, entry, kind, log, name):
         img.write(entry + 0x20B, bytes([0x06, 0xFF, 0xAF, 0xC9]))       # 상태: B = FF(디스크 번호 검사 안 함), A = 0
         img.write(entry + 0x25F, bytes([0xC9]))                          # 초기화(MB8877 복구 루프): 아무것도 안 함 (첫 읽기 때 복구)
     log.append('%s 라이브러리 교체: 읽기 진입점 %04X (%s 복사본), 코드 %d 바이트' % (name, entry, kind, sum(len(c) for _, c in ch)))
+    return sym
 
 
-def patch_vsync(d, secs):
-    """X1 의 수직 귀선 대기: LD BC,1A01 / IN A,(C) / BIT 2,A. SPC-1500 은 8255 포트 B bit7 이 CRTC vsync(bit2 는 항상 0 이라 영원히 기다림).
-       BIT 2,A(CB 57) → BIT 7,A(CB 7F). 대기 루프는 프레임에 맞춰 도는 점만 같으면 되므로 극성 차이는 무관."""
+# 기본 패치 규칙 (dome 계열 라이브러리를 찾았을 때 적용). 같은 형식으로 사용자가 x1rules/*.json 에 더할 수 있음 (tools/x1rules.py 설명)
+BUILTIN_RULES = [
+    {"name": "수직 귀선 대기 1A01 bit2 → bit7 (첫 단계)", "sig": "01 01 1A ED 78 CB 57", "repl": "?? ?? ?? ?? ?? CB 7F",
+     "note": "SPC-1500 은 8255 포트 B bit7 이 CRTC vsync (bit2 는 항상 0 이라 영원히 기다림). 대기 루프는 프레임에 맞춰 도는 점만 같으면 됨"},
+    {"name": "수직 귀선 대기 1A01 bit2 → bit7 (두 번째 단계)", "sig": "C2 .. .. ED 78 CB 57 CA", "repl": "?? ?? ?? ?? ?? CB 7F ??"},
+    {"name": "수직 귀선 대기 1A01 bit2 → bit7 (LD D,A 가 끼어든 형, 첫 단계)", "sig": "01 01 1A .. ED 78 CB 57", "repl": "?? ?? ?? ?? ?? ?? ?? 7F"},
+    {"name": "수직 귀선 대기 1A01 bit2 → bit7 (JR 형, 두 번째 단계)", "sig": "20 .. ED 78 CB 57 28", "repl": "?? ?? ?? ?? ?? 7F ??"},
+    {"name": "글자 RAM 지우기를 0x2000 까지만", "sig": "01 00 40 AF 0B ED 79 78 B1 C2 .. ..", "repl": "?? ?? ?? ?? ?? ?? ?? ?? FE 21 30 F7",
+     "note": "X1 은 포트 3FFF~0001 전부에 0 을 쓰지만 SPC-1500 은 1D/1E(ROM/RAM 선택)·08/0C(FDC)·1A(8255) 가 섞여 있어 ROM 이 보이거나 카드가 엉킴"},
+    {"name": "IM 2 표 위치 I={IH} (LD HL / LD A,H / LD I,A 형)", "sig": "21 .. .. 7C ED 47", "repl": "?? 00 {IH} ?? ?? ??",
+     "note": "SPC-1500 의 60Hz IRQ 는 버스 값 FF → (I<<8)|FF 를 읽음. 디스크 라이브러리 안(게임이 지우지 않는 곳)에 둔 벡터를 가리키게 ({IH} = 그 페이지)"},
+    {"name": "IM 2 표 위치 I={IH} (LD HL / CALL 표 만들기 / IM 2 형)", "sig": "21 .. .. CD .. .. ED 5E", "repl": "?? 00 {IH} ?? ?? ?? ?? ??"},
+]
+
+
+def patch_keyget(d, secs, addr, skip=()):
+    """X1 보조 CPU 키 읽기(응답 두 바이트): 'LD BC,1900 / LD A,E6 / OUT (C),A' 뒤 응답 두 번을 받아 'LD C,A / LD B,D' 까지의 구간(두 가지 모양:
+       대기 루프가 JR 이거나 JP)을 'CALL KEYGET' + NOP 으로 바꾼다. KEYGET 은 BC = (상태, 키 코드)를 돌려줌 (HL·DE 보존)."""
+    sigs = [
+        [0x01, 0x00, 0x19, 0x3E, 0xE6, 0xED, 0x79, 0x01, 0x01, 0x1A, 0xED, 0x78, 0xCB, 0x6F, 0x20, None, 0x01, 0x00, 0x19, 0xED, 0x78, 0x57,
+         0x01, 0x01, 0x1A, 0xED, 0x78, 0xCB, 0x6F, 0x20, None, 0x01, 0x00, 0x19, 0xED, 0x78, 0x4F, 0x42],
+        [0x01, 0x00, 0x19, 0x3E, 0xE6, 0xED, 0x79, 0x01, 0x01, 0x1A, 0xED, 0x78, 0xCB, 0x6F, 0xC2, None, None, 0x01, 0x00, 0x19, 0xED, 0x78, 0x57,
+         0x01, 0x01, 0x1A, 0xED, 0x78, 0xCB, 0x6F, 0xC2, None, None, 0x01, 0x00, 0x19, 0xED, 0x78, 0x4F, 0x42],
+    ]
     n = 0
     for (t, r), (off, ln) in secs.items():
+        if (t, r) in skip:                                  # 부트 본문은 KEYGET 이 올라오기 전에 돌므로 건드리지 않음
+            continue
         buf = bytes(d[off:off + ln])
-        i = buf.find(b'\x01\x01\x1a')
-        while i >= 0:
-            j = buf.find(b'\xed\x78\xcb\x57', i + 3, i + 3 + 14)
-            if j >= 0:
-                d[off + j + 3] = 0x7F
-                n += 1
-            k = i
-            i = buf.find(b'\x01\x01\x1a', i + 3)
-            # 같은 LD BC 뒤에 이어지는 두 번째 BIT 2 (두 단계 대기)도 찾기 위해 한 번 더 훑음
-            if j >= 0:
-                j2 = buf.find(b'\xed\x78\xcb\x57', j + 4, k + 3 + 24)
-                if j2 >= 0:
-                    d[off + j2 + 3] = 0x7F
-                    n += 1
-    return n
-
-
-def patch_portclear(d, secs):
-    """X1 글자 RAM 지우기: LD BC,4000 / XOR A / (DEC BC / OUT (C),A / LD A,B / OR C / JP NZ) — 포트 3FFF~0001 전부에 0 을 씀.
-       SPC-1500 도 글자·속성 RAM 이 I/O 0x2000~0x3FFF 이지만 아래쪽 0x1D·0x1E(ROM/RAM 선택), 0x08·0x0C(FDC), 0x1A(8255) 등에 0 을 쓰면
-       ROM 이 보이거나 카드가 엉킴. 0x2000 에서 멈추도록 같은 12바이트 안에서 고쳐 쓴다."""
-    pat = [0x01, 0x00, 0x40, 0xAF, 0x0B, 0xED, 0x79, 0x78, 0xB1, 0xC2, None, None]
-    new = bytes([0x01, 0x00, 0x40, 0xAF, 0x0B, 0xED, 0x79, 0x78, 0xFE, 0x21, 0x30, 0xF7])     # 루프(XOR A 부터) 는 B >= 0x21 인 동안
-    n = 0
-    for (t, r), (off, ln) in secs.items():
-        buf = bytes(d[off:off + ln])
-        for i in range(0, ln - len(pat) + 1):
-            if match(buf, pat, i):
-                d[off + i:off + i + 12] = new
-                n += 1
-    return n
-
-
-def patch_im2(d, secs):
-    """X1 게임의 IM 2 설정: LD HL,nnnn / LD A,H / LD I,A (벡터 표 = nnnn 쪽, 보통 0052). X1 은 장치가 버스에 벡터를 얹지만 SPC-1500 의 60Hz IRQ 는
-       버스 값이 FF 라 (I<<8)|FF 를 읽는데 게임 쪽 메모리에는 엉뚱한 값이 있음 → I = FA 로 바꿔 부트 단계에서 깔아 둔 표(FAFF → FB10 = EI/RETI)를 쓰게 한다."""
-    pats = [[0x21, None, None, 0x7C, 0xED, 0x47],              # LD HL,tbl / LD A,H / LD I,A
-            [0x21, None, None, 0xCD, None, None, 0xED, 0x5E]]  # LD HL,tbl / CALL 표 만들기(안에서 LD A,H; LD I,A) / IM 2  (dome)
-    n = 0
-    for (t, r), (off, ln) in secs.items():
-        buf = bytes(d[off:off + ln])
-        for pat in pats:
-            for i in range(0, ln - len(pat) + 1):
-                if match(buf, pat, i):
-                    d[off + i + 1] = 0x00
-                    d[off + i + 2] = 0xFA
+        for sig in sigs:
+            for i in range(0, ln - len(sig) + 1):
+                if match(buf, sig, i):
+                    d[off + i:off + i + len(sig)] = bytes([0xCD, addr & 255, addr >> 8]) + bytes(len(sig) - 3)
                     n += 1
     return n
 
@@ -214,12 +201,15 @@ def irq_stub(img, body, load, size, exe, log):
     log.append('인터럽트 보호: 실행 주소 %04X → %04X(IM 1, 0038=EI/RETI)' % (exe, stub))
 
 
-def patch(data):
+def patch(data, disk_path=None):
     d = bytearray(data)
     log = []
     secs = d88_sectors(d)
     # 1) 게임 본체 복사본: 1024바이트 섹터마다 서명을 찾는다. 적재 주소는 서명 속 절대 주소(CALL 의 대상 = 진입점 + 0x14A)에서 구함
     found = 0
+    key_addr = None
+    ivec = None
+    boot_keys = set()
     for (t, r), (off, ln) in sorted(secs.items()):
         if ln < 256:
             continue
@@ -236,7 +226,8 @@ def patch(data):
                     img.add(a, o2, l2)
                     a += l2
                     rr += 1
-                apply_lib(img, entry, 'game', log, '트랙 %d R%d 의' % (t, r))
+                gsym = apply_lib(img, entry, 'game', log, '트랙 %d R%d 의' % (t, r))
+                key_addr, ivec = gsym.get('KEYGET'), gsym.get('IVEC')
                 found += 1
                 break
     # 2) 부트 본문 복사본: 부트 섹터 머리(크기·적재·시작)로 본문을 매핑
@@ -250,6 +241,7 @@ def patch(data):
             key = (s_ // 16, s_ % 16 + 1)
             if key in secs and secs[key][1] == 256:
                 img.add(load + k * 256, secs[key][0], 256)
+                boot_keys.add(key)
         body = img.read(load, size)
         exe = struct.unpack_from('<H', d, boff + 0x16)[0]
         for pos in range(0, size - len(BOOT_SIG)):
@@ -258,24 +250,35 @@ def patch(data):
                 irq_stub(img, img.read(load, size), load, size, exe, log)
                 found += 1
                 break
-    if not found:
-        log.append('디스크 라이브러리 서명을 못 찾음 (dome 계열 라이브러리가 아님) — 손대지 않음')
-        return bytes(data), log
-    n = patch_vsync(d, secs)
-    if n:
-        log.append('수직 귀선 대기(1A01 bit2 → SPC-1500 은 bit7) %d 곳 고침' % n)
-    n = patch_im2(d, secs)
-    if n:
-        log.append('IM 2 벡터 표 위치(I)를 FA 로: %d 곳' % n)
-    n = patch_portclear(d, secs)
-    if n:
-        log.append('글자 RAM 지우기 루프(포트 3FFF~0001 에 0) → 0x2000 까지만 %d 곳' % n)
-    return bytes(d), log
+    import x1rules as RU
+    if found and key_addr:
+        n = patch_keyget(d, secs, key_addr, boot_keys)
+        log.append('X1 보조 CPU 키 읽기(E6) %d 곳을 SPC-1500 키 행렬 읽기(%04X)로 교체' % (n, key_addr))
+    if found:
+        ih = '%02X' % ((ivec >> 8) if ivec else 0xFA)
+        rl = []
+        for r in BUILTIN_RULES:
+            r = dict(r)
+            for k in ('name', 'repl', 'note'):
+                if k in r:
+                    r[k] = r[k].replace('{IH}', ih)
+            rl.append(RU.Rule(r, '기본'))
+        RU.apply(d, secs, rl, log)
+    else:
+        log.append('디스크 라이브러리 서명을 못 찾음 (dome 계열 라이브러리가 아님) — 기본 패치는 적용하지 않음')
+    user, errs = RU.find_rules(disk_path, os.path.dirname(os.path.abspath(__file__)))
+    log += errs
+    nuser = RU.apply(d, secs, user, log) if user else 0
+    if user and not nuser:
+        log.append('사용자 규칙 %d 개를 읽었지만 맞는 곳이 없음' % len(user))
+    result = bytes(d) if (found or nuser) else bytes(data)
+    RU.scan(d, secs, log)                       # 남은 X1 전용 접근 보고
+    return result, log
 
 
 if __name__ == '__main__':
     src = sys.argv[1]
-    out, lg = patch(open(src, 'rb').read())
+    out, lg = patch(open(src, 'rb').read(), src)
     for line in lg:
         print(line)
     if len(sys.argv) > 2:

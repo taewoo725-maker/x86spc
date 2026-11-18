@@ -52,7 +52,7 @@ int main(int argc, char **argv)
     const char *dir = "machines/SPC-1500";
     const char *ppm = 0, *type_text = 0, *tapeout = 0, *tapein = 0; int want_hash = 0, type_frame = 1000;
     static uint8_t tapebuf[1 << 22]; uint32_t tapelen = 0;
-    const char *diskin = 0, *diskb = 0; int fddtrace = 0;
+    const char *diskin = 0, *diskb = 0, *kanji_path = 0; int fddtrace = 0;
     static uint8_t diskbuf[2][1 << 20]; static SpcFdd fdd;
     int frames = 300, watch = -1; unsigned dip = S15_DIP_COL80 | S15_DIP_KOREAN | S15_DIP_VRES400;
     for (int i = 1; i < argc; i++) {
@@ -69,6 +69,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--disk") && i + 1 < argc) diskin = argv[++i];         /* SD-1500A 드라이브 A 에 디스크 이미지(.dsk 원시 섹터) */
         else if (!strcmp(argv[i], "--diskb") && i + 1 < argc) diskb = argv[++i];         /* 드라이브 B 에 디스크 이미지 */
         else if (!strcmp(argv[i], "--fddtrace")) fddtrace = 1;
+        else if (!strcmp(argv[i], "--kanji") && i + 1 < argc) kanji_path = argv[++i];     /* X1 한자 ROM 이미지(128 KB, x1kanji.rom) */
         else if (!strcmp(argv[i], "--type") && i + 1 < argc) type_text = argv[++i];
         else if (!strcmp(argv[i], "--typeat") && i + 1 < argc) type_frame = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--wwatch") && i + 1 < argc) { unsigned a, b; int k = sscanf(argv[++i], "%x-%x", &a, &b); if (k >= 1) { mw_lo = (int)a; mw_hi = k == 2 ? (int)b : (int)a; } }
@@ -89,6 +90,12 @@ int main(int argc, char **argv)
         if (load(dir, fn[i], font + 0x2000 * i, 0x2000) != 0x2000) { fprintf(stderr, "bad %s\n", fn[i]); return 1; }
     }
     spc15_load_rom(&s, 2, font, sizeof font);
+    static uint8_t kanji[131072];                           /* 선택: X1 한자 ROM (--kanji 파일, 없으면 폴더의 x1kanji.rom). tools/msxkanji2x1.py 로 만듦 */
+    {
+        size_t kn = kanji_path ? 0 : load(dir, "x1kanji.rom", kanji, sizeof kanji);
+        if (kanji_path) { FILE *kf = fopen(kanji_path, "rb"); if (kf) { kn = fread(kanji, 1, sizeof kanji, kf); fclose(kf); } else fprintf(stderr, "no kanji rom %s\n", kanji_path); }
+        if (kn == sizeof kanji) { spc15_set_kanji(&s, kanji, kn); printf("kanji rom loaded\n"); }
+    }
     spc15_reset(&s);
     s.on_io = on_io;
     if (diskin || diskb) {
@@ -126,7 +133,7 @@ int main(int argc, char **argv)
             uint64_t target = s.frame_count + 1;
             while (s.frame_count < target) {
                 { static uint16_t prev; int d = (int)s.cpu.pc - (int)prev; if (d < 0 || d > 4) { br[br_n & 31][0] = prev; br[br_n & 31][1] = s.cpu.pc; br_n++; } prev = s.cpu.pc; }
-                if (s.cpu.pc == (uint16_t)watch) { if (hits == 1) { printf("  last control transfers (from -> to):"); for (unsigned i = br_n > 32 ? br_n - 32 : 0; i < br_n; i++) printf(" %04X>%04X", br[i & 31][0], br[i & 31][1]); printf("\n"); } if (hits < (getenv("WATCHN") ? atoi(getenv("WATCHN")) : 12)) printf("  watch %04X hit #%d at frame %d sp=%04X AF=%04X BC=%04X DE=%04X HL=%04X ret=%02X%02X\n", watch, hits + 1, f, s.cpu.sp.w, s.cpu.af.w, s.cpu.bc.w, s.cpu.de.w, s.cpu.hl.w, s.ram[(s.cpu.sp.w + 1) & 0xFFFF], s.ram[s.cpu.sp.w]); if (hits == 1) dump_ring(); hits++; }
+                if (s.cpu.pc == (uint16_t)watch) { if (hits == 1) { printf("  last control transfers (from -> to):"); for (unsigned i = br_n > 32 ? br_n - 32 : 0; i < br_n; i++) printf(" %04X>%04X", br[i & 31][0], br[i & 31][1]); printf("\n"); } if (hits >= (getenv("WATCHSKIP") ? atoi(getenv("WATCHSKIP")) : 0) && hits < (getenv("WATCHSKIP") ? atoi(getenv("WATCHSKIP")) : 0) + (getenv("WATCHN") ? atoi(getenv("WATCHN")) : 12)) printf("  watch %04X hit #%d at frame %d sp=%04X AF=%04X BC=%04X DE=%04X HL=%04X ret=%02X%02X\n", watch, hits + 1, f, s.cpu.sp.w, s.cpu.af.w, s.cpu.bc.w, s.cpu.de.w, s.cpu.hl.w, s.ram[(s.cpu.sp.w + 1) & 0xFFFF], s.ram[s.cpu.sp.w]); if (hits == 1) dump_ring(); hits++; }
                 spc15_step(&s);
             }
         }
@@ -196,6 +203,17 @@ int main(int argc, char **argv)
 
     int cols = s.crtc[1] ? s.crtc[1] : 80, rows = s.crtc[6] ? s.crtc[6] : 25;
     int start = ((s.crtc[12] << 8) | s.crtc[13]) & 0x7FF;
+    if (getenv("VRAMDUMP")) {                              /* 환경변수 VRAMDUMP=1: 글자 칸의 (코드/속성) 16진 덤프 — 비어 있지 않은 칸만 */
+        printf("vram (code/attr) start %04X cols %d:\n", start, cols);
+        for (int r = 0; r < rows && r < 50; r++) {
+            int any = 0;
+            for (int c = 0; c < cols; c++) { int p = (start + r * cols + c) & 0x7FF; if (s.vram[0x1000 + p] || s.vram[p]) any = 1; }
+            if (!any) continue;
+            printf("%2d:", r);
+            for (int c = 0; c < cols && c < 48; c++) { int p = (start + r * cols + c) & 0x7FF; printf(" %02X/%02X", s.vram[0x1000 + p], s.vram[p]); }
+            printf("\n");
+        }
+    }
     printf("text screen %d x %d (start %04X):\n", cols, rows, start);
     for (int r = 0; r < rows && r < 50; r++) {
         char line[260]; int k = 0;

@@ -211,7 +211,7 @@ def convert(src, dst):
     data = None
     if src.lower().endswith('.d88'):
         import x1flop_patch as FLP                      # MB8877 을 직접 쓰는 X1 디스크 라이브러리를 SD-1500A 용으로 교체 (docs/09 §5)
-        data, plog = FLP.patch(open(src, 'rb').read())
+        data, plog = FLP.patch(open(src, 'rb').read(), src)
         log += plog
     rawb, d88 = read_raw(src, data)
     raw = bytearray(rawb)

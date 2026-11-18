@@ -256,6 +256,10 @@ static uint8_t cb_io_read(void *ctx, uint16_t port)
     case 0x19: { int r = port & 0x0F; if (r < 10) { s->kbd_reads[r]++; v = s->kbd[r]; } } break;
     case 0x1A: v = ppi_read(s, port & 3); break;
     case 0x1B: v = psg_data_read(s); break;
+    case 0x0E:                                                                                         /* X1 한자 ROM (선택 장치): 0E80 왼쪽·0E81 오른쪽 바이트, 0E81 을 읽으면 다음 줄 */
+        if (s->kanji && (port & 0xFF) == 0x80) v = s->kanji[(((uint32_t)s->kj_addr >> 4) * 32 + (s->kj_addr & 15)) & 0x1FFFF];
+        else if (s->kanji && (port & 0xFF) == 0x81) { v = s->kanji[(((uint32_t)s->kj_addr >> 4) * 32 + 16 + (s->kj_addr & 15)) & 0x1FFFF]; s->kj_latch++; }
+        break;
     case 0x08: v = s->fdd ? spcfdd_fdc_read(s->fdd, port & 1) : 0x00; break;                       /* SD-1500A: uPD765A 주 상태(0)·데이터(1) */
     case 0x0C:                                                                                         /* bit0 FDC INT, bit1 선택한 드라이브(쓰기 bit0 = A, bit1 = B)에 디스크가 있음 */
         v = s->fdd ? (uint8_t)((spcfdd_fdc_irq(s->fdd) ? 0x01 : 0) |
@@ -281,6 +285,13 @@ static void cb_io_write(void *ctx, uint16_t port, uint8_t v)
     case 0x18: if (port & 1) s->crtc[s->crtc_idx & 31] = v; else s->crtc_idx = v & 31; break;
     case 0x1A: ppi_write(s, port & 3, v); break;
     case 0x1B: psg_data_write(s, v); break;
+    case 0x0E:                                                       /* X1 한자 ROM: 0E80 주소 낮은 바이트, 0E81 높은 바이트(래치), 0E82 bit0 0→1 = 래치를 현재 주소로 */
+        if (s->kanji) {
+            if ((port & 0xFF) == 0x80) s->kj_latch = (uint16_t)((s->kj_latch & 0xFF00) | v);
+            else if ((port & 0xFF) == 0x81) s->kj_latch = (uint16_t)((s->kj_latch & 0x00FF) | (v << 8));
+            else if ((port & 0xFF) == 0x82) { if (!(s->kj_eksel & 1) && (v & 1)) s->kj_addr = s->kj_latch; s->kj_eksel = v & 1; }
+        }
+        break;
     case 0x08: if (s->fdd) spcfdd_fdc_write(s->fdd, port & 1, v); break;
     case 0x0C:                                                       /* SD-1500A 제어: bit0 = 드라이브 A 선택, bit1 = 드라이브 B 선택(IPL 0x0357), bit2 = 낮췄다 올림(준비 시작), bit3 상승 = TC */
         if (s->fdd && (v & 0x08) && !(s->fdc_ctl & 0x08)) spcfdd_fdc_tc(s->fdd);
@@ -317,8 +328,17 @@ int spc15_load_rom(Spc15 *s, int which, const uint8_t *data, size_t size)
     return 0;
 }
 
+int spc15_set_kanji(Spc15 *s, const uint8_t *data, size_t size)
+{
+    if (!data) { s->kanji = 0; s->kanji_n = 0; return 1; }
+    if (size != 131072u) return 0;
+    s->kanji = data; s->kanji_n = (uint32_t)size;
+    return 1;
+}
+
 void spc15_reset(Spc15 *s)
 {
+    s->kj_latch = s->kj_addr = 0; s->kj_eksel = 0;
     memset(s->ram, 0, sizeof s->ram);
     memset(s->vram, 0, sizeof s->vram);
     memset(s->pcg, 0, sizeof s->pcg);

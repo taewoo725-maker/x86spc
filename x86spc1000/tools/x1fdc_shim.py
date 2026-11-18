@@ -432,10 +432,77 @@ V_IFF:   DB 0
 """
 
 
+SRC_I = """
+; ===== 인터럽트 응답 (IM 2 벡터가 가리키는 곳) =====
+IHAND:   EI
+         RETI
+"""
+
+
+def _key_src():
+    """X1 보조 CPU 의 키 읽기(E6 명령: 응답 두 바이트 = 상태 B, 키 코드 C)를 SPC-1500 키 행렬(포트 1900+행)로 흉내 내는 조각.
+       키 표는 tools/x1cpm2spc1500.py 의 KM(행렬 → X1 글자). 커서 키는 X1 숫자판 방향(8 위·2 아래·4 왼쪽·6 오른쪽)으로 (BAT 변환과 같음).
+       상태 B: bit1 = 1 이면 눌린 키 없음 (dome 의 사용처로 추정)."""
+    import x1cpm2spc1500 as CPM
+    arrow = {0x1C: ord('6'), 0x1D: ord('4'), 0x1E: ord('8'), 0x1F: ord('2')}
+    tab = [bytearray(80), bytearray(80)]
+    for r in range(10):
+        for b in range(8):
+            cell = CPM.KM[r][b]
+            if len(cell) == 3:
+                for k in (0, 1):
+                    v = cell[1 + k]
+                    v = ord(v) if isinstance(v, str) else v
+                    v = arrow.get(v, v)
+                    tab[k][r * 8 + b] = 0 if v == 0xFF else v          # Caps(FF) 는 문자가 아님
+    def db(t):
+        return ''.join('         DB ' + ','.join('0x%02X' % x for x in t[i:i + 8]) + '\n' for i in range(0, 80, 8))
+    return '''; ===== 키 입력 (X1 보조 CPU E6 대체) =====
+KEYGET:  PUSH DE
+         PUSH HL
+         LD BC,0x1900
+         IN A,(C)
+         AND 2                ; 행 0 bit1 = Shift
+         LD HL,KTAB
+         JR Z,KG0
+         LD HL,KTABS
+KG0:     LD C,0
+KROW:    LD B,0x19
+         IN A,(C)
+         LD D,8
+KBIT:    RRA
+         JR NC,KNX
+         LD E,A
+         LD A,(HL)
+         OR A
+         JR NZ,KFND
+         LD A,E
+KNX:     INC HL
+         DEC D
+         JR NZ,KBIT
+         INC C
+         LD A,C
+         CP 10
+         JR C,KROW
+         XOR A
+         LD B,2               ; 눌린 키 없음
+         JR KOUT
+KFND:    LD B,0
+KOUT:    LD C,A
+         POP HL
+         POP DE
+         RET
+KTAB:
+''' + db(tab[0]) + 'KTABS:\n' + db(tab[1])
+
+
+SRC_K = _key_src()
+
+
 def pieces(drop=()):
     """소스를 '; =====' 제목 줄 단위 조각으로 나눈다. drop 은 제목에 그 글자가 들어 있는 조각을 뺀다."""
     out = []
-    for blk in re.split(r'(?m)^(?=; =====)', SRC_A + SRC_B):
+    for blk in re.split(r'(?m)^(?=; =====)', SRC_A + SRC_B + SRC_K + SRC_I):
         if not blk.strip():
             continue
         title = blk.splitlines()[0]
@@ -481,5 +548,5 @@ if __name__ == '__main__':
     for k in ('READ', 'STATUS', 'WRITE'):
         print(k, '%04X' % s[k])
     spans = [(0x61D4, 0x63DB), (0x63E0, 0x642F), (0x6431, 0x64A3)]
-    ch, s = make(spans, drop=('상태', '쓰기'))
+    ch, s = make(spans, drop=('상태', '쓰기', '키 입력'))
     print('boot copy:', [(hex(a), len(c)) for a, c in ch], 'READ %04X' % s['READ'])

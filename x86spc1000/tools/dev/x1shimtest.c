@@ -18,6 +18,7 @@ static void mw(void *u, uint16_t a, uint8_t v) { (void)u; ram[a] = v; }
 static uint8_t ior(void *u, uint16_t p)
 {
     (void)u;
+    if ((p >> 8) == 0x19) { static int init; static uint8_t rows[16]; if (!init) { init = 1; const char *e = getenv("KEYROWS"); while (e && *e) { int r, v, n = 0; if (sscanf(e, "%d:%x%n", &r, &v, &n) < 2) break; rows[r & 15] = (uint8_t)v; e += n; if (*e == ',') e++; } } return rows[p & 15]; }   /* 키 행렬 (KEYROWS=행:값,...) */
     if ((p >> 8) == 0x08) return spcfdd_fdc_read(&fdd, p & 1);
     if ((p >> 8) == 0x0C) { uint8_t v = 0; if (spcfdd_fdc_irq(&fdd)) v |= 1; if (spcfdd_drive_has(&fdd, (fctl & 2) ? 1 : 0) && (fctl & 3)) v |= 2; return v; }
     return 0;
