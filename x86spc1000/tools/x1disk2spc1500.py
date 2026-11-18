@@ -279,13 +279,17 @@ def convert(src, dst):
                 out_.append(i)
         return out_
     h_im2, h_rd = find(list(im2)), find(list(rd))
-    if h_im2 and h_rd:
+    rd2 = [0xC5, 0x01, 0x01, 0x1A, 0xED, 0x78, 0xE6, 0x20, 0x20, 0xFA, 0x01, 0x00, 0x19, 0xED, 0x78, 0xC1, 0xC9]   # galaga/galaxian 형: 읽기 루틴이 한 덩이(PUSH BC … POP BC / RET)
+    h_rd2 = [] if h_rd else find(rd2)
+    if h_im2 and (h_rd or h_rd2):
         slot = raw[h_im2[0] + 1] | raw[h_im2[0] + 2] << 8
         # 1단계 이미지가 들어갈 쓰지 않는 섹터(연속 4개, 값이 한 가지로 채워진 것)를 찾는다
         img, sym = stage_image(start, size, load, exe, slot)
         nsec = (len(img) + 255) // 256
         spot = None
-        for s0 in range(1, start - nsec + 1):
+        gend = start + (size + 255) // 256                  # 게임 본문 섹터 범위 [start, gend) 밖의 빈 곳(앞쪽 먼저, 없으면 본문 뒤)
+        cands = list(range(1, start - nsec + 1)) + list(range(gend, len(raw) // 256 - nsec + 1))
+        for s0 in cands:
             chunk = raw[s0 * 256:(s0 + nsec) * 256]
             if len(set(chunk)) == 1 and chunk[0] in (0xFF, 0xE5, 0x00):
                 spot = s0
@@ -295,7 +299,10 @@ def convert(src, dst):
         else:
             raw[spot * 256:spot * 256 + len(img)] = img
             raw[h_im2[0] + 1:h_im2[0] + 3] = bytes([0x00, VEC >> 8])                  # LD HL,FA00 -> LD A,H / LD I,A  (벡터 표 = FAFF)
-            raw[h_rd[0]:h_rd[0] + 3] = bytes([0xC3, sym['KRD'] & 255, sym['KRD'] >> 8])   # 보조 CPU 읽기 -> KRD
+            if h_rd:
+                raw[h_rd[0]:h_rd[0] + 3] = bytes([0xC3, sym['KRD'] & 255, sym['KRD'] >> 8])   # 보조 CPU 읽기 -> KRD
+            else:                                                                            # 루틴 전체를 CALL KRD / RET 로
+                raw[h_rd2[0]:h_rd2[0] + len(rd2)] = bytes([0xCD, sym['KRD'] & 255, sym['KRD'] >> 8, 0xC9]) + bytes(len(rd2) - 4)
             b2 = raw[:256]
             struct.pack_into('<HHHH', b2, 0x12, len(img), STG, STG, 0)
             struct.pack_into('<H', b2, 0x1E, spot)
