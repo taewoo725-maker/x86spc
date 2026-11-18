@@ -29,8 +29,22 @@ static struct { int row, bit, frame, hold; } press[16]; static int npress;
 static struct { unsigned mask; int frame, hold; } joyp[16]; static int njoy;      /* --joy 마스크@프레임[+유지] : 조이스틱(눌림=1, bit0 위 1 아래 2 왼쪽 3 오른쪽 .. 5·6 단추) */
 static int tail, dump_len; static unsigned dump_addr;
 static uint16_t br[32][2]; static unsigned br_n;     /* 흐름이 이어지지 않은 곳(분기·호출·반환)의 (출발, 도착) */
+static int iow_from = -1, iow_to = -1;                /* --iowin 시작:끝 (프레임): 이 구간의 포트 쓰기를 (pc, 포트 구간)별로 모아 끝에 출력 */
+static struct { uint16_t pc, lo, hi; unsigned n; uint8_t vals[8]; int nv; } iow[48]; static int iow_n;
+static void iow_add(uint16_t pc, uint16_t port, uint8_t v)
+{
+    int k;
+    for (k = 0; k < iow_n; k++) if (iow[k].pc == pc && port >= (uint16_t)(iow[k].lo - 0x100) && port <= (uint16_t)(iow[k].hi + 0x100)) break;
+    if (k == iow_n) { if (iow_n >= 48) return; iow[iow_n].pc = pc; iow[iow_n].lo = iow[iow_n].hi = port; iow[iow_n].n = 0; iow[iow_n].nv = 0; iow_n++; }
+    if (port < iow[k].lo) iow[k].lo = port;
+    if (port > iow[k].hi) iow[k].hi = port;
+    iow[k].n++;
+    for (int i = 0; i < iow[k].nv; i++) if (iow[k].vals[i] == v) return;
+    if (iow[k].nv < 8) iow[k].vals[iow[k].nv++] = v;
+}
 static void on_io(void *u, int w, uint16_t port, uint8_t v)
 {
+    if (w && iow_from >= 0 && (int)((Spc15 *)u)->frame_count >= iow_from && (int)((Spc15 *)u)->frame_count <= iow_to) iow_add(((Spc15 *)u)->cpu.pc, port, v);
     ring[ring_n++ & 63].w = w; ring[(ring_n - 1) & 63].port = port; ring[(ring_n - 1) & 63].v = v;
     if (io_count < io_limit) { printf("  io %s %04X %02X pc=%04X\n", w ? "W" : "R", port, v, ((Spc15 *)u)->cpu.pc); io_count++; }
 }
@@ -59,6 +73,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--dip") && i + 1 < argc) dip = (unsigned)strtoul(argv[++i], 0, 16);
         else if (!strcmp(argv[i], "--io") && i + 1 < argc) io_limit = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--iowin") && i + 1 < argc) { sscanf(argv[++i], "%d:%d", &iow_from, &iow_to); }
         else if (!strcmp(argv[i], "--watch") && i + 1 < argc) watch = (int)strtoul(argv[++i], 0, 16);
         else if (!strcmp(argv[i], "--tail")) tail = 1;
         else if (!strcmp(argv[i], "--ppm") && i + 1 < argc) ppm = argv[++i];
@@ -193,6 +208,11 @@ int main(int argc, char **argv)
         dump_ring();
         if (br_n) { printf("  last control transfers:"); for (unsigned i = br_n > 24 ? br_n - 24 : 0; i < br_n; i++) printf(" %04X>%04X", br[i & 31][0], br[i & 31][1]); printf("\n"); }
     }
+    for (int k = 0; k < iow_n; k++) {                    /* --iowin 결과: pc 별 포트 쓰기 요약 */
+        printf("iow pc=%04X ports %04X..%04X n=%u vals:", iow[k].pc, iow[k].lo, iow[k].hi, iow[k].n);
+        for (int i = 0; i < iow[k].nv; i++) printf(" %02X", iow[k].vals[i]);
+        printf("\n");
+    }
     if (dump_len) {                                      /* --ramdump 주소:길이 (RAM 16진수) */
         printf("RAM %04X:", dump_addr);
         for (int i = 0; i < dump_len; i++) printf(" %02X", s.ram[(dump_addr + i) & 0xFFFF]);
@@ -201,6 +221,16 @@ int main(int argc, char **argv)
 
     int cols = s.crtc[1] ? s.crtc[1] : 80, rows = s.crtc[6] ? s.crtc[6] : 25;
     int start = ((s.crtc[12] << 8) | s.crtc[13]) & 0x7FF;
+    if (getenv("GRPDUMP")) {                               /* 환경변수 GRPDUMP=1: 그래픽 3면(청 적 녹)에서 0 이 아닌 바이트를 줄 묶음(오프셋>>11)별로 개수·오프셋 범위 */
+        const char *pn[3] = {"B", "R", "G"};
+        for (int p = 0; p < 3; p++) {
+            for (int g = 0; g < 8; g++) {
+                int n = 0, lo = 0x4000, hi = -1;
+                for (int o = g * 0x800; o < (g + 1) * 0x800; o++) if (s.vram[0x2000 + p * 0x4000 + o]) { n++; if (o < lo) lo = o; if (o > hi) hi = o; }
+                if (n) printf("grp %s line%d: %d nonzero, offsets %04X..%04X\n", pn[p], g, n, lo, hi);
+            }
+        }
+    }
     if (getenv("VRAMDUMP")) {                              /* 환경변수 VRAMDUMP=1: 글자 칸의 (코드/속성) 16진 덤프 — 비어 있지 않은 칸만 */
         printf("vram (code/attr) start %04X cols %d:\n", start, cols);
         for (int r = 0; r < rows && r < 50; r++) {
