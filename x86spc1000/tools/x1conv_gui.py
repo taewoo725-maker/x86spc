@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """X1 -> SPC-1500 변환기 (윈도우 프로그램). 창에 파일을 끌어다 놓거나 [파일 선택]으로 고르면 변환한다.
   .tap / .wav (X1 카세트)  -> SPC-1500 카세트 이미지 (_spc1500.tap)     [tools/x1tap2spc1500.py]
-  .d88 (X1 CP/M 2.2 디스크) -> SPC-1500 디스크 이미지 (_spc1500.dsk)     [tools/x1cpm2spc1500.py]
+  .d88 / .2d (X1 디스크)    -> SPC-1500 디스크 이미지 (_spc1500.dsk)     [CP/M 2.2: tools/x1cpm2spc1500.py, 그 밖: tools/x1disk2spc1500.py]
 결과 파일은 원본 옆에 만든다. X1 의 ank8.rom(8x8 글꼴)이 원본 옆이나 이 프로그램 옆에 있으면 카세트 변환에 자동으로 쓴다."""
 import contextlib
 import ctypes
@@ -18,6 +18,8 @@ from tkinter import filedialog, ttk
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import x1cpm2spc1500 as CPMD     # noqa: E402
 import x1tap2spc1500 as TAPC     # noqa: E402
+import x1disk2spc1500 as DISKC   # noqa: E402
+import struct                    # noqa: E402
 
 WM_DROPFILES = 0x0233
 GWL_WNDPROC = -4
@@ -60,20 +62,117 @@ def convert(path, ank8=None):
         if ank8:
             args += ['--ank8', ank8]
         rc, out = run_cli(TAPC, args)
-    elif ext == '.d88':
+    elif ext in ('.d88', '.2d', '.dsk'):
         dst = base + '_spc1500.dsk'
-        rc, out = run_cli(CPMD, [path, dst])
+        try:
+            raw = DISKC.read_raw(path)
+            load, exe = struct.unpack_from('<HH', raw, 0x14)
+            is_cpm = raw[0] == 1 and load == 0xD400 and exe == 0xEA00
+        except SystemExit:
+            is_cpm = False
+        if is_cpm and ext == '.d88':
+            rc, out = run_cli(CPMD, [path, dst])
+        else:
+            rc, out = run_cli(DISKC, [path, dst])
     else:
-        return 1, '지원하지 않는 형식입니다: %s (.tap .wav .d88)' % ext + NL, None
+        return 1, '지원하지 않는 형식입니다: %s (.tap .wav .d88 .2d)' % ext + NL, None
     return rc, out, dst
+
+
+TAB_KINDS = {
+    'tap': ('카세트  (.tap  .wav)', '.tap  .wav   —   X1 카세트 게임', ('.tap', '.wav', '.cas')),
+    'disk': ('디스크  (.d88  .2d)', '.d88  .2d   —   X1 플로피 디스크(게임·CP/M)', ('.d88', '.2d', '.dsk')),
+}
+
+
+class Panel(tk.Frame):
+    """탭 하나: 끌어놓기 영역 + 결과 목록 + 변환 기록"""
+
+    def __init__(self, app, parent, kind):
+        super().__init__(parent, bg=BG)
+        self.app, self.kind = app, kind
+        self.results = {}
+        title, hint, _ = TAB_KINDS[kind]
+        self.hint = hint
+        self.zone = tk.Canvas(self, height=120, bg=BG, highlightthickness=0, cursor='hand2')
+        self.zone.pack(fill='x', padx=4, pady=(12, 8))
+        self.zone.bind('<Configure>', self.draw_zone)
+        self.zone.bind('<Button-1>', lambda e: app.pick(kind))
+        mid = tk.Frame(self, bg=BG)
+        mid.pack(fill='both', expand=True, padx=4)
+        self.tree = ttk.Treeview(mid, columns=('state', 'out'), show='tree headings', height=5, selectmode='browse')
+        self.tree.heading('#0', text='원본 파일', anchor='w')
+        self.tree.heading('state', text='상태', anchor='w')
+        self.tree.heading('out', text='결과 파일', anchor='w')
+        self.tree.column('#0', width=250)
+        self.tree.column('state', width=80, stretch=False)
+        self.tree.column('out', width=300)
+        self.tree.tag_configure('ok', foreground=OK)
+        self.tree.tag_configure('bad', foreground=BAD)
+        self.tree.tag_configure('run', foreground=ACCENT)
+        self.tree.pack(fill='both', expand=True)
+        self.tree.bind('<<TreeviewSelect>>', self.show_log)
+        self.tree.bind('<Double-1>', self.open_folder)
+        tk.Label(self, text='선택한 줄의 변환 기록 (더블클릭: 결과 폴더 열기)', font=app.f_small, bg=BG, fg=MUTED).pack(anchor='w', padx=4, pady=(8, 2))
+        self.log = tk.Text(self, height=7, font=('Consolas', 9), bg=CARD, fg=TEXT, relief='flat', padx=10, pady=8, wrap='word')
+        self.log.pack(fill='x', padx=4, pady=(0, 6))
+        if kind == 'tap':
+            self.set_log('카세트 이미지는 SPC-1500 에뮬레이터 부팅 메뉴에서 C(카세트 시스템)로 읽습니다.' + NL +
+                         '글자를 PCG 로 그리는 게임은 X1 의 ank8.rom 이 필요합니다.')
+        else:
+            self.set_log('디스크 이미지는 SPC-1500 에뮬레이터에 꽂고 부팅 메뉴에서 F(플로피 시스템)로 읽습니다.' + NL +
+                         'X1 CP/M 2.2 디스크는 BIOS 를 SPC-1500 용으로 고쳐 주고, 다른 게임 디스크는 부트 섹터와 흔한 X1 관용구만 고칩니다.' + NL +
+                         '게임마다 더 고쳐야 할 수 있습니다.')
+
+    def draw_zone(self, _e=None):
+        c = self.zone
+        c.delete('all')
+        w, h = c.winfo_width(), c.winfo_height()
+        c.create_rectangle(2, 2, w - 2, h - 2, outline=ACCENT, dash=(6, 4), width=2, fill='#eef3ff')
+        c.create_text(w // 2, h // 2 - 12, text='여기에 파일을 끌어다 놓으세요', font=(self.app.fam, 14, 'bold'), fill=ACCENT)
+        c.create_text(w // 2, h // 2 + 18, text=self.hint + '   (클릭해서 고르기)', font=self.app.f_body, fill=MUTED)
+
+    def set_log(self, text):
+        self.log.config(state='normal')
+        self.log.delete('1.0', 'end')
+        self.log.insert('end', text)
+        self.log.config(state='disabled')
+
+    def show_log(self, _e=None):
+        sel = self.tree.selection()
+        if sel and sel[0] in self.results:
+            self.set_log(self.results[sel[0]][0])
+
+    def selected_path(self):
+        sel = self.tree.selection()
+        path = self.results.get(sel[0], (None, None))[1] if sel else None
+        if not path:
+            done = [v[1] for v in self.results.values() if v[1]]
+            path = done[-1] if done else None
+        return path
+
+    def open_folder(self, _e=None):
+        path = self.selected_path()
+        if path and os.path.exists(path) and os.name == 'nt':
+            os.startfile(os.path.dirname(path))      # noqa: S606
+
+    def add(self, path):
+        iid = self.tree.insert('', 'end', text=os.path.basename(path), values=('대기…', ''), tags=('run',))
+        self.app.jobs.put((self, iid, path))
+
+    def finish(self, iid, out, dst, ok):
+        self.results[iid] = (out, dst)
+        self.tree.item(iid, values=('완료' if ok else '실패', os.path.basename(dst) if ok else ''), tags=('ok' if ok else 'bad',))
+        self.tree.selection_set(iid)
+        self.show_log()
 
 
 class App:
     def __init__(self, root):
         self.root = root
         root.title('X1 → SPC-1500 변환기')
-        root.geometry('760x700')
-        root.minsize(640, 640)
+        root.geometry('780x720')
+        root.minsize(660, 660)
         root.configure(bg=BG)
         fam = 'Malgun Gothic' if 'Malgun Gothic' in tkfont.families() else 'Segoe UI'
         self.fam = fam
@@ -87,74 +186,48 @@ class App:
         st.map('Accent.TButton', background=[('active', '#2459c7')])
         st.configure('Plain.TButton', font=self.f_body, background='#e8ecf6', foreground=TEXT, borderwidth=0, padding=(14, 8))
         st.map('Plain.TButton', background=[('active', '#d8deee')])
+        st.configure('TNotebook', background=BG, borderwidth=0)
+        st.configure('TNotebook.Tab', font=(fam, 10, 'bold'), padding=(18, 8), background='#e8ecf6', foreground=MUTED)
+        st.map('TNotebook.Tab', background=[('selected', CARD)], foreground=[('selected', ACCENT)])
         self.ank8 = None
         if os.path.exists(os.path.join(app_dir(), 'ank8.rom')):
             self.ank8 = os.path.join(app_dir(), 'ank8.rom')
-        self.results = {}
         self.jobs, self.done = queue.Queue(), queue.Queue()
         threading.Thread(target=self.worker, daemon=True).start()
         root.after(100, self.poll)
 
         head = tk.Frame(root, bg=BG)
-        head.pack(fill='x', padx=24, pady=(20, 6))
+        head.pack(fill='x', padx=24, pady=(20, 8))
         tk.Label(head, text='X1 → SPC-1500 변환기', font=self.f_title, bg=BG, fg=TEXT).pack(anchor='w')
-        tk.Label(head, text='X1 카세트(.tap .wav)와 X1 CP/M 디스크(.d88)를 SPC-1500용 이미지로 바꿉니다', font=self.f_body, bg=BG, fg=MUTED).pack(anchor='w', pady=(2, 0))
+        tk.Label(head, text='X1 카세트와 플로피 디스크 이미지를 SPC-1500용으로 바꿉니다. 창에 파일을 놓으면 종류를 알아서 구분합니다.', font=self.f_body, bg=BG, fg=MUTED).pack(anchor='w', pady=(2, 0))
 
-        self.zone = tk.Canvas(root, height=130, bg=BG, highlightthickness=0, cursor='hand2')
-        self.zone.pack(fill='x', padx=24, pady=10)
-        self.zone.bind('<Configure>', self.draw_zone)
-        self.zone.bind('<Button-1>', lambda e: self.pick())
-
-        mid = tk.Frame(root, bg=BG)
-        mid.pack(fill='both', expand=True, padx=24)
-        self.tree = ttk.Treeview(mid, columns=('state', 'out'), show='tree headings', height=6, selectmode='browse')
-        self.tree.heading('#0', text='원본 파일', anchor='w')
-        self.tree.heading('state', text='상태', anchor='w')
-        self.tree.heading('out', text='결과 파일', anchor='w')
-        self.tree.column('#0', width=260)
-        self.tree.column('state', width=90, stretch=False)
-        self.tree.column('out', width=300)
-        self.tree.tag_configure('ok', foreground=OK)
-        self.tree.tag_configure('bad', foreground=BAD)
-        self.tree.tag_configure('run', foreground=ACCENT)
-        self.tree.pack(fill='both', expand=True)
-        self.tree.bind('<<TreeviewSelect>>', self.show_log)
-        self.tree.bind('<Double-1>', self.open_folder)
-
-        tk.Label(root, text='선택한 줄의 변환 기록 (더블클릭: 결과 폴더 열기)', font=self.f_small, bg=BG, fg=MUTED).pack(anchor='w', padx=24, pady=(10, 2))
-        self.log = tk.Text(root, height=7, font=('Consolas', 9), bg=CARD, fg=TEXT, relief='flat', padx=10, pady=8, wrap='word')
-        self.log.pack(fill='x', padx=24)
-        self.set_log('카세트 이미지는 SPC-1500 에뮬레이터 부팅 메뉴에서 C(카세트 시스템)로 읽습니다.' + NL +
-                     '글자를 PCG 로 그리는 게임은 X1 의 ank8.rom 이 필요합니다.')
+        self.nb = ttk.Notebook(root)
+        self.nb.pack(fill='both', expand=True, padx=24)
+        self.panels = {}
+        for kind in ('tap', 'disk'):
+            pn = Panel(self, self.nb, kind)
+            self.panels[kind] = pn
+            self.nb.add(pn, text=TAB_KINDS[kind][0])
 
         foot = tk.Frame(root, bg=BG)
         foot.pack(fill='x', padx=24, pady=14)
-        ttk.Button(foot, text='파일 선택…', style='Accent.TButton', command=self.pick).pack(side='left')
+        ttk.Button(foot, text='파일 선택…', style='Accent.TButton', command=lambda: self.pick(None)).pack(side='left')
         ttk.Button(foot, text='ank8.rom 선택…', style='Plain.TButton', command=self.pick_ank8).pack(side='left', padx=8)
-        ttk.Button(foot, text='결과 폴더 열기', style='Plain.TButton', command=self.open_folder).pack(side='left')
+        ttk.Button(foot, text='결과 폴더 열기', style='Plain.TButton', command=lambda: self.current().open_folder()).pack(side='left')
         self.ank_lbl = tk.Label(foot, text=self.ank_text(), font=self.f_small, bg=BG, fg=MUTED, anchor='e')
         self.ank_lbl.pack(side='right', fill='x', expand=True)
         self.enable_drop()
 
-    def draw_zone(self, _e=None):
-        c = self.zone
-        c.delete('all')
-        w, h = c.winfo_width(), c.winfo_height()
-        c.create_rectangle(2, 2, w - 2, h - 2, outline=ACCENT, dash=(6, 4), width=2, fill='#eef3ff')
-        c.create_text(w // 2, h // 2 - 12, text='여기에 파일을 끌어다 놓으세요', font=(self.fam, 14, 'bold'), fill=ACCENT)
-        c.create_text(w // 2, h // 2 + 18, text='.tap  .wav  .d88   —   또는 클릭해서 고르기', font=self.f_body, fill=MUTED)
-
-    def set_log(self, text):
-        self.log.config(state='normal')
-        self.log.delete('1.0', 'end')
-        self.log.insert('end', text)
-        self.log.config(state='disabled')
+    def current(self):
+        return self.nb.nametowidget(self.nb.select())
 
     def ank_text(self):
         return 'ank8.rom: ' + (os.path.basename(self.ank8) if self.ank8 else '없음 (원본 옆에서 찾음)')
 
-    def pick(self):
-        ps = filedialog.askopenfilenames(title='변환할 X1 파일', filetypes=[('X1 파일', '*.tap *.wav *.d88'), ('모든 파일', '*.*')])
+    def pick(self, kind):
+        kind = kind or self.current().kind
+        exts = ' '.join('*' + e for e in TAB_KINDS[kind][2])
+        ps = filedialog.askopenfilenames(title='변환할 X1 파일', filetypes=[('X1 파일', exts), ('모든 파일', '*.*')])
         if ps:
             self.start(list(ps))
 
@@ -164,29 +237,18 @@ class App:
             self.ank8 = p
             self.ank_lbl.config(text=self.ank_text())
 
-    def show_log(self, _e=None):
-        sel = self.tree.selection()
-        if sel and sel[0] in self.results:
-            self.set_log(self.results[sel[0]][0])
-
-    def open_folder(self, _e=None):
-        sel = self.tree.selection()
-        path = self.results.get(sel[0], (None, None))[1] if sel else None
-        if not path:                          # 선택이 없으면 마지막 결과
-            done = [v[1] for v in self.results.values() if v[1]]
-            path = done[-1] if done else None
-        if path and os.path.exists(path) and os.name == 'nt':
-            os.startfile(os.path.dirname(path))      # noqa: S606
-
     def start(self, paths):
+        """확장자로 탭을 정해 넣는다"""
         for p in paths:
-            iid = self.tree.insert('', 'end', text=os.path.basename(p), values=('대기…', ''), tags=('run',))
-            self.jobs.put((iid, p))
+            ext = os.path.splitext(p)[1].lower()
+            kind = 'disk' if ext in TAB_KINDS['disk'][2] else 'tap'
+            self.nb.select(self.panels[kind])
+            self.panels[kind].add(p)
 
     def worker(self):
         """변환 모듈이 sys.argv·표준출력을 쓰므로 한 번에 하나씩 처리한다"""
         while True:
-            iid, p = self.jobs.get()
+            panel, iid, p = self.jobs.get()
             ank = self.ank8
             if not ank:
                 for d in (os.path.dirname(p), app_dir()):
@@ -196,22 +258,16 @@ class App:
                         break
             rc, out, dst = convert(p, ank)
             ok = rc == 0 and bool(dst)
-            self.done.put((iid, out, dst if ok else None, ok))
+            self.done.put((panel, iid, out, dst if ok else None, ok))
 
     def poll(self):
         while True:
             try:
-                iid, out, dst, ok = self.done.get_nowait()
+                panel, iid, out, dst, ok = self.done.get_nowait()
             except queue.Empty:
                 break
-            self.finish(iid, out, dst, ok)
+            panel.finish(iid, out, dst, ok)
         self.root.after(100, self.poll)
-
-    def finish(self, iid, out, dst, ok):
-        self.results[iid] = (out, dst)
-        self.tree.item(iid, values=('완료' if ok else '실패', os.path.basename(dst) if ok else ''), tags=('ok' if ok else 'bad',))
-        self.tree.selection_set(iid)
-        self.show_log()
 
     # --- 윈도우 파일 끌어다 놓기 (WM_DROPFILES) ---
     def enable_drop(self):
