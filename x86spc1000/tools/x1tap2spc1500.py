@@ -39,6 +39,7 @@ def keyboard_block():
     ok = ok.replace('OFKEY:   AND 0x0F', 'OFKEY:   JR ODONE' + NL + 'OFK0:    AND 0x0F')
     wrap = ('KIRQ:    LD (' + hex(KSP) + '),SP' + NL + '         LD SP,0xF580' + NL + '         PUSH AF' + NL + '         PUSH BC' + NL + '         PUSH DE' + NL + '         PUSH HL' + NL + '         CALL KSCAN' + NL +
             '         POP HL' + NL + '         POP DE' + NL + '         POP BC' + NL + '         POP AF' + NL + '         LD SP,(' + hex(KSP) + ')' + NL + '         EI' + NL + '         RETI' + NL +
+            'KMSK:    PUSH AF' + NL + '         AND 0x3F' + NL + '         LD (0x002B),A' + NL + '         POP AF' + NL + '         RET' + NL +
             'KCLR:    IN A,(C)' + NL + '         LD BC,0x1A03' + NL + '         LD A,0x0A' + NL + '         OUT (C),A' + NL + '         EI' + NL + '         RET' + NL)   # 게임 스택 아래를 건드리지 않게 전용 스택
     code, sym = asm(wrap + ks + nk + ok, KCODE)
     assert KCODE + len(code) <= 0xF700, len(code)
@@ -58,6 +59,10 @@ def patch_bat(body, sym):
     assert body[0xBF4:0xC02] == bytes([1, 3, 0x1A, 0x3E, 0x0B, 0xED, 0x79, 0x3D, 0xED, 0x79, 1, 0, 0, 0xF3]) and body[0xC53:0xC57] == bytes([0xED, 0x78, 0xFB, 0xC9])
     body[0xBF4:0xC02] = bytes([0xF3, 1, 3, 0x1A, 0x3E, 0x0A, 0xED, 0x79, 0x3C, 0xED, 0x79, 1, 0, 0])   # DI; PC5 내림(0A) -> 올림(0B): 반드시 0->1 에지가 생기게
     body[0xC53:0xC57] = bytes([0xC3, sym['KCLR'] & 255, sym['KCLR'] >> 8, 0])
+    # 글자 속성의 비트 6(세로 두 배)·7(가로 두 배)은 X1 전용: SPC-1500 에서는 비트 6 이 다른 글꼴 묶음 선택이라 글자가 기호로 나옴 -> 속성을 저장할 때 0x3F 로 가림
+    for a_ in (0xBC9, 0x322F, 0x3293, 0x3763, 0x37C5):
+        assert body[a_:a_ + 3] == bytes([0x32, 0x2B, 0x00]), hex(a_)
+        body[a_:a_ + 3] = bytes([0xCD, sym['KMSK'] & 255, sym['KMSK'] >> 8])
     body[0x1D7:0x1DA] = bytes([0xC3, 0xEE, 0x01])        # 보조 CPU 비우기 대기 건너뜀
     body[0xB40] = 0xC9                                    # 보조 CPU 명령 보내기 = 즉시 반환
     body[0x1FF:0x201] = bytes([0x00, KVEC >> 8])           # IM 2 의 I 레지스터 = F5 (LD HL,0050 -> LD HL,F500; 뒤의 LD A,H / LD I,A 가 씀)
