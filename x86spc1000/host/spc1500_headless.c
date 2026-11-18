@@ -52,7 +52,7 @@ int main(int argc, char **argv)
     const char *dir = "machines/SPC-1500";
     const char *ppm = 0, *type_text = 0, *tapeout = 0, *tapein = 0; int want_hash = 0, type_frame = 1000;
     static uint8_t tapebuf[1 << 22]; uint32_t tapelen = 0;
-    const char *diskin = 0, *diskb = 0, *kanji_path = 0; int fddtrace = 0;
+    const char *diskin = 0, *diskb = 0; int fddtrace = 0;
     static uint8_t diskbuf[2][1 << 20]; static SpcFdd fdd;
     int frames = 300, watch = -1; unsigned dip = S15_DIP_COL80 | S15_DIP_KOREAN | S15_DIP_VRES400;
     for (int i = 1; i < argc; i++) {
@@ -68,9 +68,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--tapein") && i + 1 < argc) tapein = argv[++i];       /* 테이프(.cas/.tap) 꽂기 */
         else if (!strcmp(argv[i], "--disk") && i + 1 < argc) diskin = argv[++i];         /* SD-1500A 드라이브 A 에 디스크 이미지(.dsk 원시 섹터) */
         else if (!strcmp(argv[i], "--diskb") && i + 1 < argc) diskb = argv[++i];         /* 드라이브 B 에 디스크 이미지 */
-        else if (!strcmp(argv[i], "--fddtrace")) fddtrace = 1;
-        else if (!strcmp(argv[i], "--kanji") && i + 1 < argc) kanji_path = argv[++i];     /* X1 한자 ROM 이미지(128 KB, x1kanji.rom) */
-        else if (!strcmp(argv[i], "--type") && i + 1 < argc) type_text = argv[++i];
+        else if (!strcmp(argv[i], "--fddtrace")) fddtrace = 1;        else if (!strcmp(argv[i], "--type") && i + 1 < argc) type_text = argv[++i];
         else if (!strcmp(argv[i], "--typeat") && i + 1 < argc) type_frame = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--wwatch") && i + 1 < argc) { unsigned a, b; int k = sscanf(argv[++i], "%x-%x", &a, &b); if (k >= 1) { mw_lo = (int)a; mw_hi = k == 2 ? (int)b : (int)a; } }
         else if (!strcmp(argv[i], "--ramdump") && i + 1 < argc) { unsigned a, l; if (sscanf(argv[++i], "%x:%u", &a, &l) == 2) { dump_addr = a; dump_len = (int)l; } }
@@ -90,12 +88,6 @@ int main(int argc, char **argv)
         if (load(dir, fn[i], font + 0x2000 * i, 0x2000) != 0x2000) { fprintf(stderr, "bad %s\n", fn[i]); return 1; }
     }
     spc15_load_rom(&s, 2, font, sizeof font);
-    static uint8_t kanji[131072];                           /* 선택: X1 한자 ROM (--kanji 파일, 없으면 폴더의 x1kanji.rom). tools/msxkanji2x1.py 로 만듦 */
-    {
-        size_t kn = kanji_path ? 0 : load(dir, "x1kanji.rom", kanji, sizeof kanji);
-        if (kanji_path) { FILE *kf = fopen(kanji_path, "rb"); if (kf) { kn = fread(kanji, 1, sizeof kanji, kf); fclose(kf); } else fprintf(stderr, "no kanji rom %s\n", kanji_path); }
-        if (kn == sizeof kanji) { spc15_set_kanji(&s, kanji, kn); printf("kanji rom loaded\n"); }
-    }
     spc15_reset(&s);
     s.on_io = on_io;
     if (diskin || diskb) {

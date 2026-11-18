@@ -90,12 +90,6 @@ static int spc1500_machine_load(SpcFront *m, MachineRead rd, const char *name, M
     }
     m->spc_on = 0;
     if (!s15b_setup(m, ipl, basic, font)) { err[0] = 0; put(err, errlen, "bad SPC-1500 ROM"); return -1; }
-    {   char kn[128]; kn[0] = 0;                    /* X1 한자 ROM 장치 (선택): Kanji=파일 (기본 x1kanji.rom, 131072 바이트). 없으면 장치 없음 */
-        cfg_value(cfg, (uint32_t)strlen(cfg), "Kanji", kn, sizeof kn);
-        if (!kn[0]) put(kn, sizeof kn, "x1kanji.rom");
-        uint8_t *kb = buf + 0x40000; uint32_t ksz = 0;
-        if (!spc_read(rd, name, kn, kb, 131073u, &ksz) && ksz == 131072u) s15b_kanji(kb); else s15b_kanji(0);
-    }
     {   char dc[8] = "";                            /* 디스크 카드 SD-1500A (선택): DiskCard=1 */
         cfg_value(cfg, (uint32_t)strlen(cfg), "DiskCard", dc, sizeof dc);
         if (dc[0] == '1') s15b_fdd_setup();

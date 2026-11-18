@@ -70,9 +70,6 @@ typedef struct Spc15 {
     uint8_t rec_acc;
     uint64_t rec_rise;
 
-    uint16_t kj_latch, kj_addr;            /* X1 한자 ROM 장치(선택 사항, 0E80~0E82): 주소 래치·현재 주소 */
-    uint8_t kj_eksel;
-
     uint64_t frame_count;
     uint32_t frame_pos;                    /* 프레임 안 T-state */
     int irq_pending_frames;
@@ -88,8 +85,6 @@ typedef struct Spc15 {
     int tape_fmt;                          /* 0 = .cas(16바이트 머리 + MSB 먼저 비트열), 1 = .tap(바이트 하나 = 비트 하나 '0'/'1') */
     uint8_t rec_buf[1024];                 /* 녹음: 모인 바이트 (프런트엔드가 가져감) */
     int rec_n;
-    const uint8_t *kanji;                  /* X1 한자 ROM 이미지 128 KB (프런트엔드 버퍼, 0 = 장치 없음). 형식은 spc15_set_kanji */
-    uint32_t kanji_n;
 
     /* 시험 훅 */
     void (*on_io)(void *user, int is_write, uint16_t port, uint8_t v);
@@ -103,11 +98,6 @@ void spc15_init(Spc15 *s, uint8_t dip);
 void spc15_reset(Spc15 *s);
 /* which: 0 ipl.rom, 1 basic.rom, 2 font(32 KB = ss150~153 이어 붙인 것). 크기가 맞아야 1 */
 int  spc15_load_rom(Spc15 *s, int which, const uint8_t *data, size_t size);
-/* X1 한자 ROM 장치(실제 SPC-1500 에는 없는 선택 장치 — X1 게임의 일본어 글자용). 포트 0E80·0E81 = 주소 낮은·높은 바이트 래치, 0E82 bit0 의 0→1 = 래치를 현재 주소로,
- * 0E80·0E81 읽기 = 현재 주소의 왼쪽·오른쪽 바이트(0E81 을 읽으면 래치가 1 늘어남 = 다음 줄). 주소 A: 글자 칸 g = A>>4, 줄 = A&15.
- * 이미지(128 KB, 4096 칸 x 32바이트): 칸 g 의 바이트 g*32 + 0..15 = 왼쪽 8점 16줄, +16..31 = 오른쪽 8점 16줄. 칸 번호는 게임의 JIS→주소 변환(dome 0D39)대로
- * 비한자 g = 16+(hi-21h)*96+(lo-20h), 한자 g = 400h+(hi-30h)*96+(lo-20h). tools/msxkanji2x1.py 가 MSX KANJI.rom 에서 만든다. size 가 131072 가 아니면 0 */
-int  spc15_set_kanji(Spc15 *s, const uint8_t *data, size_t size);
 int  spc15_step(Spc15 *s);                 /* 명령 1개 + 장치 진행. 소요 T-state */
 void spc15_run_frame(Spc15 *s);
 void spc15_key(Spc15 *s, int row, int bit, int down);

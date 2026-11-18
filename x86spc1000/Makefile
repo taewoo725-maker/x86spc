@@ -68,10 +68,6 @@ build/spc15key: src/z80.c src/spc1500.c src/spcfdd.c src/psg.c host/spc1500_keys
 build/spc15keytest: src/spc1500key.c host/spc1500_keytest.c src/spc1500key.h | build
 	$(CC) $(CFLAGS) -Isrc -o $@ src/spc1500key.c host/spc1500_keytest.c
 
-# SPC-1500 X1 한자 ROM 장치(선택) 시험 (ROM 불필요)
-build/spc15kanji: src/z80.c src/spc1500.c src/spcfdd.c src/psg.c host/spc15_kanjitest.c src/spc1500.h | build
-	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/spc1500.c src/spcfdd.c src/psg.c host/spc15_kanjitest.c
-
 # SPC-1500 화면 렌더러 시험 (ROM 불필요, 합성 폰트): 글자·반전·그래픽 3면·팔레트·우선순위·PCG·한글 두 칸
 build/spc15vid: src/z80.c src/spc1500.c src/spcfdd.c src/spc1500vid.c src/psg.c host/spc1500_vidtest.c src/spc1500.h src/spc1500vid.h | build
 	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/spc1500.c src/spcfdd.c src/spc1500vid.c src/psg.c host/spc1500_vidtest.c
@@ -190,9 +186,8 @@ tests/zex/zexdoc.com tests/zex/zexall.com:
 
 # 빠른 시험: 타이밍 단위 시험 + DPC-200 BASIC 부팅 확인
 # x86spc1000 시험 묶음 (SPC-1000 전용). 예전 MSX 시험은 removed_stage*/ 에 옮겼거나 이 Makefile 의 개별 대상으로만 남음(대부분 더는 빌드되지 않음)
-test: build/sttest build/spcjoy build/spcvdp build/spcwav build/spctapesnd build/spcfdd build/spcfddw build/fehost_asan build/spc15run build/spc15vid build/spc15keytest build/spcfddmixed build/spc15kanji
+test: build/sttest build/spcjoy build/spcvdp build/spcwav build/spctapesnd build/spcfdd build/spcfddw build/fehost_asan build/spc15run build/spc15vid build/spc15keytest build/spcfddmixed
 	./build/spcfddmixed | tail -1                 # FDC 혼합 섹터(D88 직접 모드)
-	./build/spc15kanji | tail -1                  # X1 한자 ROM 장치(선택)
 	@python3 tests/x1rules_test.py | tail -1      # X1 변환기 패치 규칙 엔진
 	@bash tests/spc1500_boot_test.sh             # SPC-1500: ROM 이 있으면 헤드리스 부팅 → R 키 → BASIC 명령 실행까지
 	./build/spc15vid | tail -1                    # SPC-1500 화면 렌더러 (합성 데이터)

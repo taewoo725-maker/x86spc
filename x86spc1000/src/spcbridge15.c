@@ -30,9 +30,6 @@ static uint32_t g_tape_seen;                       /* 마지막으로 프런트�
 /* ---- SD-1500A 디스크 카드: 본체 Z80 이 uPD765A 를 직접 구동 (펌웨어 ROM 없음). 드라이브 A·B 는 FDC 유닛 1·2 ---- */
 #include "spcfdd.h"
 static SpcFdd g_fdd15;
-/* X1 한자 ROM 장치(선택): 128 KB 이미지(tools/msxkanji2x1.py 로 만든 x1kanji.rom). 0 이면 장치 없음. 버퍼는 프런트엔드가 기종이 바뀔 때까지 붙들고 있어야 함 */
-void s15b_kanji(const uint8_t *data) { spc15_set_kanji(&g_s15, data, data ? 131072u : 0); }
-
 void s15b_fdd_setup(void)
 {
     spcfdd_init(&g_fdd15);
