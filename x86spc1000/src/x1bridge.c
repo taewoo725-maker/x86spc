@@ -71,6 +71,7 @@ uint32_t x1b_frame_id(void) { return g_frame_id; }
 static uint32_t g_tape_seen;                                        /* 마지막으로 프런트엔드에 알린 테이프 위치 (바이트). 다르면 프런트엔드가 감은 것 */
 void x1b_tape_insert(SpcFront *m)
 {
+    if (m->tape) m->tape_size = x1_tape_regen(m->tape, m->tape_size);   /* 아날로그 녹음 파형 정규화 (8000 Hz 는 그대로) */
     x1_tape_insert(&g_x1, m->tape, m->tape_size);
     g_tape_seen = 0;
     m->tape_pos = 0;
@@ -221,7 +222,7 @@ void x1b_run_frame(SpcFront *m)
         g_x1.joy = v;
     }
     /* 카세트: 프런트엔드의 테이프 버퍼·위치(감기·위치 메뉴)와 맞춤 */
-    if (m->tape != g_x1.tape) { x1_tape_insert(&g_x1, m->tape, m->tape_size); g_tape_seen = 0; }
+    if (m->tape != g_x1.tape) { if (m->tape) m->tape_size = x1_tape_regen(m->tape, m->tape_size); x1_tape_insert(&g_x1, m->tape, m->tape_size); g_tape_seen = 0; }
     else if (m->tape) g_x1.tape_len = m->tape_size;
     if (m->tape && m->tape_pos != g_tape_seen) x1_tape_set_pos(&g_x1, m->tape_pos > g_x1.tape_off ? (uint64_t)(m->tape_pos - g_x1.tape_off) * 8u : 0);
     g_x1.psg.vol_tone = (uint8_t)m->ch_vol[SPC_CH_PSG];

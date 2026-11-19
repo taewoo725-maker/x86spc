@@ -3,6 +3,8 @@
 /* x1.c - 샤프 X1 / X1 turbo 머신. 설명은 x1.h. 근거: MAME x1.cpp(BSD-3) + X1 IPL ROM 분석(docs/09_X1변환_인계서.md) */
 #include "x1.h"
 
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* ------------------------------------------------------------------ 인터럽트 (보조 CPU 키보드 > CTC 0~3) */
@@ -533,6 +535,92 @@ void x1_tape_set_pos(X1 *x, uint64_t s)
     x->tape_pos = s < n ? s : n;
     x->tape_acc = 0;
 }
+/* ---- 파형 정규화 (x1_tape_regen) ---- */
+typedef struct { const uint8_t *d; uint64_t n, pos; uint32_t rate; int have; int bit; double us; int pk_have, pk_bit; double pk_us; } RunRd;
+static int rr_raw(RunRd *r, int *bit, double *us)
+{
+    if (r->pk_have) { r->pk_have = 0; *bit = r->pk_bit; *us = r->pk_us; return 1; }
+    if (r->pos >= r->n) return 0;
+    int b = (r->d[r->pos >> 3] >> (7 - (int)(r->pos & 7))) & 1;
+    uint64_t k = 0;
+    while (r->pos < r->n && ((r->d[r->pos >> 3] >> (7 - (int)(r->pos & 7))) & 1) == b) { r->pos++; k++; }
+    *bit = b; *us = (double)k * 1e6 / r->rate;
+    return 1;
+}
+static void rr_unget(RunRd *r, int bit, double us) { r->pk_have = 1; r->pk_bit = bit; r->pk_us = us; }
+static int rr_clean(RunRd *r, int *bit, double *us)       /* 40 µs 보다 짧은 잡음 펄스는 앞뒤 구간에 합침 */
+{
+    int a; double au;
+    if (!rr_raw(r, &a, &au)) return 0;
+    for (;;) {
+        int b; double bu;
+        if (!rr_raw(r, &b, &bu)) break;
+        if (bu >= 40.0) { rr_unget(r, b, bu); break; }
+        int c; double cu;
+        if (rr_raw(r, &c, &cu)) {
+            if (c == a) { au += bu + cu; continue; }
+            rr_unget(r, c, cu);
+        }
+        au += bu;
+    }
+    *bit = a; *us = au;
+    return 1;
+}
+uint32_t x1_tape_regen(uint8_t *data, uint32_t len)
+{
+    uint32_t rate, off;
+    if (len > 0x28 && !memcmp(data, "TAPE", 4)) { rate = le32(data + 0x1C); off = 0x28; }
+    else if (len > 8) { rate = le32(data); off = 4; }
+    else return len;
+    if (rate <= 8000 || rate > 48000) return len;
+    RunRd r = { data + off, (uint64_t)(len - off) * 8u, 0, rate, 0, 0, 0, 0, 0, 0 };
+    uint64_t wp = 0;                                         /* 쓴 샘플 수 (8000 Hz) */
+    uint8_t *out = data + off;
+    int ok = 1;
+#define PUTBIT(v) do { uint64_t _i = wp++; if ((_i >> 3) >= (r.pos >> 3) || (_i >> 3) >= (uint64_t)(len - off)) { ok = 0; } \
+                       else if (ok) { if (v) out[_i >> 3] |= (uint8_t)(0x80 >> (_i & 7)); else out[_i >> 3] &= (uint8_t)~(0x80 >> (_i & 7)); } } while (0)
+    /* 한 비트 = 높음 w + 낮음 w (같은 폭: 0 ≈ 125 µs, 1 ≈ 250 µs). 짝을 한 칸 어긋나게 지으면 폭이 섞이므로, 무음이 아닌 구간마다 짝의 두 폭이 더 비슷한 쪽으로 정렬을 고름 */
+    enum { QN = 96, WIN = 64 };
+    double q[QN]; int qh = 0, qn = 0, since = 1 << 30;
+    int dummy_bit;
+    for (;;) {
+        while (qn < QN) { double u; if (!rr_clean(&r, &dummy_bit, &u)) break; q[(qh + qn) % QN] = u; qn++; }
+        if (!qn || !ok) break;
+        double u0 = q[qh];
+        if (u0 > 1500.0) {                                   /* 무음·긴 구간: 시간에 비례해 낮음으로 */
+            uint64_t k = (uint64_t)(u0 * 8000.0 / 1e6);
+            for (uint64_t i = 0; i < k && ok; i++) PUTBIT(0);
+            qh = (qh + 1) % QN; qn--; since = 1 << 30;
+            continue;
+        }
+        if (since >= 32) {                                   /* 정렬 점검: 앞쪽 WIN 개 (무음 전까지) */
+            int n = 0; while (n < WIN && n < qn && q[(qh + n) % QN] <= 1500.0) n++;
+            if (n >= 8) {
+                double s0 = 0, s1 = 0;
+                for (int i = 0; i + 1 < n; i++) { double d = q[(qh + i) % QN] - q[(qh + i + 1) % QN]; if (d < 0) d = -d; if (i & 1) s1 += d; else s0 += d; }
+                if (s1 < s0 * 0.8) { qh = (qh + 1) % QN; qn--; since = 0; continue; }   /* 홀수 정렬이 더 맞음: 반 펄스를 건너뜀 */
+            }
+            since = 0;
+        }
+        if (qn < 2) break;
+        double u1 = q[(qh + 1) % QN];
+        int bit;
+        if (u1 > 1500.0) { bit = u0 > 190.0; qh = (qh + 1) % QN; qn--; }           /* 뒤가 긴 무음이면 앞 펄스 하나로 */
+        else { bit = (u0 + u1) * 0.5 > 190.0; qh = (qh + 2) % QN; qn -= 2; }
+        PUTBIT(0); if (bit) PUTBIT(0);                       /* 한 비트 = 낮음 w + 높음 w (낮음이 먼저: bat.tap 에서 낮음 뒤 높음의 폭이 늘 같음) */
+        PUTBIT(1); if (bit) PUTBIT(1);
+        since++;
+    }
+#undef PUTBIT
+    if (!ok) return len;                                     /* 안전장치: 읽는 위치를 앞질렀으면 포기 (이론상 일어나지 않음) */
+    uint32_t nbytes = (uint32_t)((wp + 7) >> 3);
+    if (nbytes < 16) return len;
+    for (uint64_t i = wp; i < (uint64_t)nbytes * 8u; i++) out[i >> 3] &= (uint8_t)~(0x80 >> (i & 7));
+    if (off == 0x28) { data[0x1C] = 8000 & 255; data[0x1D] = 8000 >> 8; data[0x1E] = data[0x1F] = 0; data[0x20] = (uint8_t)wp; data[0x21] = (uint8_t)(wp >> 8); data[0x22] = (uint8_t)(wp >> 16); data[0x23] = (uint8_t)(wp >> 24); }
+    else { data[0] = 8000 & 255; data[1] = 8000 >> 8; data[2] = data[3] = 0; }
+    return off + nbytes;
+}
+
 static void tape_advance(X1 *x, int cycles)
 {
     if (!x->tape) { x->tape_in = 0; return; }

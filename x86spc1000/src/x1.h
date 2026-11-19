@@ -123,6 +123,9 @@ void x1_set_mods(X1 *x, int mods);
 void x1_gamekey(X1 *x, int port, int bit, int down);
 /* 카세트: .tap 을 꽂고(처음부터) 빼기 (data = 0). 형식: 새 'TAPE' 머리(속도 0x1C, 데이터 0x28~) 또는 옛 형식(앞 4바이트가 속도). 성공 1 */
 int  x1_tape_insert(X1 *x, const uint8_t *data, uint32_t len);
+/* 아날로그 녹음을 1비트로 바꾼 .tap(속도 8000 Hz 보다 높음)은 펄스 폭이 ±25~50 µs 흔들려 IPL 이 체크섬을 못 맞춤. 펄스(한 주기 = 높음+낮음)를
+ * 다시 세어 0(≈250 µs)·1(≈500 µs)로 가르고 이상적인 8000 Hz 파형으로 제자리에서 다시 만든다. 새 길이를 돌려줌 (8000 Hz 이하·형식 오류는 그대로 len) */
+uint32_t x1_tape_regen(uint8_t *data, uint32_t len);
 uint64_t x1_tape_bits(const X1 *x);            /* 전체 샘플 수 */
 void x1_tape_set_pos(X1 *x, uint64_t sample);
 void x1_set_time(X1 *x, int year, int mon, int day, int wday, int hour, int min, int sec);

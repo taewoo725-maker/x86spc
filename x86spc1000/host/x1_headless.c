@@ -59,7 +59,7 @@ static void dump_text(const X1 *x)
 int main(int argc, char **argv)
 {
     const char *ipl = 0, *ank8 = 0, *da = 0, *db = 0, *ppm = 0, *tape = 0;
-    int frames = 300, turbo = 0; unsigned dump_a = 0, dump_n = 0;
+    int frames = 300, turbo = 0, tapeinv = 0; unsigned dump_a = 0, dump_n = 0;
     struct { int code, frame, hold; } keys[32]; int nkeys = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--ipl") && i + 1 < argc) ipl = argv[++i];
@@ -72,6 +72,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--iohi") && i + 1 < argc) { if (sscanf(argv[++i], "%x-%x", &io_hlo, &io_hhi) < 2) io_hhi = io_hlo; }
         else if (!strcmp(argv[i], "--turbo")) turbo = 1;
         else if (!strcmp(argv[i], "--tape") && i + 1 < argc) tape = argv[++i];
+        else if (!strcmp(argv[i], "--tapeinv")) tapeinv = 1;
         else if (!strcmp(argv[i], "--dump") && i + 1 < argc) sscanf(argv[++i], "%x:%x", &dump_a, &dump_n);
         else if (!strcmp(argv[i], "--ppm") && i + 1 < argc) ppm = argv[++i];
         else if (!strcmp(argv[i], "--key") && i + 1 < argc && nkeys < 32) {
@@ -88,7 +89,10 @@ int main(int argc, char **argv)
     if (ank8) { b = slurp(ank8, &n); if (!b || !x1_load_rom(&x, 1, b, n)) { fprintf(stderr, "ank8.rom 크기가 맞지 않음\n"); return 1; } }
     if (da) { b = slurp(da, &n); if (!b) return 1; x1_disk_insert(&x, 0, b, (uint32_t)n, 0); }
     if (db) { b = slurp(db, &n); if (!b) return 1; x1_disk_insert(&x, 1, b, (uint32_t)n, 0); }
-    if (tape) { b = slurp(tape, &n); if (!b || !x1_tape_insert(&x, b, (uint32_t)n)) { fprintf(stderr, "tape 형식 오류\n"); return 1; } }
+    if (tape) { b = slurp(tape, &n); if (b && tapeinv) for (size_t k = 0x28; k < n; k++) b[k] = (uint8_t)~b[k];   /* 파형 극성 반전 (시험용) */
+        if (b && !getenv("X1NOREGEN")) n = x1_tape_regen(b, (uint32_t)n);
+       if (b && getenv("X1DUMPTAPE")) { FILE *df = fopen(getenv("X1DUMPTAPE"), "wb"); if (df) { fwrite(b, 1, n, df); fclose(df); } }   /* 정규화된 테이프 저장 (시험용) */
+       if (!b || !x1_tape_insert(&x, b, (uint32_t)n)) { fprintf(stderr, "tape 형식 오류\n"); return 1; } }
     x.on_io = on_io; x.on_io_user = &x;
     x1_reset(&x);
     for (int f = 0; f < frames; f++) {
