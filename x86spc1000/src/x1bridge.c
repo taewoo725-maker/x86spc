@@ -125,6 +125,8 @@ uint32_t x1b_wav_to_tap(const uint8_t *d, uint32_t n, uint8_t *out, uint32_t max
     return (uint32_t)(0x28 + nbytes);
 }
 
+/* turbo 한자 ROM (kanji1~4.rom = which 3~6) 읽기 */
+int x1b_kanji(int which, const uint8_t *d, uint32_t n) { return x1_load_rom(&g_x1, which, d, n); }
 int x1b_setup(SpcFront *m, int model, const uint8_t *ipl, uint32_t ipl_n, const uint8_t *ank8, uint32_t a8_n, const uint8_t *ank16, uint32_t a16_n)
 {
     x1_init(&g_x1, model ? X1_MODEL_TURBO : X1_MODEL_X1);

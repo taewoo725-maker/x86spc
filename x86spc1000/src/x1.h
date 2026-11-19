@@ -57,6 +57,8 @@ typedef struct X1 {
     uint8_t pcg[3][0x800];                     /* PCG 3면 (B,R,G) 256자 x 8줄 */
 
     uint8_t ram_bank;                          /* 0 = IPL ROM 이 0x0000~7FFF 에 보임, 0x10 = RAM (1D00 쓰기 → 0, 1E00 쓰기 → 0x10) */
+    uint8_t kanji[0x20000];                    /* 한자 ROM 4096자 x 32바이트 (앞 16 = 왼쪽 8열 16줄, 뒤 16 = 오른쪽). kanji4+kanji2 = 앞 2048자(왼·오른쪽), kanji3+kanji1 = 뒤 2048자 */
+    uint16_t kanji_latch, kanji_addr; uint8_t kanji_eksel;   /* 포트 0E80~0E83 (turbo): 주소 래치·확정 주소·선택 */
     uint8_t ex_io;                             /* 1 = 확장 그래픽 쓰기 모드 (8255 포트 C bit5 가 1→0 일 때 켜지고, 아무 I/O 읽기로 꺼짐) */
 
     uint8_t crtc_idx, crtc[32];
@@ -129,7 +131,8 @@ typedef struct X1 {
 
 void x1_init(X1 *x, int model);
 void x1_reset(X1 *x);
-/* which: 0 ipl.rom (4096 또는 32768 바이트), 1 ank8.rom (2048), 2 ank16.rom (4096). 성공 1 */
+/* which: 3~6 = kanji1~4.rom (각 32768 바이트, turbo 한자 ROM — 넷이 다 있으면 roms_loaded bit 4 비트 0x10)
+ * which: 0 ipl.rom (4096 또는 32768 바이트), 1 ank8.rom (2048), 2 ank16.rom (4096). 성공 1 */
 int  x1_load_rom(X1 *x, int which, const uint8_t *data, size_t size);
 int  x1_step(X1 *x);                           /* 명령 1개 + 장치 진행. 소요 T-state */
 void x1_run_frame(X1 *x);                     /* CRTC 한 프레임(수직 한 바퀴)만큼 */

@@ -54,6 +54,11 @@ void x1_render_line(const X1 *x, int y, uint32_t *line)
         int cl = dh ? ((row & 1) * 4 + ra / 2) & 7 : fl;
         int pi = (code * 8 + cl) & 0x7FF;
         uint8_t glyph = 0;
+        int kj = x->model == X1_MODEL_TURBO && (x->kvram[pos] & 0x80) && (x->roms_loaded & 0xF00) == 0xF00;   /* turbo 한자 칸: kvram bit7 = 한자, bit6 = 오른쪽 칸, 하위 4비트 + tvram = 12비트 글자 번호 */
+        if (kj) {
+            uint8_t kv = x->kvram[pos];
+            glyph = x->kanji[(((code | (kv << 8)) & 0xFFF) * 32 + ((kv & 0x40) ? 16 : 0) + (ch >= 16 ? (ra & 15) : ((ra * 2) & 15))) & 0x1FFFF];
+        } else
         if (!use_pcg) {
             if (use16 && !dh) glyph = x->ank16[(code * 16 + (ra & 15)) & 0xFFF];
             else if (use16) glyph = x->ank16[(code * 16 + ((row & 1) * 8 + ra / 2) % 16) & 0xFFF];
@@ -66,7 +71,7 @@ void x1_render_line(const X1 *x, int y, uint32_t *line)
             int gi = wide ? (second ? 4 : 0) + i / 2 : i;        /* 글자 쪽 가로 위치: 가로 두 배면 두 칸에 걸쳐 절반씩 */
             int tm = 0x80 >> gi;
             int tlit, tcol = fg;
-            if (use_pcg) {
+            if (use_pcg && !kj) {
                 int pv = ((x->pcg[2][pi] & tm) ? 4 : 0) | ((x->pcg[1][pi] & tm) ? 2 : 0) | ((x->pcg[0][pi] & tm) ? 1 : 0);
                 tlit = pv != 0; tcol = pv;
                 if (inv) tlit = 1;

@@ -596,11 +596,35 @@ static void cb_mem_write(void *ctx, uint16_t a, uint8_t v)
     x->ram[a] = v;
     if (x->on_mem_write) x->on_mem_write(x->on_mem_user, a, v, x->cpu.pc);
 }
+/* ---- 한자 ROM 포트 (turbo): 0E80/0E81 = 주소 래치 하위/상위, 0E82 bit0 0→1 = 확정, 0E80/0E81 읽기 = 왼쪽/오른쪽 바이트 (MAME x1.cpp kanji_r/w·jis_convert 와 같음) */
+static uint16_t kanji_jis(int a)
+{
+    if (a >= 0x0E00 && a <= 0x0E9F) return (uint16_t)((0x0E0 + (((a - 0x0E00) & 0xFF) >> 3)) << 4);      /* 숫자 */
+    if (a >= 0x0F00 && a <= 0x109F) return (uint16_t)((0x4C0 + (((a - 0x0F00) & 0x1FF) >> 3)) << 4);      /* 소문자 */
+    if (a >= 0x1100 && a <= 0x129F) return (uint16_t)((0x2C0 + (((a - 0x1100) & 0x1FF) >> 3)) << 4);      /* 대문자 */
+    if (a >= 0x0100 && a <= 0x01FF) return (uint16_t)((0x040 + (((a - 0x0100) & 0xFF) >> 3)) << 4);       /* 문장 부호 */
+    if (a >= 0x0500 && a <= 0x06FF) return (uint16_t)((0x240 + (((a - 0x0500) & 0x1FF) >> 3)) << 4);      /* 수학 기호 */
+    if (a >= 0x0300 && a <= 0x04FF) return (uint16_t)((0x440 + (((a - 0x0300) & 0x1FF) >> 3)) << 4);      /* 괄호 */
+    return 0;
+}
+static uint8_t kanji_read(X1 *x, int off)
+{
+    uint8_t v = x->kanji[(kanji_jis(x->kanji_addr & 0xFFF0) + off * 0x10 + (x->kanji_addr & 0xF)) & 0x1FFFF];
+    if (off == 1) x->kanji_latch++;
+    return v;
+}
+static void kanji_write(X1 *x, int off, uint8_t v)
+{
+    if (off == 0) x->kanji_latch = (uint16_t)((x->kanji_latch & 0xFF00) | v);
+    else if (off == 1) x->kanji_latch = (uint16_t)((x->kanji_latch & 0x00FF) | (v << 8));
+    else if (off == 2) { if (!(x->kanji_eksel & 1) && (v & 1)) x->kanji_addr = x->kanji_latch; x->kanji_eksel = v & 1; }
+}
 static uint8_t io_read_normal(X1 *x, uint16_t port)
 {
     if ((port & 0xFFF8) == 0x0FF8) return fdc_read(x, port & 7);
     if (port >= 0x2000) return vram_read(x, port);
     switch (port >> 8) {
+    case 0x0E: return x->model == X1_MODEL_TURBO && (port & 0xFE) == 0x80 ? kanji_read(x, port & 1) : 0;
     case 0x14: case 0x15: case 0x16: case 0x17: return pcg_read(x, port);
     case 0x19: return sub_read(x);
     case 0x1A: return ppi_read(x, port & 3);
@@ -626,6 +650,7 @@ static void io_write_normal(X1 *x, uint16_t port, uint8_t v)
     if ((port & 0xFFF8) == 0x0FF8) { fdc_write(x, port & 7, v); return; }
     if (port >= 0x2000) { vram_write(x, port, v); return; }
     switch (port >> 8) {
+    case 0x0E: if (x->model == X1_MODEL_TURBO && (port & 0xFC) == 0x80) kanji_write(x, port & 3, v); break;
     case 0x10: x->pal[0] = v; break;
     case 0x11: x->pal[1] = v; break;
     case 0x12: x->pal[2] = v; break;
@@ -823,6 +848,13 @@ void x1_init(X1 *x, int model)
 int x1_load_rom(X1 *x, int which, const uint8_t *data, size_t size)
 {
     if (which == 0 && (size == 0x1000 || size == 0x8000)) { memset(x->ipl, 0xFF, sizeof x->ipl); memcpy(x->ipl, data, size); x->roms_loaded = (x->roms_loaded & ~8) | 1 | (size == 0x8000 ? 8 : 0); return 1; }
+    if (which >= 3 && which <= 6 && size == 0x8000) {          /* 한자 ROM: MAME(x1.cpp init_x1_kanji)와 같은 풀기. raw 순서 kanji4·kanji2·kanji3·kanji1 = 앞 2048자의 왼·오른쪽, 뒤 2048자의 왼·오른쪽 */
+        int right = (which == 3 || which == 4), second = (which == 3 || which == 5);
+        for (int g = 0; g < 2048; g++)
+            for (int i = 0; i < 16; i++) x->kanji[((second ? 2048 : 0) + g) * 32 + (right ? 16 : 0) + i] = data[g * 16 + i];
+        x->roms_loaded |= 0x100 << (which - 3);
+        return 1;
+    }
     if (which == 1 && size == sizeof x->ank8) { memcpy(x->ank8, data, size); x->roms_loaded |= 2; return 1; }
     if (which == 2 && size == sizeof x->ank16) { memcpy(x->ank16, data, size); x->roms_loaded |= 4; return 1; }
     return 0;

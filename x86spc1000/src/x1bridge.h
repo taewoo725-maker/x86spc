@@ -11,6 +11,7 @@
 #include "spcfront.h"
 
 /* ROM(ipl.rom 4 KB 또는 32 KB, ank8.rom 2 KB, ank16.rom 4 KB)으로 X1(model 0) 또는 X1 turbo(model 1)를 켠다. 성공 1. ank 가 0 이면 비워 둠 */
+int  x1b_kanji(int which, const uint8_t *d, uint32_t n);                 /* turbo 한자 ROM: which 3 = kanji1 … 6 = kanji4 (각 32768 바이트), x1b_setup 뒤에 */
 int  x1b_setup(SpcFront *m, int model, const uint8_t *ipl, uint32_t ipl_n, const uint8_t *ank8, uint32_t a8_n, const uint8_t *ank16, uint32_t a16_n);
 void x1b_off(void);
 int  x1b_on(void);

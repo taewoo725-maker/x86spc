@@ -129,6 +129,11 @@ static int x1_machine_load(SpcFront *m, MachineRead rd, const char *name, Machin
     m->spc_on = 0;
     s15b_off();
     if (!x1b_setup(m, turbo, ipl, ni, n8 ? k8 : 0, n8, n16 ? k16 : 0, n16)) { err[0] = 0; put(err, errlen, "bad X1 ROM"); return -1; }
+    if (turbo) {                                                    /* 한자 ROM(kanji1~4.rom)은 있으면 씀 — 없어도 켜짐(한자만 안 보임) */
+        static const char *const kn[4] = { "kanji1.rom", "kanji2.rom", "kanji3.rom", "kanji4.rom" };
+        uint8_t *kb = buf + 0x30000;
+        for (int i = 0; i < 4; i++) { uint32_t nk = 0; if (!spc_read(rd, name, kn[i], kb, 0x8001, &nk) && nk == 0x8000) x1b_kanji(3 + i, kb, nk); }
+    }
     pool_cur = np;
     if (out) {
         static MachineProfile sp;
