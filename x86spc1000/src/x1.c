@@ -223,6 +223,7 @@ static void fdc_start_sector(X1 *x, int write)
 static void fdc_command(X1 *x, uint8_t c)
 {
     int d = x->fdc_drv & 3;
+    int was_active = (x->fdc_cmd & 0x80) && (x->fdc_cmd & 0xF0) != 0xD0;      /* 바로 앞 명령이 타입 II/III 였음 (강제 인터럽트의 상태 결정: 여러 섹터 읽기를 로더가 끊는 경우 포함) */
     x->fdc_cmd = c; x->fdc_mode = 0; x->fdc_multi = 0;
     x->fdc_busy_until = 0;
     if (!(c & 0x80)) {                                      /* 타입 I */
@@ -243,7 +244,11 @@ static void fdc_command(X1 *x, uint8_t c)
         }
         return;
     }
-    if ((c & 0xF0) == 0xD0) { fdc_type1_status(x); return; } /* 강제 인터럽트 */
+    if ((c & 0xF0) == 0xD0) {                               /* 강제 인터럽트: 타입 II/III 진행 중이었으면 그 상태(BUSY·DRQ 만 꺼짐, TRK00 같은 타입 I 비트는 없음), 쉬고 있었으면 타입 I 상태 */
+        if (was_active) x->fdc_stat = (uint8_t)(x->fdc_stat & ~0x03u);
+        else fdc_type1_status(x);
+        return;
+    }
     if (!x->disk[d]) { x->fdc_stat = 0x80; return; }
     if ((c & 0xE0) == 0x80) { x->fdc_multi = (c & 0x10) != 0; fdc_start_sector(x, 0); return; }   /* 섹터 읽기 */
     if ((c & 0xE0) == 0xA0) {                               /* 섹터 쓰기 */
