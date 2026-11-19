@@ -89,7 +89,7 @@ static void dump_text(const X1 *x)
 int main(int argc, char **argv)
 {
     const char *ipl = 0, *ank8 = 0, *da = 0, *db = 0, *ppm = 0, *tape = 0;
-    int frames = 300, turbo = 0, tapeinv = 0, pcwatch = -1, romentry = 0, trace_n = 0; unsigned dump_a = 0, dump_n = 0;
+    int frames = 300, turbo = 0, tapeinv = 0, pcwatch = -1, romentry = 0, trace_n = 0, pcsample = 0; unsigned dump_a = 0, dump_n = 0;
     struct { int code, frame, hold; } keys[32]; int nkeys = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--ipl") && i + 1 < argc) ipl = argv[++i];
@@ -104,6 +104,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--tape") && i + 1 < argc) tape = argv[++i];
         else if (!strcmp(argv[i], "--tapeinv")) tapeinv = 1;
         else if (!strcmp(argv[i], "--romentry")) romentry = 1;
+        else if (!strcmp(argv[i], "--pcsample") && i + 1 < argc) pcsample = atoi(argv[++i]);   /* N 프레임마다 PC 출력 */
         else if (!strcmp(argv[i], "--trace") && i + 1 < argc) trace_n = atoi(argv[++i]);   /* --pcwatch 와 함께: 처음 닿은 뒤 N 개 명령의 PC 를 출력 */
         else if (!strcmp(argv[i], "--pcwatch") && i + 1 < argc) pcwatch = (int)strtol(argv[++i], 0, 16);
         else if (!strcmp(argv[i], "--dump") && i + 1 < argc) sscanf(argv[++i], "%x:%x", &dump_a, &dump_n);
@@ -129,6 +130,7 @@ int main(int argc, char **argv)
     x.on_io = on_io; x.on_io_user = &x;
     x1_reset(&x);
     for (int f = 0; f < frames; f++) {
+        if (pcsample && f % pcsample == 0) printf("PC@%d %04X ram_bank=%02X iff1=%d\n", f, x.cpu.pc, x.ram_bank, x.cpu.iff1);
         for (int k = 0; k < nkeys; k++) {
             if (f == keys[k].frame) x1_key(&x, keys[k].code, 1);
             if (f == keys[k].frame + keys[k].hold) x1_key(&x, keys[k].code, 0);

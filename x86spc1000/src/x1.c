@@ -205,11 +205,12 @@ static void fdc_type1_status(X1 *x)
     x->fdc_stat = (uint8_t)((x->disk[d] ? 0 : 0x80) | (x->fdc_cyl[d] == 0 ? 0x04 : 0) | ((x->fdc_cmd & 0x08) ? 0x20 : 0));
 }
 #define FDC_DELAY 2000u
+#define FDC_RNF_TIME 200000u                                /* 못 찾을 때 BUSY 인 시간 (약 50 ms; 실제는 5 바퀴 = 1 초) */
 static void fdc_start_sector(X1 *x, int write)
 {
     int d = x->fdc_drv & 3, len, del; uint32_t off; uint8_t id[4];
     if (!d88_find(x, d, x->fdc_cyl[d], x->fdc_side, x->fdc_sec, x->fdc_trk, -1, &off, &len, id, &del) || len > (int)sizeof x->fdc_buf) {
-        x->fdc_stat = 0x10; x->fdc_mode = 0; return;           /* 레코드 없음 */
+        x->fdc_mode = 5; x->fdc_stat = 0x01; x->fdc_busy_until = x->cpu.cycles + FDC_RNF_TIME; return;   /* 레코드 없음: 실제 칩은 인덱스 구멍을 몇 바퀴 찾다가 RNF — 그동안 BUSY (복사 방지가 BUSY 를 기다림) */
     }
     x->fdc_i = 0; x->fdc_n = len; x->fdc_lost = 0;
     x->fdc_ready = x->cpu.cycles + FDC_DELAY;               /* 명령 뒤 첫 DRQ 까지는 busy 만 (IPL 이 바로 데이터 포트를 한 번 더미로 읽음) */
@@ -282,7 +283,7 @@ static void fdc_finish_sector(X1 *x)
     if (x->fdc_multi) {
         x->fdc_sec++;
         fdc_start_sector(x, x->fdc_mode == 2);
-        if (x->fdc_stat == 0x10) x->fdc_stat = 0x00;        /* 다중 섹터는 레코드 없음으로 끝나도 정상 종료 */
+        if (x->fdc_mode == 5) { x->fdc_mode = 0; x->fdc_stat = 0x00; }   /* 다중 섹터는 레코드 없음으로 끝나도 정상 종료 */
         return;
     }
     x->fdc_mode = 0; x->fdc_stat = 0;
@@ -293,6 +294,7 @@ static uint8_t fdc_read(X1 *x, int reg)
     fdc_catchup(x);
     switch (reg) {
     case 0: {
+        if (x->fdc_mode == 5) { if (x->cpu.cycles >= x->fdc_busy_until) { x->fdc_mode = 0; x->fdc_stat = 0x10; } else return 0x01; }   /* 레코드 못 찾는 중 → RNF */
         uint8_t s = x->fdc_stat;
         if (x->fdc_mode && x->cpu.cycles < x->fdc_ready) s = (uint8_t)(s & ~0x02);        /* 아직 DRQ 없음 */
         if (!x->fdc_mode && !(x->fdc_cmd & 0x80)) {
@@ -437,7 +439,7 @@ static void ppi_portc(X1 *x, uint8_t v)
 static uint8_t ppi_read(X1 *x, int reg)
 {
     switch (reg & 3) {
-    case 0: return 0xFF;
+    case 0: return x->ppi_a;                                /* 출력으로 설정된 포트 A 를 읽으면 마지막에 쓴 값 (리셋 직후 0) */
     case 1: return ppi_portb(x);
     case 2: return (uint8_t)((x->io_sys & 0x9F) | x->hres320 | (~x->io_switch & 0xFF));
     default: return x->ppi_ctrl;
@@ -446,9 +448,10 @@ static uint8_t ppi_read(X1 *x, int reg)
 static void ppi_write(X1 *x, int reg, uint8_t v)
 {
     switch (reg & 3) {
+    case 0: x->ppi_a = v; break;
     case 2: ppi_portc(x, v); break;
     case 3:
-        if (v & 0x80) { x->ppi_ctrl = v; ppi_portc(x, 0); }
+        if (v & 0x80) { x->ppi_ctrl = v; x->ppi_a = 0; ppi_portc(x, 0); }
         else {
             int bit = (v >> 1) & 7;
             uint8_t c = x->io_sys;
@@ -795,7 +798,7 @@ void x1_reset(X1 *x)
     x->ram_bank = 0; x->ex_io = 0;
     memset(x->crtc, 0, sizeof x->crtc); x->crtc_idx = 0;
     memset(x->pal, 0, sizeof x->pal); x->pri = 0; x->scrn = 0;
-    x->ppi_ctrl = x->io_sys = x->io_switch = x->hres320 = 0;
+    x->ppi_ctrl = x->io_sys = x->io_switch = x->hres320 = 0; x->ppi_a = 0;
     x->psg_sel = 0; memset(x->psg_reg, 0, sizeof x->psg_reg);
     x->sub_cmd = 0; memset(x->sub_val, 0, sizeof x->sub_val); x->sub_len = x->sub_ptr = 0; x->sub_obf = 0x20; x->sub_ki = 0;
     x->key_vec = 0; x->key_code = 0; x->key_mod = 0; memset(x->gamekey, 0, sizeof x->gamekey);

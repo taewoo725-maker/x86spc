@@ -62,6 +62,7 @@ typedef struct X1 {
     uint8_t pal[3];                            /* 팔레트 B(1000) R(1100) G(1200) */
     uint8_t pri, scrn;                         /* 우선순위(1300), turbo SCRN(1FD0): bit4 그래픽 접근 뱅크, bit3 표시 뱅크, bit5 한자 고속 */
     uint8_t ppi_ctrl, io_sys, io_switch, hres320;
+    uint8_t ppi_a;                             /* 포트 A 출력 래치 (프린터 데이터 — 출력 포트라 읽으면 쓴 값) */
 
     PSG psg;
     uint8_t psg_sel, psg_reg[16];
