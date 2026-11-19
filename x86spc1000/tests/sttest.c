@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * sttest.c - 상태 저장 시험 (src/spcstate.c, SPC-1000 판): 저장 → 기계를 바꿔 놓고 → 불러오기 → 같은 상태로 돌아오는지,
  * 모르는 덩이·빠진 덩이·판이 다른 덩이를 안전하게 다루는지, 필드 표가 구조체 안에 들어 있는지.

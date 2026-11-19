@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # 만든이: KimTaeWoo
 # 도와준이: Lee.J.H
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
-"""mkromdb.py - 3.2.15: openMSX softwaredb.xml(xml-msxromsdb.zip 안) → x86spc1000 롬 DB 이진 파일 (Databases\\x86spc_romdb.bin)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+"""mkromdb.py - 3.2.15: openMSX softwaredb.xml(xml-msxromsdb.zip 안) → x86spc 롬 DB 이진 파일 (Databases\\x86spc_romdb.bin)
 
 머리 "X86ROMDB" + 항목 수(4바이트, 리틀엔디언) + 항목(22바이트: SHA-1 20 + 종류 1 + 시작 페이지 1), SHA-1 순서로 정렬.
 종류: 1 일반(시작 페이지 0~3, 0xFF = 자동), 2 Konami, 3 Konami SCC, 4 ASCII8, 5 ASCII16, 6 ASCII8+SRAM(둘째 바이트 = SRAM KB 2·8·32), 7 ASCII16+SRAM,

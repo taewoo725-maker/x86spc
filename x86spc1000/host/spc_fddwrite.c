@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * spc_fddwrite.c - FDD 쓰기·읽기 시험 (tests/fdd/fddtest.asm, tools/mkfddtest.py 로 만든 디스크)
  *   부팅 메뉴 C 로 부팅 → 시험 프로그램이 카드에 여러 섹터를 쓰고 되읽어 비교 → 끝난 뒤 이 프로그램이

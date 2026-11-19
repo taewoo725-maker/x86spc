@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # 만든이: KimTaeWoo
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 """kernel/lang.h 에서 어디에서도 쓰지 않는 문자열(StrId) 을 enum 과 표에서 같이 지운다. 사용법: prune_lang.py [--dry]"""
 import glob
 import os

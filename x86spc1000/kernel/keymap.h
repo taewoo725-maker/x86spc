@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* keymap.h - PC 키 → MSX 키 매트릭스 변환 */
 #ifndef KEYMAP_H
 #define KEYMAP_H
@@ -40,7 +40,7 @@ int  keymap_machine_get(void);
 int  keymap_legend(int kbd, int code);        /* 5.2.143 */
 int  keymap_detect(const char *key_layout, int bios_2c);
 const char *keymap_name(int kbd);
-/* x86spc1000: 1 이면 PC 키를 SPC-1000 키보드 매트릭스(라인 = 행, 비트)로 보낸다. 다음 keymap_init부터 적용 */
+/* x86spc: 1 이면 PC 키를 SPC-1000 키보드 매트릭스(라인 = 행, 비트)로 보낸다. 다음 keymap_init부터 적용 */
 void keymap_spc(int on);
 void keymap_init(KeyState *ks);
 void keymap_event(KeyState *ks, int key, int pressed);   /* key: 스캔 코드 & 0x7F, E0이면 | 0x80 */

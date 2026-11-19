@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * lang.h - 화면 문자열 (한국어, 영어, 일본어). UTF-8.
  * 한국어는 blueMSX 한국어판 메뉴, 영어는 blueMSX 도움말을 기준으로 했다.
@@ -95,7 +95,7 @@ static const char *const lang_ko[S_COUNT] = {
     "무음",
     "단축키 편집기",
     "진단정보",
-    "x86spc1000에 대하여",
+    "x86spc에 대하여",
     "일시 정지",
     "중지됨",
     "음량",
@@ -265,8 +265,8 @@ static const char *const lang_ko[S_COUNT] = {
     "USB 장치 (붙은 것 모두)",
     "USB 마우스 읽는 방법",
     "펌웨어 드라이버 (BIOS와 같은 방법, 기본)  ·  F로 바꾸기",
-    "x86spc1000가 직접 (가운데 단추·휠)  ·  F로 바꾸기",
-    "x86spc1000가 직접, 매 프레임 읽기 (타이머 이벤트가 안 도는 PC용)  ·  F로 바꾸기",
+    "x86spc가 직접 (가운데 단추·휠)  ·  F로 바꾸기",
+    "x86spc가 직접, 매 프레임 읽기 (타이머 이벤트가 안 도는 PC용)  ·  F로 바꾸기",
     "새 테이프",
     "위치",
     "",
@@ -417,7 +417,7 @@ static const char *const lang_ko[S_COUNT] = {
     "zip 안에 이 창에서 쓸 파일이 없습니다",
     "zip이 너무 큽니다 (zip 8 MB까지, 풀면 카세트 1 MB·하드 디스크 24 MB까지)",
     "PC를 다시 시작할까요?",
-    "x86spc1000를 끝내고 전원을 끌까요?",
+    "x86spc를 끝내고 전원을 끌까요?",
     "쓰던 상태와 설정, 저장 내용을 먼저 USB에 저장합니다.",
     "예",
     "아니오",

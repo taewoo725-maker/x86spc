@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * fe.c - 공통 프런트엔드 v2.0 (레거시·UEFI 공용, 설계서 §7)
  *
@@ -14,11 +14,11 @@
 #include "../src/vsrc.h"
 #include "../src/vdpk.h"
 #include "../src/media.h"
-#include "../src/spcwav.h"                              /* x86spc1000: WAV 카세트 */
-#include "../src/spcbridge.h"                         /* x86spc1000: 디스크 카드 연결 */
-#include "../src/d88.h"                               /* x86spc1000: D88 → 원시 섹터 이미지 */
+#include "../src/spcwav.h"                              /* x86spc: WAV 카세트 */
+#include "../src/spcbridge.h"                         /* x86spc: 디스크 카드 연결 */
+#include "../src/d88.h"                               /* x86spc: D88 → 원시 섹터 이미지 */
 #include "../src/x1bridge.h"
-#include "../src/spcbridge15.h"                       /* x86spc1000: SPC-1500 화면(640x400 RGB)을 줄 단위로 가져옴 */
+#include "../src/spcbridge15.h"                       /* x86spc: SPC-1500 화면(640x400 RGB)을 줄 단위로 가져옴 */
 #include "diag.h"
 #include "input.h"
 #include "font.h"
@@ -1160,7 +1160,7 @@ static int snd_is_src(int c) { return c == MIX_MIDI_INT || (c >= 0 && c < SPC_CH
 /* 띠·아이콘 이름 */
 static const char *snd_name(int c)
 {
-    if (c == SPC_CH_KEY && M && M->spc_on) return "CAS";   /* x86spc1000: 카세트 소리 */
+    if (c == SPC_CH_KEY && M && M->spc_on) return "CAS";   /* x86spc: 카세트 소리 */
     if (c >= 0 && c < SPC_CH_N) return spc_ch_info[c].name;
     return c == MIX_MIDI_INT ? T(S_SND_MIDI_INT) : "MASTER";
 }
@@ -1179,7 +1179,7 @@ static int snd_present(int c)
     if (c == MIX_SCC2) return 0 >= 2;   /* 5.2.157 */
     if (c == MIX_MIDI_SOFT) return 0;
     if (c >= 0 && c < SPC_CH_N) return spc_ch_present(M, c);
-    if (c == MIX_MIDI_INT) return spc_dev(M, MDEV_MIDI_HW) && midi_int;   /* 외장 카트리지 때문에 prof.midi 가 켜져도 GTMIDI 는 내장 설정만 따름 */   /* GT 내장 MSX-MIDI (켰을 때). 5.2.63: x86spc1000 MIDI·외장 MSX-MIDI 카트리지는 MIDI 띠 */
+    if (c == MIX_MIDI_INT) return spc_dev(M, MDEV_MIDI_HW) && midi_int;   /* 외장 카트리지 때문에 prof.midi 가 켜져도 GTMIDI 는 내장 설정만 따름 */   /* GT 내장 MSX-MIDI (켰을 때). 5.2.63: x86spc MIDI·외장 MSX-MIDI 카트리지는 MIDI 띠 */
     return c == MIX_MASTER;
 }
 /* 이번 프레임 소리를 냈는가 (아이콘 노란불). PSG 는 짧은 소리를 거른 chip_eff */
@@ -1863,7 +1863,7 @@ static void pres_line(uint32_t y, PresCtx *c)
     }
 static void pres_chunk(void *arg) { PresCtx *c = (PresCtx *)arg; for (uint32_t y = c->y0; y < c->y1; y++) pres_line(y, c); }
 
-/* x86spc1000: SPC-1500 화면 — 640x400 RGB 를 출력 자리(x0,y0,out_w,out_h; 4:3)에 줄마다 그려 넣음.
+/* x86spc: SPC-1500 화면 — 640x400 RGB 를 출력 자리(x0,y0,out_w,out_h; 4:3)에 줄마다 그려 넣음.
  * 가장 가까운 점 확대. 원본 줄은 s15b_row 로 필요할 때 한 줄씩만 만든다 (프레임버퍼 1 MB 를 두지 않으려고).
  * 믹서 팝업 자리(pres_clip_*)는 건너뜀. 8비트 색 화면(D.bpp == 1)은 6x7x5 DAC 큐브에 맞춤. 모니터 효과·스캔라인은 아직 없음 */
 static void draw_spc1500(void)
@@ -2010,7 +2010,7 @@ void fe_fatal(const char *msg, const char *detail)
 {
     if (!D.fb) for (;;) __asm__ volatile("hlt");
     fe_fill(0, 0, D.w, D.h, 4);
-    fe_text(32, 32, "x86spc1000: fatal error", 15, 4);
+    fe_text(32, 32, "x86spc: fatal error", 15, 4);
     fe_text(32, 32 + LH * 2, msg, 15, 4);
     if (detail) fe_text(32, 32 + LH * 3, detail, 15, 4);
     fe_flush_now();                                     /* 뒤 버퍼 방식: 멈추기 전에 화면으로 */
@@ -2118,7 +2118,7 @@ static int mouse_sens = 100;                        /* 감도 % (25~400) */
 static int mouse_menu = 1;                          /* 메뉴·창에서 마우스 */
 /* 3.4.3 MOUSE-05 */
 static int mouse_on = 1, mouse_invx, mouse_invy, mouse_lock, mouse_ptr, mouse_wheel = 1;   /* 잠금 0 자동 1 수동, 포인터 0 자동 1 메뉴만 2 항상 3 숨김, 휠 1~5줄 */
-static int mouse_own;                                /* 3.0.4: 1 = USB 마우스를 x86spc1000가 직접 (0 = 펌웨어 드라이버 먼저) */
+static int mouse_own;                                /* 3.0.4: 1 = USB 마우스를 x86spc가 직접 (0 = 펌웨어 드라이버 먼저) */
 static int mouse_offmask, mouse_ndev = -1, touchpad_pref = -1;   /* touchpad_pref: -1 처음(다른 마우스가 있으면 끔), 0 끔, 1 켬 */
 static int mouse_is_ps2(const char *n) { return (n[0] == 'P' && n[1] == 'S' && n[2] == '/') || (n[0] == 'F' && n[1] == 'i' && n[2] == 'r') || (n[0] == 'I' && n[1] == '2' && n[2] == 'C'); }   /* PS/2 · 펌웨어 터치패드: 처음엔 다른 마우스가 있을 때만 끔 */
 static int mouse_count;                             /* 연결된 마우스 수 */
@@ -2374,7 +2374,7 @@ static void do_action(int a)
     case A_PROPS_MIX: open_props(6); break;
     case A_PROPS_KB: open_props(8); break;
     case A_POP_JOY: open_props(8); break;
-    case A_POP_MOUSE: break;   /* x86spc1000: 마우스 창 없음 */
+    case A_POP_MOUSE: break;   /* x86spc: 마우스 창 없음 */
     case A_RESET_AFTER_INSERT: reset_after_insert = !reset_after_insert; settings_changed(); break;
     case A_VHD_RESET_INS: vhd_reset_insert = !vhd_reset_insert; settings_changed(); break;
     case A_HD_RESET_INS: hd_reset_insert = !hd_reset_insert; settings_changed(); break;
@@ -2499,7 +2499,7 @@ MENU(m_tools_spc, { S_SHORTCUT_EDITOR, A_SC_EDIT, 0, "RCtrl+RShift+S" }, { S_KEY
 MENU(m_system_spc, { S_SYSVIEW, A_SYSVIEW, 0, "RCtrl+RShift+V" }, SEP, { S_USB_GROW, A_USB_GROW, 0, 0 }, { S_DIAG, A_DIAG, 0, 0 });
 MENU(m_help_spc, { S_HELP_MENU, A_HELP, 0, 0 }, { S_M_SYSTEM, 0, &m_system_spc, 0 }, SEP, { S_ABOUT, A_ABOUT, 0, "RCtrl+F6" });
 
-/* 네트워크 메뉴는 네트워크 카드(Insert Special > x86spc1000 > X86Ethernet 또는 x86wifi)를 꽂았을 때만 막대에 나타난다 */
+/* 네트워크 메뉴는 네트워크 카드(Insert Special > x86spc > X86Ethernet 또는 x86wifi)를 꽂았을 때만 막대에 나타난다 */
 #define BAR_MAX 6
 static int bar_n = 5;
 static const Menu *bar_menus[BAR_MAX] = { &m_file_spc, &m_run_spc, &m_options_spc, &m_tools_spc, &m_help_spc };
@@ -2706,7 +2706,7 @@ static void draw_bar(void)
         hit_add(hc_bar, 0, i, 0, 0, x - 10 * S, 0, w, bh);
         text_clip(x, ui_ty(0, bh), T(bar_label[i]), sel ? 15 : C_TEXT, 0xFF, 0);
     }
-    /* 오른쪽: x86spc1000 로고 (3.0.11 — 키 안내 대신). 둥근 타일 안에 MSX 네 색 줄 + "X86"(강조색)"MSX"(흰색, 두껍게) + 버전 */
+    /* 오른쪽: x86spc 로고 (3.0.11 — 키 안내 대신). 둥근 타일 안에 MSX 네 색 줄 + "X86"(강조색)"MSX"(흰색, 두껍게) + 버전 */
     {
         uint32_t th = bh - 10 * S, ty = 5 * S, r = th / 4;
         uint32_t ww = text_w("x86") + text_w("SPC") + S;   /* x86SPC 로고 글자 (SPC-1000·SPC-1500 공통, 버전은 안 씀) */
@@ -2928,7 +2928,7 @@ static void menu_show(void)
     pop_mode = 0;
     snap_valid = 0;
     bar_visible = 1;
-    bar_rebuild(0);                                     /* x86spc1000: 기종(MSX/SPC)에 맞는 막대 */
+    bar_rebuild(0);                                     /* x86spc: 기종(MSX/SPC)에 맞는 막대 */
     { static int last_spc = -1; int sp = M && M->spc_on; if (sp != last_spc) { last_spc = sp; mem_bar = 0; mem_depth = 0; } }   /* 기종이 바뀌면 직전 메뉴 기억은 버림 */
     bar_sel = mem_bar >= 0 && mem_bar < bar_n ? mem_bar : 0;   /* 4.0.132: 직전에 고른 메뉴부터 (처음엔 "파일") */
     depth = 0;
@@ -3126,7 +3126,7 @@ static int file_type_sz(const char *n, uint32_t size)
     if (ext_is(n, "dsk", "di1", "di2") || ext_is(n, "360", "720", "d88")) return size > DISK_MAX ? FT_DISKIMG : (size && size <= 368640u) ? FT_DISK360 : size > 737280u ? FT_DISK144 : FT_DISK720;   /* 1.44 MB 넘는 디스크 = 하드, 360 KB 이하 = 5.25인치, 720 KB 넘으면 1.44 MB(2HD) */
     if (ext_is(n, "hdd", "ide", 0)) return FT_HD;
     if (ext_is(n, "zip", "arj", "pma") || ext_is(n, "lzh", "lha", "lzs")) return FT_ZIP;   /* 8.0.44: .ARJ·.PMA 도 zip 처럼 안을 들여다봄 (zipx.c → arcx.c) */
-    if (ext_is(n, "cas", "tap", "wav")) return FT_TAPE;   /* x86spc1000: SPC-1000 테이프 .cas(머리 16바이트) / .tap(0x30·0x31 비트열) */
+    if (ext_is(n, "cas", "tap", "wav")) return FT_TAPE;   /* x86spc: SPC-1000 테이프 .cas(머리 16바이트) / .tap(0x30·0x31 비트열) */
     if (ext_is(n, "sta", 0, 0)) return FT_STATE;
     if (ext_is(n, "sf2", 0, 0)) return FT_SOUND;
     if (ext_is(n, "png", "jpg", "jpeg")) return FT_PICTURE;
@@ -3490,7 +3490,7 @@ static int zip_read_member(const char *zpath, const char *exts, uint8_t *out, ui
 static int tape_load_file(const char *path, uint32_t *ts, char *name, int namemax, int quiet)
 {
     if (is_zip(path)) { char nm[64]; int r = zip_read_member(path, x1b_on() ? "tap" : "cas|tap", tape_buf, TAPE_MAX, ts, nm, sizeof nm, quiet); if (!r && name) copy_str(name, namemax, nm); return r; }
-    if (ext_is(path, "wav", 0, 0)) {                    /* x86spc1000: WAV 녹음 → 비트열로 바꿔 tape_buf 에 (읽기 전용: tape_flush 가 쓰지 않음) */
+    if (ext_is(path, "wav", 0, 0)) {                    /* x86spc: WAV 녹음 → 비트열로 바꿔 tape_buf 에 (읽기 전용: tape_flush 가 쓰지 않음) */
         if (!P.read_file || !P.scratch || P.scratch_size < (4u << 20)) return 1;
         uint32_t wn = 0, cap = P.scratch_size > (24u << 20) ? (24u << 20) : (uint32_t)P.scratch_size;
         if (P.read_file(path, P.scratch, cap, &wn) || wn >= cap) return 1;
@@ -4306,7 +4306,7 @@ static uint32_t info_line(uint32_t x, uint32_t y, uint32_t w, const char *k, con
 }
 
 
-/* ---- 4.0: x86spc1000에 대하여 = 위 머리 + 스크롤 되는 본문 (정보·Credits·라이선스, 라이선스 파일 내용 포함) ---- */
+/* ---- 4.0: x86spc에 대하여 = 위 머리 + 스크롤 되는 본문 (정보·Credits·라이선스, 라이선스 파일 내용 포함) ---- */
 #include "gpl3.inc"
 #include "../third_party/tinf/tinf.h"
 static char about_txt[44 * 1024];
@@ -4334,10 +4334,10 @@ static void about_build(void)
     about_add("Font: Galmuri (c) Lee Minseo, SIL Open Font License 1.1\n");
     about_add("made in Kim taewoo\n");
     about_add("\n# "); about_add(T(S_AB_LICENSE)); about_add("\n");
-    about_add("x86spc1000 \xC2\xA9 2026  Kim Taewoo\n\n");
-    about_add("x86spc1000는 GNU GPL 버전 3(또는 그 이후 버전)의 자유 소프트웨어입니다. 소스는 X86SPC_src 파일에 있고, 보증은 없습니다. 전문은 USB 맨 위의 LICENSE.txt, 함께 쓰는 다른 사람의 소프트웨어(tinf·Galmuri·DejaVu 등)와 그 조건은 THIRD-PARTY-NOTICES.txt에 있습니다. 도움말 → x86spc1000에 대하여 맨 아래에도 요약이 있습니다.\n\n");
+    about_add("x86spc \xC2\xA9 2026  Kim Taewoo\n\n");
+    about_add("x86spc는 GNU GPL 버전 3(또는 그 이후 버전)의 자유 소프트웨어입니다. 소스는 X86SPC_src 파일에 있고, 보증은 없습니다. 전문은 USB 맨 위의 LICENSE.txt, 함께 쓰는 다른 사람의 소프트웨어(tinf·Galmuri·DejaVu 등)와 그 조건은 THIRD-PARTY-NOTICES.txt에 있습니다. 도움말 → x86spc에 대하여 맨 아래에도 요약이 있습니다.\n\n");
     about_add("# English\n");
-    about_add("x86spc1000 \xC2\xA9 2026 Kim Taewoo\nFree software under the GNU GPL v3 or later. Provided WITHOUT ANY WARRANTY.\nROM files and disk images belong to their respective owners and are not covered by this license.\n\n");
+    about_add("x86spc \xC2\xA9 2026 Kim Taewoo\nFree software under the GNU GPL v3 or later. Provided WITHOUT ANY WARRANTY.\nROM files and disk images belong to their respective owners and are not covered by this license.\n\n");
     about_add("# THIRD-PARTY-NOTICES\nTHIRD-PARTY-NOTICES 파일은 USB memory에 있습니다.\n\n");
     about_add("# LICENSE (GNU GPL v3)\n");
     { unsigned int dl = (unsigned)(sizeof about_txt - 1 - (size_t)about_len);     /* 원문은 줄여 두었다가 여기서 펴서 붙임 */
@@ -4372,7 +4372,7 @@ static void about_key(int key)
 static void draw_info(int about)
 {
     UiRect o;
-    UiRect b = ui_full_card(about ? T(S_ABOUT) : T(S_DIAG_TITLE), "x86spc1000 " SPCEMU_VERSION_FULL " (" SPCEMU_BUILD ")", about ? 0 : machine_name, &o);
+    UiRect b = ui_full_card(about ? T(S_ABOUT) : T(S_DIAG_TITLE), "x86spc " SPCEMU_VERSION_FULL " (" SPCEMU_BUILD ")", about ? 0 : machine_name, &o);
     uint32_t pad = 24 * S, x = b.x + pad, w = b.w - 2 * pad, y = b.y + 16 * S, bottom = dlg_cmd_y() - 8 * S;
     if (about) {                                        /* 3.7.0: 로고 머리 + 에뮬레이션·이 PC·만든 것 */
         uint32_t hh = 2 * LH + SLH + 30 * S;
@@ -4588,7 +4588,7 @@ static uint32_t grow_last_draw;              /* 5.3.10: 그리기 60 ms 마다 (
 static uint64_t grow_part0, grow_disk0;      /* 5.3.10: 확장 전 크기 (끝난 뒤에도 이 값을 보여 줌) */
 #define GN 2                                   /* 시안 크기의 GN/4 (마스터님: 1/2) */
 #define D(v) ((uint32_t)(v) * GN * S / 4)   /* 시안 px → 화면 */
-/* 5.3.9 시안("x86spc1000 USB 확장 화면 시안") 그대로: 창 1040x640, 안쪽 여백 32, 줄 사이 18. 모드 0 시작 전, 1 진행 중, 2 끝남 */
+/* 5.3.9 시안("x86spc USB 확장 화면 시안") 그대로: 창 1040x640, 안쪽 여백 32, 줄 사이 18. 모드 0 시작 전, 1 진행 중, 2 끝남 */
 static const char *grow_t(const char *ko, const char *en, const char *ja) { return lang == 0 ? ko : lang == 2 ? ja : en; }
 static void grow_panel(UiRect b, UiRect o, int mode)
 {
@@ -4869,7 +4869,7 @@ static int name_has(const char *s, const char *w)
 static void km_machine(int which);                     /* fe_keyed.inc: 기종별 바꾼 키 */
 static void kbd_apply(void)
 {
-    keymap_spc(M->spc_on);                              /* x86spc1000 */
+    keymap_spc(M->spc_on);                              /* x86spc */
     km_machine(mach_id());                              /* 바꾼 키는 기종마다 따로 */
     const uint8_t *b = ((const uint8_t *)0);
     int b2c = (b && b[0] == 0xF3 && b[1] == 0xC3) ? b[0x2C] : -1;     /* BIOS는 DI; JP xxxx로 시작 */
@@ -4897,7 +4897,7 @@ static int switch_machine(const char *name, char *err, int errlen)
     update_has_fw();
     layout();
     fe_fill(0, 0, D.w, D.h, 1);
-    x86midi_check(1);                                   /* GT 가 아닌 기종 + MIDI 기계 → x86spc1000 MIDI 카트리지 */
+    x86midi_check(1);                                   /* GT 가 아닌 기종 + MIDI 기계 → x86spc MIDI 카트리지 */
     if (tape_path[0]) spc_tape_insert(M, tape_buf, tape_keep, TAPE_MAX);   /* 처음 위치부터 */
     disks_reinsert();
     run_state = RUN_ON;
@@ -5080,7 +5080,7 @@ static void card_caps(uint32_t *w, uint32_t *h)
     uint32_t cw = 0, ch = 0;
     switch (dialog) {
     case 2: cw = 1000; break;                           /* 진단 */
-    case 3: cw = 920; break;                            /* x86spc1000에 대하여 */
+    case 3: cw = 920; break;                            /* x86spc에 대하여 */
     case 4: cw = 560; ch = grow_state == 1 ? 360 : grow_done ? 400 : 330; break;
     case 21: cw = 1200; ch = 744; break;                /* 5.3.19 시스템 보기 (시안 1200x744 팝업) */   /* USB 전체 용량 (5.3.10: 시안 1040x640 의 절반, 글씨는 작은 글꼴) */
     case 6:
@@ -6147,7 +6147,7 @@ static int key_vk(int key)
 }
 
 typedef struct { uint8_t vk, mods; uint8_t action; } Shortcut;
-/* blueMSX 기본 단축키 (Shortcut Profiles\blueMSX.shortcuts) + x86spc1000 메뉴 키 */
+/* blueMSX 기본 단축키 (Shortcut Profiles\blueMSX.shortcuts) + x86spc 메뉴 키 */
 static const Shortcut sc_def[] = {
     { 0x79, 0x00, A_MENU }, { 0x5D, 0x00, A_MENU },
     { 0x13, 0x00, A_RUN_PAUSE }, { 0, 0, A_NONE }, { 0x71, 0x10, A_HARD_RESET },   /* 4.0.34: Pause = 실행/일시 정지, LAlt+F2 = 하드 리셋 */
@@ -6290,7 +6290,7 @@ static void klog_add(const char *line)
 {
     uint32_t n = 0; while (line[n]) n++;
     if (klog_len + n + 2 > sizeof klog_buf) { klog_len = 0; klog_wrap++; }
-    if (!klog_len) { static const char h[] = "x86spc1000 KEY LOG " SPCEMU_VERSION "\r\nt=ms(부팅 후) I=파일 읽기(R)·쓰기(W) 걸린 ms K=키 신호(v 누름 ^ 뗌 r 프로그램 반복 h 키보드 자동 반복 w 마우스 휠) F=프레임(gap 앞 프레임과 간격 q 읽기 전 밀린 신호 byte dt 키 처리 ms ui 메뉴·창) P=구간별(1초: % / 한 번 최대 ms)\r\n"; for (uint32_t i = 0; i < sizeof h - 1; i++) klog_buf[klog_len++] = h[i]; }
+    if (!klog_len) { static const char h[] = "x86spc KEY LOG " SPCEMU_VERSION "\r\nt=ms(부팅 후) I=파일 읽기(R)·쓰기(W) 걸린 ms K=키 신호(v 누름 ^ 뗌 r 프로그램 반복 h 키보드 자동 반복 w 마우스 휠) F=프레임(gap 앞 프레임과 간격 q 읽기 전 밀린 신호 byte dt 키 처리 ms ui 메뉴·창) P=구간별(1초: % / 한 번 최대 ms)\r\n"; for (uint32_t i = 0; i < sizeof h - 1; i++) klog_buf[klog_len++] = h[i]; }
     for (uint32_t i = 0; i < n; i++) klog_buf[klog_len++] = line[i];
     klog_buf[klog_len++] = '\r'; klog_buf[klog_len++] = '\n';
     klog_dirty = 1;
@@ -6712,7 +6712,7 @@ static void disks_reinsert(void)                        /* 기종을 바꾼 뒤 
 /* 메뉴에서 흐리게: 롬이 필요한데 이름으로도 SHA-1로도 없으면 0 (한 번 재고 기억) */
 
 
-/* GT 처럼 MIDI 단자가 든 기종이 아니면, MIDI 기계를 꽂을 때 x86spc1000 MIDI 카트리지(MSX-MIDI 호환)를 자동으로 꽂음.
+/* GT 처럼 MIDI 단자가 든 기종이 아니면, MIDI 기계를 꽂을 때 x86spc MIDI 카트리지(MSX-MIDI 호환)를 자동으로 꽂음.
  * 자리 = 기종의 마지막 슬롯, 거기 뭐가 있으면 그 앞의 빈 슬롯 (free_cart_slot). 이미 MIDI 단자(SFG·Music Module·외장 MSX-MIDI)가 있으면 안 꽂음.
  * 기계를 모두 빼면 자동으로 꽂았던 카트리지는 뺌 */
 static void x86midi_check(int quiet) { (void)quiet; }   /* MIDI 카트리지 자동 꽂기는 없앰 */
@@ -6970,7 +6970,7 @@ static void settings_flush(void)
     if (!settings_dirty || !P.write_file) return;
     char *b = (char *)ini_buf;
     b[0] = 0;
-    str_append(b, INI_SIZE, "; x86spc1000 settings and last state (written automatically)\n[State]\n");
+    str_append(b, INI_SIZE, "; x86spc settings and last state (written automatically)\n[State]\n");
     ini_put(b, "Machine", machine_name);
     ini_num(b, "VideoOut", video_out);
     
@@ -7271,7 +7271,7 @@ void fe_restore(void)
     }
     /* 롬팩·디스크·카세트는 비어 있는 상태로 시작, 기종 환경(슬롯 확장·특수 카트리지)만 되살림 */
     int any = 1;
-    x86midi_check(1);                                   /* GT 가 아닌 기종 + MIDI 기계 → x86spc1000 MIDI 카트리지 */
+    x86midi_check(1);                                   /* GT 가 아닌 기종 + MIDI 기계 → x86spc MIDI 카트리지 */
     update_has_fw();
     for (int d = 0; d < 2; d++) { disk_path[d][0] = 0; disk_name[d][0] = 0; }
     if (any) { spc_reset(M); fw_boot_ctrl(); }
@@ -7280,7 +7280,7 @@ void fe_restore(void)
     full_redraw();
     if (!P.boot_failed) resume_load();                  /* 2.11: 지난번 끝낼 때의 상태로 이어서 (4.0.34: 지난번 켜다 멈췄으면 건너뜀) */
     dg_sw_file_load();                                  /* 8.0.58: 진단 스위치는 별도 파일의 값이 마지막 말 */
-    x86midi_check(1);                                   /* GT 가 아닌 기종 + MIDI 기계 → x86spc1000 MIDI 카트리지 */
+    x86midi_check(1);                                   /* GT 가 아닌 기종 + MIDI 기계 → x86spc MIDI 카트리지 */
 }
 
 /* ------------------------------------------------------------------ */
@@ -7313,7 +7313,7 @@ void fe_set_usb_text(const char *usb) { copy_str(usb_status, sizeof usb_status, 
 void fe_set_speed(int speed_pct, int busy_pct) { measured_speed = speed_pct; measured_busy = busy_pct; }
 int fe_speed_pct(void)
 {
-    if (disk_accel && run_state == RUN_ON && M->spc_on && ((M->tape && M->tape_motor) || ((disk_size[0] || disk_size[1]) && disk_motor()))) return 0;   /* x86spc1000: 카세트 모터가 도는 동안(LOAD·SAVE) 제한 없이 (ionique 의 CASTURBO) */
+    if (disk_accel && run_state == RUN_ON && M->spc_on && ((M->tape && M->tape_motor) || ((disk_size[0] || disk_size[1]) && disk_motor()))) return 0;   /* x86spc: 카세트 모터가 도는 동안(LOAD·SAVE) 제한 없이 (ionique 의 CASTURBO) */
     if (disk_accel && run_state == RUN_ON) {            /* 플로피 모터가 돌며 접근했거나 하드 디스크를 읽고 쓰는 중이면 제한 없이 */
         for (int d = 0; d < 2; d++) if (disk_size[d] && 0 && M->cpu.cycles - 0 < 3579545u / 6) return 0;
     }
@@ -7378,7 +7378,7 @@ static void snd_watch(const int16_t *s, int n)
     peak = clip = 0; sabs = sdif = 0;
     if (why && log_sndlog && secs - last_save >= 20 && P.write_file && P.create) {
         last_save = secs; static char fb[48 * 100 + 400]; fb[0] = 0;
-        str_append(fb, sizeof fb, "x86spc1000 " SPCEMU_VERSION " sound log\r\ntrigger: "); str_append(fb, sizeof fb, why);
+        str_append(fb, sizeof fb, "x86spc " SPCEMU_VERSION " sound log\r\ntrigger: "); str_append(fb, sizeof fb, why);
         str_append(fb, sizeof fb, "\r\nlast loud second: t "); num_append(fb, sizeof fb, last_peak_s, 0, ' ');
         str_append(fb, sizeof fb, "\r\nmachine "); str_append(fb, sizeof fb, machine_name);
         str_append(fb, sizeof fb, "\r\nsound "); str_append(fb, sizeof fb, snd_status);
@@ -7504,7 +7504,7 @@ static void fe_frame_core(void)
 
 static void auto_ctrl_check(void)
 {
-    if (M->spc_on) return;                              /* x86spc1000: MSX 의 CTRL 자동 재시작은 쓰지 않음 */
+    if (M->spc_on) return;                              /* x86spc: MSX 의 CTRL 자동 재시작은 쓰지 않음 */
     if (!auto_ctrl || auto_tried || run_state != RUN_ON || ui_active() || ctrl_hold || boot_ctrl) { auto_stuck = 0; return; }
     if (++auto_age > 60 * 45) { auto_stuck = 0; return; }   /* 켜거나 리셋한 지 약 45초 안에서만 — 게임을 하는 도중에는 절대 재시작하지 않음 */
     uint16_t pc = M->cpu.pc;

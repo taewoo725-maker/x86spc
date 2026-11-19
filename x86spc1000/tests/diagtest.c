@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - 5.2.26 진단 분류·판정 시험 (kernel/diag.c) — 실제 시험 PC 의 LOG 줄로 */
+/* x86spc - 5.2.26 진단 분류·판정 시험 (kernel/diag.c) — 실제 시험 PC 의 LOG 줄로 */
 #include "../kernel/diag.h"
 #include "../kernel/smbios.h"
 #include <stdio.h>

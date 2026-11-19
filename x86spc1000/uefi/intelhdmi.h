@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * intelhdmi.h - Intel Gen9(Skylake/Kaby Lake 계열) 내장 그래픽 HDMI 미러 출력 (UEFI 전용, 4.0.58)
  * 펌웨어가 HDMI를 GOP로 내주지 않는 PC(예: IdeaPad 310-15IKB, Intel HD 620)에서, 내장 패널(파이프 A)은 그대로 두고

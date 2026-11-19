@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* pcdb.h - 시험 PC 판별 표 (영상칩 PCI 제조사:장치 → PC 번호·이름). 5.0.90
  * 규칙: 실기 시험에서 확인된 ID만 넣는다 (추측 금지). 표에 없으면 pc=0 (로그에 pc=?). 번호는 X86SPC_시험PC목록의 #번호.
  * 이 표는 로그의 pc=/name= 표시에만 쓰임 — 영상·소리 동작은 바꾸지 않음. 새 기종을 넣을 때: 한 줄 추가 + 문서 X86SPC_기종별_반영현황 갱신. */

@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* ivbhdmi.h - Ivy Bridge(HD 4000) + Panther Point: HDMI를 꽂고 부팅하면 내장 패널을 파이프 B로 같이 켜고, HDMI 소리 클럭을 맞춤 (UEFI, 4.0.110).
  * 근거: 기종 테스트방 DisplaySelect v38·v39 (ivb_dual.inc, ivb_audio.inc), Acer Aspire V5-171 실기 시험 성공. */
 #ifndef IVBHDMI_H

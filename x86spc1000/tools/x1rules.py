@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # 만든이: KimTaeWoo
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 """X1 → SPC-1500 변환기의 패치 규칙 엔진. 게임마다 코드를 고치지 않고 "서명(바이트 열) → 바꿀 바이트" 규칙으로 고친다.
 
 규칙 파일(JSON, 목록):

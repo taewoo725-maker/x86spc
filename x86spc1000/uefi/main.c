@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * uefi/main.c - MSX1 에뮬레이터 UEFI 플랫폼 (x86_64, \EFI\BOOT\BOOTX64.EFI)
  *
@@ -92,7 +92,7 @@ static void print(const char *s)
 
 static void die(const char *msg, const char *path)
 {
-    print("x86spc1000 emulator (UEFI): ");
+    print("x86spc emulator (UEFI): ");
     print(msg);
     if (path) { print(" "); print(path); }
     print("\nPress the power button to turn off.\n");
@@ -1123,7 +1123,7 @@ static void kbc_init(void)
     for (int i = 0; i < 64 && (inb(0x64) & 1); i++) (void)inb(0x60);
     kbd_revive();                                                   /* 3.9.2 */
     detach_ps2_mouse();
-    /* x86spc1000: PS/2 마우스·터치패드는 쓰지 않음 (보조 포트는 꺼 둔 채) */
+    /* x86spc: PS/2 마우스·터치패드는 쓰지 않음 (보조 포트는 꺼 둔 채) */
 }
 
 /* 8042 읽기를 펌웨어 타이머(2 ms, TPL_NOTIFY)로도 한다.
@@ -1352,7 +1352,7 @@ static void drv_flush(void) { if (!log_area[LA_BOOT]) return; log_dir(); plat_cr
 static void drv_s(const char *s) { while (*s && drv_n < (int)sizeof drv_buf - 1) drv_buf[drv_n++] = *s++; drv_buf[drv_n] = 0; }
 static void drv_note(const char *what, const char *name, int v)
 {
-    if (!drv_n) drv_s("#LOG 1\r\n#prog=x86spc1000 ver=" SPCEMU_VERSION "\r\n");
+    if (!drv_n) drv_s("#LOG 1\r\n#prog=x86spc ver=" SPCEMU_VERSION "\r\n");
     drv_s("DRV."); drv_s(what); drv_s(" name="); drv_s(name);
     drv_s(v ? " res=ok" : " res=skip why=not_present_or_off"); if (!v && what[0] == 's') drv_s("\r\nDRV.fallback to=default"); drv_s("\r\n");
     drv_flush();
@@ -1859,7 +1859,7 @@ static int plat_video_lost(void)       /* 4.0.74: HDMI를 뽑았으면 HDMI를 �
 {
     { static int bl; if (!bl && plat_ms() > 2500) { bl = 1;   /* 켤 때마다 한 번 무조건 남기는 부팅 로그 (로그가 하나도 없는 상태를 없애려고) */
         char b[900]; int n = 0; uint32_t g = vs_pci_rd(0, 2, 0, 0); { uint32_t sg; if (pcdb_scan((uint32_t (*)(int, int, int, int))vs_pci_rd, &sg)) g = sg; }
-        const char *a = "#LOG 1\r\n#prog=x86spc1000 ver=" SPCEMU_VERSION " build=" SPCEMU_BUILD "\r\n#boot=uefi gpu=";
+        const char *a = "#LOG 1\r\n#prog=x86spc ver=" SPCEMU_VERSION " build=" SPCEMU_BUILD "\r\n#boot=uefi gpu=";
         while (*a) b[n++] = *a++;
         for (int i = 28; i >= 0; i -= 4) b[n++] = "0123456789ABCDEF"[(g >> i) & 15];
         { const PcEntry *pe = pcdb_find(g); const char *e = pe ? "\r\n#pc=" : "\r\n#pc=?"; while (*e) b[n++] = *e++;
@@ -2736,7 +2736,7 @@ EFI_STATUS efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
     BS = st->BootServices;
     BS->SetWatchdogTimer(0, 0, 0, 0);
     st->ConOut->ClearScreen(st->ConOut);
-    print("x86spc1000 emulator (UEFI) starting...\n");
+    print("x86spc emulator (UEFI) starting...\n");
 
     uint64_t t0 = rdtsc();
     BS->Stall(100000);

@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* spc1500.c - 삼성 SPC-1500 머신. 설명·근거는 spc1500.h 와 docs/08_SPC1500분석.md */
 #include "spc1500.h"
 

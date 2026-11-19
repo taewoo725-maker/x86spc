@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * x1.h - 샤프 X1 / X1 turbo 머신 (docs/10_X1코어.md)
  *

@@ -1,6 +1,6 @@
 ; 만든이: KimTaeWoo
 ; 도와준이: Lee.J.H
-; x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+; x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 ; v9pal.asm - 회귀 시험용 V9990 카트 (5.2.151): B1 모드 4비트(팔레트) 256폭 띠 그림 + 팔레트 16색
 ; pasmo v9pal.asm v9pal.rom  (ROM 플레인 16K 로 넣음)
         org 0x4000

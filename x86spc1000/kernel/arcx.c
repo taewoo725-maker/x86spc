@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* arcx.c - 8.0.44 .ARJ·.PMA 묶음 파일 읽기. 설명은 arcx.h
  *
  * 묶음 안 파일 목록(머리글)을 한 번 훑어 표로 만들고, zipx.c 와 같은 모양의 함수 여섯 개를 그 표로 구현한다.

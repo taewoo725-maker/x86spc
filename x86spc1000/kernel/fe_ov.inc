@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* fe_ov.inc - 메뉴 막대 없이 그 자리에 여는 팝업 메뉴 (파일 → 미디어, RCtrl+RShift+D). fe.c가 포함한다. */
 
 static void pop_open(const Menu *m, uint32_t x, uint32_t y, int ralign)

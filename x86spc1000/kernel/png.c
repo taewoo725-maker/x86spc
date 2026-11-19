@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * png.c - 아이콘·배지용 PNG 해독 (최대 512 x 128, 인터레이스 아님)
  * 색 형식: 0 흑백, 2 RGB, 3 팔레트, 4 흑백+투명도, 6 RGBA (1~16비트). 압축 해제는 tinf(zlib 라이선스).

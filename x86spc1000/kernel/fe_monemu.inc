@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* fe_monemu.inc - 3.2.11 모니터 에뮬레이션과 화면 효과 (다른 에뮬레이터와 같은 방식으로 다시 만듦)
  * fe.c의 present()가 포함해 쓴다. 32비트 색 화면에서만 (8비트 색 화면은 스캔라인만).
  *

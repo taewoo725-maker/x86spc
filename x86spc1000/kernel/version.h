@@ -1,7 +1,7 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
-/* version.h - x86spc1000 버전 (진단·정보 화면에 표시) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* version.h - x86spc 버전 (진단·정보 화면에 표시) */
 #ifndef X86SPC_VERSION_H
 #define X86SPC_VERSION_H
 #define SPCEMU_VERSION "0.9.2"

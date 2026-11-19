@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * fe.h - 공통 프런트엔드 (레거시·UEFI 공용, 설계서 §7)
  *
@@ -125,7 +125,7 @@ typedef struct {
     /* 3.0 PC 마우스: 지난 호출 뒤 움직인 양(오른쪽·아래가 +), 휠(위로 굴리면 +), 지금 버튼(비트 0 왼쪽, 1 오른쪽, 2 가운데).
      * 마우스 개수를 돌려줌 (0 = 없음). name에 장치 설명. 없으면 NULL */
     int (*mouse_read)(int *dx, int *dy, int *dz, int *buttons, char *name, int max);
-    /* 3.0.4 USB 마우스를 읽는 길: own < 0 묻기, 0 펌웨어 드라이버 먼저, 1 x86spc1000가 직접. 지금 값. 없으면 NULL */
+    /* 3.0.4 USB 마우스를 읽는 길: own < 0 묻기, 0 펌웨어 드라이버 먼저, 1 x86spc가 직접. 지금 값. 없으면 NULL */
     int (*mouse_driver)(int own);
     int (*mouse_dev)(int n, char *name, int max, int *on);   /* 3.8.2 n번째 마우스 (없으면 0) */
     void (*mouse_set)(int n, int on);                         /* 3.8.2 사용/비사용 */

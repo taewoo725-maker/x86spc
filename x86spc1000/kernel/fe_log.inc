@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo
  * 도와준이: Lee.J.H
- * x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+ * x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
  * fe_log.inc (8.0.129) - 분야별 상태 기록: 진단 판정(dg_sum)이 바뀔 때만 한 줄씩 LOG\<분야>.TXT 에 모아 씀.
  *   분야: USB · 마우스 · 조이스틱 · 터치패드 · WiFi · LAN · Color. (키보드·소리·화면은 예전 로그를 그 분야 스위치가 맡음)
  *   새 분야 = 아래 표에 한 줄. 스위치가 꺼져 있으면 아무것도 안 함. 연주·MSX 화면 중에는 쓰지 않음(USB 쓰기로 멈추지 않게) */
@@ -60,7 +60,7 @@ static void log_area_tick(uint32_t now)
         if (!logsnap_dirty[i]) continue;
         logsnap_dirty[i] = 0;
         static char ob[LOGSNAP_MAX + 300]; int q = 0;
-        const char *h1 = "#LOG 1\r\n#prog=x86spc1000 ver=" SPCEMU_VERSION "\r\n#what=state of "; while (*h1) ob[q++] = *h1++;
+        const char *h1 = "#LOG 1\r\n#prog=x86spc ver=" SPCEMU_VERSION "\r\n#what=state of "; while (*h1) ob[q++] = *h1++;
         for (const char *c = log_snap[i].name; *c; c++) ob[q++] = *c;
         const char *h2 = " (a line is added only when the diagnosis changes)\r\n"; while (*h2) ob[q++] = *h2++;
         for (int k = 0; k < logsnap_len[i]; k++) ob[q++] = logsnap_buf[i][k];

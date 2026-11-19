@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # 만든이: KimTaeWoo
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 """X1 게임 디스크(.d88)의 "디스크 라이브러리"를 SD-1500A 용으로 고친다 (docs/09 §5).
    dome 계열 라이브러리(MB8877 을 직접 쓰는 읽기 루틴)의 복사본을 디스크 안에서 서명으로 찾아 tools/x1fdc_shim.py 의 코드로 바꿔 끼운다.
    복사본 두 종류:

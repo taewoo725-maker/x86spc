@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * spc_tapesnd.c - 카세트 소리 시험: 모터를 켜고 테이프(.tap 비트열)를 재생하는 동안 PSG 소리 줄에 신호음이 실리고(믹서 KEY=CAS 음량),
  * 모터를 끄면 조용해지며, 음량 0 이면 소리가 없는지 본다. 신호 주파수는 비트 1 (주기 882 µs ≈ 1134 Hz) 이어야 함.

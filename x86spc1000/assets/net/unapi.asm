@@ -1,7 +1,7 @@
 ; 만든이: KimTaeWoo
 ; 도와준이: Lee.J.H
 ; ======================================================================
-; x86spc1000 네트워크 카트리지 - TCP/IP UNAPI 1.1 구현 ROM (16KB, 페이지 1)
+; x86spc 네트워크 카트리지 - TCP/IP UNAPI 1.1 구현 ROM (16KB, 페이지 1)
 ;
 ; 규격: MSX UNAPI 1.1 / TCP/IP UNAPI 1.1 (Konamiman). 규격 식별자 "TCP/IP".
 ; 장치: netcard.c의 포트 NETPORT+0..+3 (config.inc). 명령 번호는 netcard.h 참고.

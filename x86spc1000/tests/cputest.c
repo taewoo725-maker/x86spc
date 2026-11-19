@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * cputest.c - Z80 코어 단위 시험: T-state, M1 대기, R 레지스터, 인터럽트
  * (ZEXDOC/ZEXALL은 결과만 검사하므로 타이밍은 여기서 검사한다)

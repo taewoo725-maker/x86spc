@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* iltest.c - 3.4.2 VID-06: SCREEN 5에서 쓴 바이트가 SCREEN 8에서 끼워 넣은 자리로 보이고, 되돌리면 그대로 */
 #include "../src/vdp.h"
 #include <stdio.h>

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # 만든이: KimTaeWoo
 # 도와준이: Lee.J.H
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 """mkfont.py - Galmuri BDF(SIL OFL)에서 화면 글꼴 C 배열 만들기 → kernel/font_data.c
 
 글자 집합: ASCII, Latin-1, 한글 자모, KS X 1001 한글 2,350자, 가나, CJK 기호, 화살표·도형,

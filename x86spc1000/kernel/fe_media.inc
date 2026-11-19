@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* fe_media.inc - 5.2.141 오른쪽 여백의 미디어 상태 판 (카트리지 슬롯·디스크 드라이브·하드디스크)
  * 디자인: 프로젝트 문서 X86SPC_미디어상태아이콘_디자인명세_20261025.md
  * 그림은 설계 단위(폭 280)의 좌표로 그리고, 화면 폭에 맞게 2배 크기 캔버스에 그린 뒤 반으로 줄여(2x2 평균) 내보낸다.

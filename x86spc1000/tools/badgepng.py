@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # 만든이: KimTaeWoo
 # 도와준이: Lee.J.H
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 """badgepng.py - kernel/badges.c에 들어간 배지를 화면과 같은 색의 PNG로 내보낸다 (assets/badges)."""
 import os, re
 from PIL import Image

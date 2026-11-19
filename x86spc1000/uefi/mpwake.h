@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* mpwake.h - 8.0.6: APIC(INIT-SIPI)로 다른 코어 하나를 직접 깨워 "깨어났다"만 확인하고 다시 재우는 시험 */
 #ifndef X86SPC_MPWAKE_H
 #define X86SPC_MPWAKE_H

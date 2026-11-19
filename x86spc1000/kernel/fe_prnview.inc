@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* fe_prnview.inc - 4.0.5 인쇄 미리보기
  *   인쇄가 끝나(파일로 저장되면) 인쇄된 용지를 팝업(창 16)으로 보여 줌. 옛 연속 용지(양옆에 트랙터 구멍)처럼.
  *   받은 바이트(prn_buf)를 도트 프린터(Epson FX 호환: MSX 프린터) 명령으로 풀어 960 x 792 점 쪽 그림으로 그림.

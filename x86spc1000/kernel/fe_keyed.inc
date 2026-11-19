@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* fe_keyed.inc - 키 편집기 (대화 창 14). fe.c가 fe_tools.inc 다음에 포함한다.
  * 삼성 SPC-1000 본체 키보드 배치(F1~F5·방향키 위쪽, ESC 줄, CTRL 줄, SHIFT 줄, SPACE)에서 키를 고르고(방향 키·마우스) Enter → PC 키를 눌러 그 SPC 키로 정함.
  * 아래 판에 기본 PC 키와 바꾼 PC 키. 그 PC 키가 이미 다른 SPC 키로 정해져 있으면 묻는다(Enter 예 / Esc 아니오).

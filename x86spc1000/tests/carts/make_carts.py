@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # 만든이: KimTaeWoo
 # 도와준이: Lee.J.H
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 """make_carts.py - 매퍼 시험용 카트리지 생성 (z80asm 필요)
 
 각 ROM은 0x4000에서 시작해 뱅크를 바꾸며 창 주소의 표지를 BIOS CHPUT으로 출력한다.

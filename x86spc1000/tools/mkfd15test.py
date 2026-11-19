@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # 만든이: KimTaeWoo
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 """
 mkfd15test.py - SPC-1500(SD-1500A) 부팅 시험 디스크 (320 KB, 40 실린더 x 2 면 x 16 섹터 x 256 바이트, 원시 섹터 순서).
 IPL ROM 의 'F' 부팅 규약 (docs/08 §6.12): 논리 섹터 0 = 부트 섹터 — [0]=01, [0E..10]="SYS", [12]=읽을 바이트 수(2), [14]=적재 주소(2),

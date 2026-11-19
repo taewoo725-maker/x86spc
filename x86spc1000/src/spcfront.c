@@ -1,8 +1,8 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * spcfront.c - 프런트엔드가 쓰는 "기계 얼굴"(MSX 구조체) 함수들.
- *   x86spc1000 에서는 SPC-1000 만 돌므로 (src/spcbridge.c), 예전 MSX 기계 본체(슬롯·매퍼·장치·Z80 구동)는 걷어내고
+ *   x86spc 에서는 SPC-1000 만 돌므로 (src/spcbridge.c), 예전 MSX 기계 본체(슬롯·매퍼·장치·Z80 구동)는 걷어내고
  *   (보관: removed_stage6/src/spc_old.c) 프런트엔드가 부르는 함수만 남겼다. MSX 전용 함수는 아무것도 안 하거나 실패(-1)를 돌려준다.
  *   프런트엔드의 카트리지·MSX 칩 코드를 정리할 때 이 틀과 spcfront.h 의 MSX 구조체도 함께 줄인다.
  */

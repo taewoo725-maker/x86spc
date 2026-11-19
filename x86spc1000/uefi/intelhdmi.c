@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* intelhdmi.c - Intel Gen9 HDMI 미러 (설명 intelhdmi.h). 로그: 0:\LOG\INTEL_HDMI.TXT (단계마다 다시 저장) */
 #include "intelhdmi.h"
 
@@ -251,7 +251,7 @@ static int enable(void)
     uint32_t devid = 0;
     for (uint32_t i = 0; i < sizeof hs; i++) ((volatile uint8_t *)&hs)[i] = 0;
     ln = 0;
-    sp("\xEF\xBB\xBF" "x86spc1000 Intel HDMI mirror (4.0.58)\r\n");
+    sp("\xEF\xBB\xBF" "x86spc Intel HDMI mirror (4.0.58)\r\n");
     if (!find_gpu(&devid)) FAIL("no usable Intel graphics at PCI 00:02.0");
     sp("device 8086:"); sh(devid, 4); sp("  GOP fb "); sh((uint32_t)(gop_base >> 32), 0); sh((uint32_t)gop_base, 8);
     sp("  BDSM "); sh(pci_rd(0, 2, 0, 0x5C), 8); nl();
@@ -465,7 +465,7 @@ int intelhdmi_audio(int on)
     uint32_t devid = 0;
     if (!stall || !find_gpu(&devid) || !hs.on) return 0;
     if (on && !au_on) {
-        ln = 0; sp("\xEF\xBB\xBF" "x86spc1000 Intel HDMI audio (graphics side)\r\n\r\n[audio] enable\r\n");
+        ln = 0; sp("\xEF\xBB\xBF" "x86spc Intel HDMI audio (graphics side)\r\n\r\n[audio] enable\r\n");
         au_save_func = rd32(0x61400);
         reg("TRANS_DDI_FUNC_CTL_B(before)", 0x61400, au_save_func);
         hw("TRANS_DDI_FUNC_CTL_B(HDMI mode)", 0x61400, au_save_func & ~0x07000000u);
@@ -492,7 +492,7 @@ int intelhdmi_audio(int on)
         sp("\r\ndone. Now pick HDMI in sound output (HDA).\r\n");
         au_on = 1; flush();
     } else if (!on && au_on) {
-        ln = 0; sp("\xEF\xBB\xBF" "x86spc1000 Intel HDMI audio: off\r\n");
+        ln = 0; sp("\xEF\xBB\xBF" "x86spc Intel HDMI audio: off\r\n");
         uint32_t v = rd32(AU_ELDCP); hw("AUD_PIN_ELD_CP_VLD(off)", AU_ELDCP, v & ~0x50u);
         dip_avi(0);
         hw("TRANS_DDI_FUNC_CTL_B(DVI mode)", 0x61400, au_save_func);
@@ -532,7 +532,7 @@ int intelhdmi_try(int run)
     if (!find_gpu(&devid)) return -1;
     if (!run) {                                     /* Video 탭 열 때: 읽기 점검만 (쓰기 없음) */
         if (hs.on) return 1;
-        ln = 0; sp("\xEF\xBB\xBF" "x86spc1000 Intel HDMI read-only check\r\n");
+        ln = 0; sp("\xEF\xBB\xBF" "x86spc Intel HDMI read-only check\r\n");
         sp("device 8086:"); sh(devid, 4); sp("  BDSM "); sh(pci_rd(0, 2, 0, 0x5C), 8); sp("  GOP fb "); sh((uint32_t)gop_base, 8); nl();
         if (well_on(PW_PW1)) {
             reg("SDEISR(hotplug)", 0xC4000, rd32(0xC4000));
@@ -542,7 +542,7 @@ int intelhdmi_try(int run)
         flush();
         return 0;
     }
-    if (hs.on) { ln = 0; sp("\xEF\xBB\xBF" "x86spc1000 Intel HDMI mirror: turning off\r\n"); undo(); return 0; }
+    if (hs.on) { ln = 0; sp("\xEF\xBB\xBF" "x86spc Intel HDMI mirror: turning off\r\n"); undo(); return 0; }
     pn.req = 0;
     { int r = enable(); if (!r && hs.valid && hs.stage > 0) undo(); return r; }
 }
@@ -568,7 +568,7 @@ int intelhdmi_set(int mode)           /* 0 = 끄기, 1 = 복사 (내부+HDMI), 2
         if (mode == 2 && !pn.off) { sp("\r\nmode -> HDMI only\r\n"); panel_off(); }
         else if (mode == 1 && pn.off) { sp("\r\nmode -> copy\r\n"); panel_on(); }
     }
-    else if (!mode && hs.on) { ln = 0; sp("\xEF\xBB\xBF" "x86spc1000 Intel HDMI mirror: turning off\r\n"); undo(); }
+    else if (!mode && hs.on) { ln = 0; sp("\xEF\xBB\xBF" "x86spc Intel HDMI mirror: turning off\r\n"); undo(); }
     return hs.on;
 }
 

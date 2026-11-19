@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * spcbridge15.h - SPC-1500 머신(src/spc1500.c)을 프런트엔드(SpcFront)에 붙이는 다리 (docs/08_SPC1500분석.md).
  * SPC-1000 다리(spcbridge.c)가 기계 종류에 따라 이쪽으로 넘긴다. 화면은 256x212 팔레트 틀(VDP)에 안 들어가므로

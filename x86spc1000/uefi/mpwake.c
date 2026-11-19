@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * mpwake.c - 8.0.6 다중CPU: 펌웨어 MP Services 없이 APIC 로 다른 코어 하나를 깨워 보는 시험 (Windows·Linux 와 같은 표준 순서, 코드는 직접 작성).
  *

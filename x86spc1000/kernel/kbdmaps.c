@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* kbdmaps.c - tools/mkkbd.py가 만든 파일 (고치지 말 것).
  * 자료: openMSX share/unicodemaps (GPL-2.0, third_party/unicodemaps).
  * [배열][글자 - 0x20] = { 행<<4 | 열 (0xFF 없음), 보조키 (1 SHIFT, 2 GRAPH, 4 CODE) } */

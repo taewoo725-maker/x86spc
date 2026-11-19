@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* media.c - 5.2.34: 미디어 종류 표 (media.h 설명). 확장자 목록은 4.0.34~5.2.33 fe.c dir_ok/wrong_kind 와 같음 */
 #include "media.h"
 #include "spcbridge.h"

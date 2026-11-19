@@ -1,7 +1,7 @@
 #!/bin/bash
 # 만든이: KimTaeWoo
 # 도와준이: Lee.J.H
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 # 8.0.23 partest: 화면 줄 그리기를 여러 스레드로 나눠 돌린 화면(FEPAR=1)이 메인 혼자 그린 화면과 점 하나까지 같은지 본다.
 #   기종 C-BIOS(MSX1)·cbios2p(MSX2+), 카트 여러 개, 키 몇 개 누르며 HASHALL(키마다 해시)과 DIRTY(그린 영역 빠짐) 를 비교.
 set -e

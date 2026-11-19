@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo / 도와준이: Lee.J.H
- * x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+ * x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
  * sndlat.h (8.0.138) - 소리 목표 지연(tgt_lat)을 올리고 내리는 규칙. 하드웨어를 모르는 순수 계산이라 시험하기 쉽다.
  *   예전 문제: 목표 지연이 2800 까지 올라가면 한 프레임(800)을 쓴 뒤 3600 이 되어 넘침 기준(3840)까지 여유가 5 ms 뿐이었다.
  *   새 규칙: 상한 = 넘침 기준 - 한 프레임 - 여유(10 ms). 넘침이 나면 목표 지연을 한 단계 내린다. */

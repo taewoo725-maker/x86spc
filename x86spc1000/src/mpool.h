@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* mpool.h - 8.0.1 다중CPU판: 일꾼 코어 풀 (일 목록 + 놀고 있는 일꾼이 가져가기)
  *
  * 원칙: 쓸 수 있는 코어는 모두 쓴다. 단 MSX 본체(Z80·VDP·타이밍)는 메인 코어에 둔다.

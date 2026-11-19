@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * spc1500vid.h - SPC-1500 화면 (MC6845 CRTC 텍스트 + 한글 합성 + 그래픽 3면 + PCG + 팔레트). docs/08_SPC1500분석.md §5
  * 640 x 400 32비트(0x00RRGGBB) 프레임버퍼를 한 번에 그린다 (줄 단위 갱신은 아직 없음 — 프레임 끝의 상태로 그림).

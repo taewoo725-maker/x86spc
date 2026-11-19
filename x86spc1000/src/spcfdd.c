@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* spcfdd.c - SPC-1000 FDD 확장 카드. 설명은 spcfdd.h (하드웨어 근거: MAME spc1000/fdd.cpp BSD-3, sd725a.bin 디스어셈블) */
 #include "spcfdd.h"
 

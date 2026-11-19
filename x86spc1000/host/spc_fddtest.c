@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * spc_fddtest.c - FDD 카드 시험 (docs/04_FDD분석)
  *   본체 ROM 의 "CP/M 부팅" 경로(부팅 메뉴에서 C)로 카드의 실제 펌웨어(sd725a.bin)를 돌려

@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* d88.c - 설명은 d88.h. D88 파일: 머리 0x2B0 바이트(이름·쓰기 방지·크기·트랙 위치표 164개 x 4) 뒤에 섹터마다
  *   16 바이트 머리(C,H,R,N, 섹터 수(2), 밀도, 삭제, 상태, 예약 5, 데이터 길이(2)) + 데이터 */
 #include "d88.h"

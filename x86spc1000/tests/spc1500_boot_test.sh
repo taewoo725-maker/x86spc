@@ -1,6 +1,6 @@
 #!/bin/bash
 # 만든이: KimTaeWoo
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 # SPC-1500 헤드리스 부팅 시험: IPL 부팅 메뉴(F·R·C) → R 키(매트릭스 4행 6비트) → 한글 BASIC 의 "Bytes free"·"OK" 까지.
 #   ROM(ipl.rom basic.rom ss150~153fnt.bin)은 저작권 자료라 machines/SPC-1500/ 에 사용자가 둔다. 없으면 건너뜀.
 cd "$(dirname "$0")/.."

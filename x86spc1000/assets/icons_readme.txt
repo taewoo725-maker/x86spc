@@ -1,11 +1,11 @@
 ; 만든이: KimTaeWoo
 ; 도와준이: Lee.J.H
-x86spc1000 아이콘 폴더 (Icons)
+x86spc 아이콘 폴더 (Icons)
 ==========================
 
-x86spc1000가 화면에 그리는 아이콘·배지 그림이 모두 이 폴더에 있습니다.
+x86spc가 화면에 그리는 아이콘·배지 그림이 모두 이 폴더에 있습니다.
 같은 이름의 PNG로 바꿔 넣으면 다음에 켤 때 그 그림이 나옵니다.
-파일을 지우면 x86spc1000 본체에 든 기본 그림을 씁니다.
+파일을 지우면 x86spc 본체에 든 기본 그림을 씁니다.
 
 그림 규칙
   - PNG, 투명 배경. 아이콘은 64x64까지 (48x48 권장), 배지는 512x96까지.
@@ -23,7 +23,7 @@ x86spc1000가 화면에 그리는 아이콘·배지 그림이 모두 이 폴더�
   기종 배지   BADGE_MSX  BADGE_MSX2  BADGE_MSX2+  BADGE_turboR
 
 ------------------------------------------------------------------
-x86spc1000 icon folder: every icon and badge x86spc1000 draws is here.
+x86spc icon folder: every icon and badge x86spc draws is here.
 Replace a file with your own PNG of the same name (transparent background,
 icons up to 64x64 - 48x48 recommended, badges up to 512x96).
 Colour pictures are drawn as they are (dimmed when the device is off);

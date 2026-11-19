@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # 만든이: KimTaeWoo
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 """Sharp X1 용 CP/M 2.2 디스크(.d88)를 SPC-1500 에서 부팅·사용할 수 있게 BIOS 를 고쳐 새 디스크 이미지를 만든다.
    (에뮬레이터가 X1 을 흉내 내는 것이 아니라, 실제 SPC-1500 이 하듯이 소프트웨어 쪽을 SPC-1500 하드웨어에 맞춘다)
 

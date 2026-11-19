@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* spc1500vid.c - SPC-1500 화면 그리기. 설명은 spc1500vid.h 와 docs/08_SPC1500분석.md §5
  *
  * 근거: MAME spc1500.cpp(BSD-3)의 crtc_update_row 설명 + 폰트 ROM 극성은 ROM 으로 확인(0 = 잉크).

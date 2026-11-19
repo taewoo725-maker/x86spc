@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * d88.h - D88 디스크 이미지 → 원시 섹터 이미지 (SPC-1000 FDD 카드용, docs/04 §6.5)
  *   원시 섹터 이미지: 트랙(= 실린더*2 + 면) 순, 트랙 안은 섹터 R 순, 섹터 256 B × 16 (카드 이미지와 같은 모양)

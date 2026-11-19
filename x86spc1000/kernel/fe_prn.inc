@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* fe_prn.inc - 3.3.0
  *   MENU3-01/02 프린터를 파일로: MSX 프린터 포트(0x90 스트로브·상태, 0x91 데이터)로 나온 바이트를 모아
  *     USB\Printer\PRN_####.txt(텍스트) 또는 .prn(원본)으로 저장. 5초 동안 새 바이트가 없거나 "인쇄 끝내기"(LCtrl+LShift+P)면 저장

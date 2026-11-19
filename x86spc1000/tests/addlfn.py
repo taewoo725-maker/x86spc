@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # 만든이: KimTaeWoo
 # 도와준이: Lee.J.H
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 # addlfn.py img SHORTNAME.EXT "긴 이름" : FAT16 최상위의 8.3 항목 앞에 VFAT 긴 이름 조각을 넣음 (3.4.7 시험용).
 # mtools는 여러 바이트 글자로 된 아주 긴 이름(255자)을 제대로 쓰지 못해서, Windows와 같은 배치를 직접 만든다.
 import struct, sys

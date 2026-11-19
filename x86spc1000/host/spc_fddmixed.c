@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * spc_fddmixed.c - FDC 의 D88 직접 모드(섹터 크기·번호가 섞인 디스크) 시험.
  *   합성 D88: 트랙0·면0 = R1(128B) R2(1024B) R5(256B), 트랙0·면1 = R1(512B), 트랙1·면0 = R1(1024B).

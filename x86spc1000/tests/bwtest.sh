@@ -1,7 +1,7 @@
 #!/bin/bash
 # 만든이: KimTaeWoo
 # 도와준이: Lee.J.H
-# x86spc1000 - 8.0.45(IP 기다리기): 네트워크 롬 INIT 의 "계속 기다릴까?" 묻기 + 프런트엔드의 기다림 규칙 시험.
+# x86spc - 8.0.45(IP 기다리기): 네트워크 롬 INIT 의 "계속 기다릴까?" 묻기 + 프런트엔드의 기다림 규칙 시험.
 #   1) tests/bwtest.c: 실제 unapi.rom + netcard + 콜백 — N번 "기다림" 뒤 "부팅", 콜백 없으면 바로 부팅, 스택 균형
 #   2) fehost(가짜 MSX): 주소를 이미 받았으면 바로 지나감, 못 받으면 NetBootWait 초를 넘기지 않음, 카트리지가 없으면 안 기다림
 #   usage: bash tests/bwtest.sh

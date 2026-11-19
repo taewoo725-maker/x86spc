@@ -16,7 +16,7 @@ mcopy -i "$OUT" tests/carts/plain16.rom "::/한글이름.rom"
 # 3.4.7: Windows 최대 길이 이름 (255자) — 한글 251자 + ".rom", 긴 영문 폴더 안 영문 255자
 LK=$(python3 -c "print(('아주긴파일이름시험'*40)[:251]+'.rom')")
 LD=$(python3 -c "print(('Very Long Folder Name '*12)[:200])")
-LA=$(python3 -c "print(('A very long English file name for x86spc1000 test '*6)[:251]+'.rom')")
+LA=$(python3 -c "print(('A very long English file name for x86spc test '*6)[:251]+'.rom')")
 mcopy -i "$OUT" tests/carts/plain16.rom "::/LONGKO.ROM"
 python3 tests/addlfn.py "$OUT" LONGKO.ROM "$LK"      # mtools는 여러 바이트 255자를 못 써서 직접
 mmd -i "$OUT" "::/$LD"

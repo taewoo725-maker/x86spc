@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * spc1500key.h - SPC-1500 키보드 매트릭스 (docs/08_SPC1500분석.md §6.7)
  * 행 0~9 × 비트 0~7, 눌림 = 1. 글자·기호·F1~F5·Shift·한글은 BASIC 프롬프트에서 모든 키를 눌러 보고 확정했고,

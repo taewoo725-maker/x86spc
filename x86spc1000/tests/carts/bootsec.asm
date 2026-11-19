@@ -1,6 +1,6 @@
 ; 만든이: KimTaeWoo
 ; 도와준이: Lee.J.H
-; x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+; x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 ; bootsec.asm - 회귀 시험용 부트 섹터 (5.2.151): 디스크 ROM 이 읽어 C000 에서 실행 → 글자를 찍고 멈춤
 ; pasmo bootsec.asm bootsec.bin  (make_dsk.py 가 BPB 뒤 0x1E 에 붙임)
         org 0xC01E
@@ -12,4 +12,4 @@ lp:     ld a,(hl)
         inc hl
         jr lp
 done:   jr done
-msg:    defm "x86spc1000 BOOT SECTOR OK",13,10,0
+msg:    defm "x86spc BOOT SECTOR OK",13,10,0

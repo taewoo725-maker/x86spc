@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # 만든이: KimTaeWoo
 # 도와준이: Lee.J.H
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 """mkdos2hd.py out.hdd total_mb spc_max label... : MSX-DOS2용 하드 디스크 이미지 (MBR + FAT12 파티션 여러 개, 각 32 MB 이하)
-부트 섹터는 x86spc1000 3.4.4 이미지 도구와 같은 MSX-DOS2 모양 (EB FE 90, 1Eh JR 3Eh, 20h VOL_ID)"""
+부트 섹터는 x86spc 3.4.4 이미지 도구와 같은 MSX-DOS2 모양 (EB FE 90, 1Eh JR 3Eh, 20h VOL_ID)"""
 import sys, struct
 out, mb = sys.argv[1], int(sys.argv[2])
 rev = len(sys.argv) > 3 and sys.argv[3] == 'rev'   # Sunrise IDE: 표의 뒤 칸부터 A:

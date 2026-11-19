@@ -1,6 +1,6 @@
 ; 만든이: KimTaeWoo
 ; 도와준이: Lee.J.H
-; x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+; x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 ; mpwake_tramp.asm - 8.0.6: 깨운 코어(AP)가 처음 실행하는 코드 (1 MiB 아래 4 KiB 한 쪽, SIPI 가 이 쪽의 번호를 알려 줌).
 ;   16비트 실제 모드 → 32비트 보호 모드 → 64비트 모드로 올라가서, 자기 APIC ID 를 적고 "깨어남" 표시를 쓴 뒤 HLT 로 멈춘다.
 ;   펌웨어·메인 프로그램 메모리는 건드리지 않는다 (이 쪽 + 같이 잡은 쪽 3개[페이지 표 PML4/PDPT/PD]만 씀).

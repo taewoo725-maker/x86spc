@@ -1,6 +1,6 @@
 # 만든이: KimTaeWoo
 # 도와준이: Lee.J.H
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 import socket, time, sys
 s=socket.socket(socket.AF_UNIX); s.settimeout(3); s.connect('/tmp/qm.sock'); s.settimeout(0.3)
 def cmd(c,w=0.2):

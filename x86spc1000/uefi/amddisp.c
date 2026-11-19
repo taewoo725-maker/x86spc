@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* amddisp.c - AMD Renoir(DCN 2.1) HDMI 켜기 전용 (4.0.116: DisplaySelect 1번 v53 에서 켜는 순서만 남김; 진단·시험 단계 제거)
  *
  * 순서: 파이프1 타이밍(40) → 42 → 43 → OTG1(44) → DIG1 FE + VBIOS SetPixelClock(70) → VBIOS Transmitter + DIG/OPP/ODM/AFMT/HUBP1/OTG1 + 소리 GPU쪽(71) / 끄기 = 원값 복원.

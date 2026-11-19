@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* mc6847.c - MC6847 VDG 렌더러. 팔레트·모드 규칙은 MAME mc6847.cpp(BSD-3) 기준 (docs/02_설계서 §18) */
 #include "mc6847.h"
 

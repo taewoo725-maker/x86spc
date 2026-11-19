@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * usbgrow.c - USB 전체 용량 사용 (5.3.8 새로 만듦)
  *
@@ -435,7 +435,7 @@ int usbgrow_run(GrowIO *io, char *err, int errlen)
     int nfiles = 0;
     for (int i = 0; i < nnodes; i++) if (!nodes[i].is_dir) nfiles++;
     char label[12];
-    memcpy(label, "x86spc1000     ", 12);
+    memcpy(label, "x86spc     ", 12);
     if (vold->label[0]) { memset(label, ' ', 11); for (int i = 0; i < 11 && vold->label[i]; i++) label[i] = vold->label[i]; label[11] = 0; }
 
     /* ③ 새 크기와 배치 */

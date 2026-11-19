@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* hidmouse.h - PC 마우스 보고 해석 (3.0): USB HID 보고 디스크립터, PS/2 묶음.
  * 플랫폼과 무관해 호스트에서 시험한다 (tests/mousetest.c). */
 #ifndef X86SPC_HIDMOUSE_H

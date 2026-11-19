@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* 8.0.69 V9968 1단계: 칩 번호, R#20·R#21 잠금, 확장 팔레트(EPAL), 스프라이트 16개(S16), 이전 칩에 영향 없음 */
 #include "../src/vdp.h"
 #include <stdio.h>

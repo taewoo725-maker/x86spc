@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* hidpad.h - USB 게임패드 보고 해석 (2.13). 플랫폼과 무관, 호스트에서 시험 (tests/hidpadtest.c)
  *
  * HID 보고 디스크립터에서 X·Y 축, 방향 스위치(hat), 버튼 1~16의 자리를 찾아 두고,

@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * fe_tools.inc - 2.9 도구: 단축키 편집기, 조이스틱 키 정하기, 머신 편집기.
  * fe.c 안에서 include 한다 (fe.c의 정적 함수·변수를 그대로 쓴다).
@@ -433,7 +433,7 @@ static int sc_file_text(char *t, int max)
 {
     sc_ensure();
     t[0] = 0;
-    str_append(t, max, "; x86spc1000 shortcuts. SCnn=Key (LCtrl RCtrl LAlt RAlt LShift RShift + F1..F12, A..Z, 0..9, Pause, PrtSc, Enter, Space, ...). Empty = none\r\n");
+    str_append(t, max, "; x86spc shortcuts. SCnn=Key (LCtrl RCtrl LAlt RAlt LShift RShift + F1..F12, A..Z, 0..9, Pause, PrtSc, Enter, Space, ...). Empty = none\r\n");
     for (int i = 0; i < sc_n; i++) {
         if (sc_def[i].action == A_NONE || sc_def[i].action == A_NOT_YET) continue;
         char c[48], an[96];

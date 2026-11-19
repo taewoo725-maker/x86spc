@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* zipx.h - 3.2.0 zip 안의 파일 꺼내기 (요구사항 MED-05)
  * 중앙 디렉터리를 읽어 확장자가 맞는 첫 파일을 꺼낸다(저장 0 또는 deflate 8, tinf로 풂). 플랫폼과 무관.
  * exts = "rom|mx1|mx2" 처럼 '|'로 나눈 확장자 (빈 문자열 = 아무 파일). name = zip 안의 이름(폴더 뺌). */

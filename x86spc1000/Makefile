@@ -31,7 +31,7 @@ build/mpooltest: tests/mpooltest.c src/mpool.h | build
 	$(CC) -O2 -std=gnu11 -Wall -Wextra -o $@ tests/mpooltest.c -lpthread
 
 
-# x86spc1000: SPC-1000 머신 호스트 실행기 (X2). 부팅 이벤트를 C++ 레퍼런스(spc_headless.exe)와 같은 형식으로 출력
+# x86spc: SPC-1000 머신 호스트 실행기 (X2). 부팅 이벤트를 C++ 레퍼런스(spc_headless.exe)와 같은 형식으로 출력
 build/spcrun: src/z80.c src/spc.c src/psg.c src/spcfdd.c src/mc6847.c host/spc_headless.c src/spc.h src/psg.h src/mc6847.h src/z80.h | build
 	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/spc.c src/psg.c src/spcfdd.c src/mc6847.c host/spc_headless.c
 
@@ -195,7 +195,7 @@ tests/zex/zexdoc.com tests/zex/zexall.com:
 	sh tests/zex/fetch.sh
 
 # 빠른 시험: 타이밍 단위 시험 + DPC-200 BASIC 부팅 확인
-# x86spc1000 시험 묶음 (SPC-1000 전용). 예전 MSX 시험은 removed_stage*/ 에 옮겼거나 이 Makefile 의 개별 대상으로만 남음(대부분 더는 빌드되지 않음)
+# x86spc 시험 묶음 (SPC-1000 전용). 예전 MSX 시험은 removed_stage*/ 에 옮겼거나 이 Makefile 의 개별 대상으로만 남음(대부분 더는 빌드되지 않음)
 test: build/x1rec build/x1psg build/sttest build/spcjoy build/spcvdp build/spcwav build/spctapesnd build/spcfdd build/spcfddw build/fehost_asan build/spc15run build/spc15vid build/spc15keytest build/spcfddmixed
 	./build/spcfddmixed | tail -1                 # FDC 혼합 섹터(D88 직접 모드)
 	@python3 tests/x1rules_test.py | tail -1      # X1 변환기 패치 규칙 엔진

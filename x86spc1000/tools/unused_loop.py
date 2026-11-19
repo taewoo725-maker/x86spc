@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # 만든이: KimTaeWoo
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 """쓰이지 않는 static 함수·변수 지우기 (정리 단계용 도우미).
    kernel/fe.c 를 gcc -O1 로 컴파일해 "defined but not used" 경고를 모아, 그 정의를 지우고 다시 확인하기를 되풀이한다.
    지운 뒤 fehost 가 빌드되지 않으면 그 회차를 되돌리고 멈춘다.

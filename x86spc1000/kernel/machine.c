@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * machine.c - 기종 적재 (설계서 §5)
  * config.ini의 ROM 경로("Machines/X/a.rom" 또는 "Machines\X\a.rom", "Machines/Shared Roms/b.rom")는
@@ -32,7 +32,7 @@ int (*machine_rom_find)(const char *base, uint8_t *buf, uint32_t max, uint32_t *
 void (*machine_rom_seen)(const char *base, const uint8_t *data, uint32_t size);
 
 
-/* ---- x86spc1000: SPC 기종 (config.ini 에 "Type=SPC" 줄이 있음). 형식:
+/* ---- x86spc: SPC 기종 (config.ini 에 "Type=SPC" 줄이 있음). 형식:
  *   Type=SPC / Model=SPC-1000 / Rom=spcall.rom / Font=MC6847.ROM (글꼴은 없어도 켬)  */
 static int cfg_value(const char *c, uint32_t n, const char *key, char *out, int max)
 {
@@ -190,7 +190,7 @@ int machine_load(SpcFront *m, MachineRead rd, const char *name, MachineProfile *
     }
     if (n > sizeof cfg - 1) n = sizeof cfg - 1;
     cfg[n] = 0;
-    if (is_spc_cfg(cfg, n)) return spc_machine_load(m, rd, name, out, err, errlen);   /* x86spc1000 */
+    if (is_spc_cfg(cfg, n)) return spc_machine_load(m, rd, name, out, err, errlen);   /* x86spc */
     err[0] = 0; put(err, errlen, "not an SPC machine (config.ini needs Type=SPC)");
     return -1;
 }
@@ -209,7 +209,7 @@ int machine_check(MachineRead rd, const char *name, char *miss, int misslen)
     if (rd(path, (uint8_t *)ccfg, sizeof ccfg - 1, &n) || !n) { put(miss, misslen, "config.ini"); return 3; }
     if (n > sizeof ccfg - 1) n = sizeof ccfg - 1;
     ccfg[n] = 0;
-    if (is_spc_cfg(ccfg, n)) {                          /* x86spc1000: ROM 파일이 있는지만 본다 */
+    if (is_spc_cfg(ccfg, n)) {                          /* x86spc: ROM 파일이 있는지만 본다 */
         char romf[128] = "";
         uint32_t sz = 0;
         char model[32] = "";

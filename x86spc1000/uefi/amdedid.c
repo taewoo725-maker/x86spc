@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* amdedid.c - DDC2 비트뱅 EDID (설명 amdedid.h). 접근 범위: BAR5 + (0x34C0+0x28d0+4)*4 .. +4 레지스터 */
 #include "amdedid.h"
 

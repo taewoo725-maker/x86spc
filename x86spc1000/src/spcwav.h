@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * spcwav.h - 카세트 녹음(WAV) → 테이프 비트열(.tap 꼴: 바이트 하나 = 비트 하나 '0'/'1') 변환
  *   SPC-1000 카세트는 비트마다 "낮음+높음" 한 주기: 0 = 약 462 µs, 1 = 약 882 µs, 높음은 그 절반쯤 (docs 02 §16).

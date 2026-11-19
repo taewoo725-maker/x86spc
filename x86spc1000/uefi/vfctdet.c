@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* vfctdet.c - ACPI VFCT에서 GPU VBIOS(ATOM)가 있는지 읽기만 해서 진단 줄로 보여 준다 (쓰기·하드웨어 접근 없음, UEFI 전용).
  * VFCT 구조(출처: Linux amdgpu_bios.c 구조 정의, MIT): 표 머리 36 + UUID 16 + vbios_image_offset u32 + lib1_image_offset u32 + reserved 16 = 76바이트,
  * 이미지 머리 28바이트(PCIBus,Dev,Fn u32 x3; Vendor,Device,SSVID,SSID u16 x4; Revision u32; ImageLength u32) 뒤에 VBIOS 이미지 */

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # 만든이: KimTaeWoo
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 """tools/x1rules.py 시험: 서명 맞추기·와일드카드·?? 유지·최대 횟수·잘못된 규칙 거부·남은 X1 접근 보고"""
 import os
 import sys

@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * fat.h - FAT16/FAT32 읽기·쓰기 (파일 만들기·덮어쓰기·폴더 만들기, 긴 이름)
  * 섹터 읽기 함수를 받아 쓰므로 호스트에서 이미지 파일로 시험할 수 있다 (tests/fattest.c).

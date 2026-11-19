@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* vdpk.c - VDP 그리기 점 커널 C판 (기준) + 표 고르기. 어셈블러판은 src/asm/vdpk_x64.asm (vdpk.h 참고) */
 #include "vdpk.h"
 

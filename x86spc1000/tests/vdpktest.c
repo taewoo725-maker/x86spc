@@ -1,7 +1,7 @@
 #define _POSIX_C_SOURCE 199309L
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* vdpktest.c - VDP 그리기 커널 C판 대 어셈블러판 동등성 시험 (7단계). 무작위 입력·어긋난 주소·앞뒤 보호 칸까지 바이트 단위로 견줌.
  * 사용: ./build/vdpktest [반복 수=20000] [bench]   — bench 를 주면 속도도 잰다 */
 #include "../src/vdpk.h"

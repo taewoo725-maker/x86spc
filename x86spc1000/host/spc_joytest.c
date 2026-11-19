@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * spc_joytest.c - 조이스틱 시험: PSG R14(포트 A) 읽기에서 조이스틱 비트가 눌림 = 0 으로 보이는지 (MAME spc1000 porta_r 와 같은 배치).
  * 비트 0 버튼 1, 1 오른쪽, 2 왼쪽, 3 위, 4 아래, 5 버튼 2. 비트 6·7 은 카세트 (모터 정지 = 1, 입력 레벨).

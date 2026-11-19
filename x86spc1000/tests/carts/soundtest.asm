@@ -1,6 +1,6 @@
 ; 만든이: KimTaeWoo
 ; 도와준이: Lee.J.H
-; x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+; x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 ; soundtest.asm - 회귀 시험용 소리 카트 (5.0.185): PSG 톤 A + SCC 채널 1 + OPLL·Y8950·OPL4 FM(있으면) 한 음씩
 ; pasmo soundtest.asm soundtest.rom  (Konami SCC 매퍼로 넣음: CARTMAP=2)
         org 0x4000

@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * z80.c - MSX1 에뮬레이터 Z80 코어
  *
@@ -703,14 +703,14 @@ static int accept_int(Z80 *z)
     z->iff1 = z->iff2 = 0;
     inc_r(z);
     z->extra += z->m1_wait;
-    if (z->int_hold) z->int_line = 0;                   /* x86spc1000: HOLD_LINE */
+    if (z->int_hold) z->int_line = 0;                   /* x86spc: HOLD_LINE */
     push(z, PC);
     if (z->im == 2) {
         PC = rd16(z, (uint16_t)((z->i << 8) | z->int_vec));   /* MSX 데이터 버스는 보통 0xFF (3.4.1: SFG 벡터) */
         WZ = PC;
         return 19;
     }
-    if (z->im == 0 && (z->int_vec & 0xC7) == 0xC7) PC = (uint16_t)(z->int_vec & 0x38);   /* x86spc1000: IM 0 에서 버스가 RST n (예: FDD 카드의 0xCF = RST 08h) */
+    if (z->im == 0 && (z->int_vec & 0xC7) == 0xC7) PC = (uint16_t)(z->int_vec & 0x38);   /* x86spc: IM 0 에서 버스가 RST n (예: FDD 카드의 0xCF = RST 08h) */
     else PC = 0x0038;                                   /* IM 1, 그리고 0xFF(RST 38h)를 받은 IM 0 */
     WZ = PC;
     return 13;

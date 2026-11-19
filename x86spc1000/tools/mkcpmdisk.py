@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # 만든이: KimTaeWoo
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 """
 mkcpmdisk.py - SPC-1000 용 CP/M 2.2 디스크 이미지(320 KB, 40트랙×2면×16섹터×256바이트) 만들기.
 meesokim/spc1000 의 CP/M 이식(cpm/ 폴더)이 쓰는 모양(cpmtools 'sd725'):

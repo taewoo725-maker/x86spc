@@ -1,6 +1,6 @@
 ; 만든이: KimTaeWoo
 ; 도와준이: Lee.J.H
-; x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+; x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 ; vdpk_x64.asm - VDP 그리기 점 커널 어셈블러판 (x86-64, SSSE3). C판(기준)은 src/vdpk.c.
 ;   nasm -f elf64  : 호스트(리눅스, System V ABI)   nasm -f win64 : UEFI(BOOTX64.EFI, Microsoft x64 ABI)
 ; XMM0~5 와 rax·r10·r11 만 쓴다 (두 ABI 모두에서 호출한 쪽이 지켜 주는 칸이 아니라서 따로 저장할 것이 없음).

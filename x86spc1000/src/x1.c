@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* x1.c - 샤프 X1 / X1 turbo 머신. 설명은 x1.h. 근거: MAME x1.cpp(BSD-3) + X1 IPL ROM 분석(docs/09_X1변환_인계서.md) */
 #include "x1.h"
 

@@ -1,6 +1,6 @@
 # 만든이: KimTaeWoo
 # 도와준이: Lee.J.H
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 # usage: bin2c.py file nbytes name  — 앞 nbytes 바이트를 C 배열로 (8.0.6 mpwake_tramp.inc 용)
 import sys
 d = open(sys.argv[1], 'rb').read()[:int(sys.argv[2])]

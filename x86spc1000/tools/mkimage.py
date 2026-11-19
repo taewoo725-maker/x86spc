@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # 만든이: KimTaeWoo
 # 도와준이: Lee.J.H
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 """mkimage.py - 부팅 이미지 조립 (설계서 §8)
 
 배치
   LBA 0          MBR (파티션 표만, 부팅 코드 없음 — UEFI 전용)
-  LBA 2048~      FAT32 파티션 "x86spc1000"                  ← Windows에서 보임
+  LBA 2048~      FAT32 파티션 "x86spc"                  ← Windows에서 보임
                    \\EFI\\BOOT\\BOOTX64.EFI                UEFI 부팅용 에뮬레이터 (x86_64)
                    \\MACHINES\\SPC-1000\\CONFIG.INI (ROM 은 넣지 않음: spcall.rom 을 직접 복사)
                    \\Storage Device\\ROMS\\                게임 카트리지 (*.ROM)
@@ -21,10 +21,10 @@ IMAGE_MIB = 64
 PART_LBA = 2048
 KERNEL_LOAD = 0x100000
 
-README = """x86spc1000 - 삼성 SPC-1000 에뮬레이터 부팅 USB
+README = """x86spc - 삼성 SPC-1000 에뮬레이터 부팅 USB
 ==============================================
 
-이 USB로 PC를 켜면 x86spc1000가 시작되어 SPC-1000 으로 부팅합니다.
+이 USB로 PC를 켜면 x86spc가 시작되어 SPC-1000 으로 부팅합니다.
 카세트(.cas/.tap/.wav)와 디스크(.dsk/.d88)를 메뉴에서 꽂아 쓰세요.
   UEFI 부팅: EFI\\BOOT\\BOOTX64.EFI (펌웨어 설정에서 Secure Boot 끄기)
 
@@ -41,14 +41,14 @@ README = """x86spc1000 - 삼성 SPC-1000 에뮬레이터 부팅 USB
   ↑/↓ 항목, ←/→ 값, Enter 고르기·목록, Esc 닫기. 창 아래 명령 줄에 그 창에서 쓰는 키가 나옵니다.
 
 큰 USB 메모리에 이 이미지를 기록하면 처음에는 64 MB만 쓰입니다.
-x86spc1000에서 F10 → 도움말 → 시스템 → "USB 전체 용량 사용"을 한 번 실행하면
+x86spc에서 F10 → 도움말 → 시스템 → "USB 전체 용량 사용"을 한 번 실행하면
 파일은 그대로 두고 USB 전체 크기로 늘린 뒤 다시 시작합니다.
-라이선스: x86spc1000는 GNU GPL v3 자유 소프트웨어입니다 (LICENSE.txt). 제3자 소프트웨어와 자료는
+라이선스: x86spc는 GNU GPL v3 자유 소프트웨어입니다 (LICENSE.txt). 제3자 소프트웨어와 자료는
 THIRD-PARTY-NOTICES.txt 를 보세요. 본인이 넣은 ROM은 본인 기기에서만 쓰고 배포하지 마세요.
 """
 
 
-VM_README = """x86spc1000 가상 하드 (VMFolder)
+VM_README = """x86spc 가상 하드 (VMFolder)
 ==========================
 
 이 폴더 안에 만든 폴더를 MSX에서 하드 디스크로 씁니다. 이미지 파일은 만들지 않고,
@@ -121,7 +121,7 @@ def main():
         part = os.path.join(tmp, 'part.img')
         with open(part, 'wb') as f:
             f.truncate(part_sectors * 512)
-        run('mkfs.fat', '-F', '32', '-s', '1', '-S', '512', '-h', str(PART_LBA), '-n', 'x86spc1000', part)
+        run('mkfs.fat', '-F', '32', '-s', '1', '-S', '512', '-h', str(PART_LBA), '-n', 'x86spc', part)
         env = dict(os.environ, MTOOLS_SKIP_CHECK='1')
         def mt(*a):
             subprocess.run(a, check=True, env=env, stdout=subprocess.DEVNULL)
@@ -130,7 +130,7 @@ def main():
             mt('mmd', '-i', part, '::/EFI')
             mt('mmd', '-i', part, '::/EFI/BOOT')
             mt('mcopy', '-i', part, efi, '::/EFI/BOOT/BOOTX64.EFI')
-        machine = 'SPC-1000'   # x86spc1000: 기본 기종 폴더. ROM(spcall.rom 등)은 저작권 때문에 이미지에 넣지 않음 — 사용자가 Machines\SPC-1000 에 복사
+        machine = 'SPC-1000'   # x86spc: 기본 기종 폴더. ROM(spcall.rom 등)은 저작권 때문에 이미지에 넣지 않음 — 사용자가 Machines\SPC-1000 에 복사
         for d in ['Machines', 'Machines/' + machine, 'Machines/Shared Roms', 'Keyboard Config',
                   'Storage Device', 'Storage Device/CAS', 'Storage Device/DISK', 'Storage Device/DISK/DirFolder', 'Storage Device/DISK/TEMP',
                   'Storage Device/ROMS', 'Storage Device/HARDDISK', 'Storage Device/BASIC',
@@ -164,7 +164,7 @@ def main():
         mmrom = bytearray(b'\xff' * 16384)                           # 8.0.77: X86 Multimedia 카트리지 롬 (코드 없는 표시 파일, 에뮬레이터가 만드는 것과 같은 내용)
         mmrom[0:256] = bytes(256)
         mmrom[0:8] = b'X86MM-ID'
-        mmtxt = b'X86 Multimedia cartridge (x86spc1000) - sound I/O 2Ch-2Fh + video I/O 24h-27h (MV2 from the Video folder). No ROM code: this file only marks the cartridge.\0'
+        mmtxt = b'X86 Multimedia cartridge (x86spc) - sound I/O 2Ch-2Fh + video I/O 24h-27h (MV2 from the Video folder). No ROM code: this file only marks the cartridge.\0'
         mmrom[16:16 + len(mmtxt)] = mmtxt
         mmf = os.path.join(tmp, 'X86-Multimedia.rom')
         open(mmf, 'wb').write(bytes(mmrom))
@@ -176,7 +176,7 @@ def main():
         if os.path.isdir(dbdir):
             for f in sorted(os.listdir(dbdir)):
                 mt('mcopy', '-i', part, os.path.join(dbdir, f), '::/Databases/' + f)
-            zdb = os.path.join(dbdir, 'xml-msxromsdb.zip')         # 3.2.15: openMSX softwaredb → x86spc1000 이진 롬 DB
+            zdb = os.path.join(dbdir, 'xml-msxromsdb.zip')         # 3.2.15: openMSX softwaredb → x86spc 이진 롬 DB
             if os.path.exists(zdb):
                 tb = os.path.join(tempfile.gettempdir(), 'x86spc_romdb.bin')
                 subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mkromdb.py'), zdb, tb], check=True, stdout=subprocess.DEVNULL)
@@ -200,7 +200,7 @@ def main():
         open(blank, 'wb').close()
         mt('mcopy', '-i', part, blank, '::/Storage Device/CAS/NEWTAPE.cas')
         ini = os.path.join(tmp, 'x86spc.ini')
-        text = '; x86spc1000 settings and last state (written automatically)\n[State]\nMachine=SPC-1000\nLanguage=ko\nVolume=70\nMute=0\nResetAfterInsert=1\nHdResetEject=0\nHdResetInsert=1\nVhdResetInsert=1\nDiskResetAfterInsert=0\nDiskAccel=1\nFlashAuto=3\nGlobalSave=1\nResume=1\nBootCtrl=0\nMonitor=0\nMonitorEmu2=0\nFxBlur=0\nFxGlow=0\nFxNoise=0\nAspect=0\nScanlines=0\nBright=0\nContrast=100\nSatur=100\nGamma=100\nVdpCmdTiming=1\nSpriteHide=0\nSpriteNoLimit=0\nHideIcons=0\nIconsAlways=0\nShotFull=1\nPowerSave=2\nJoy1=0\nJoy2=0\nMousePort=0\nMouseSens=100\nMouseMenu=1\nMouseUse=1\nMouseInvX=0\nMouseInvY=0\nMouseLock=0\nMousePointer=0\nMouseWheel=1\nMouseDriver=0\nMouseOff=0\nKeyLayout=0\nPrnMode=0\nPrnPreview=1\nStereo=1\nMidiInternal=1\nMidiIn=0\nMidiInPort=0\nMt32Model=0\nMidiRev=100\nMidiCho=100\nMidiLen=100\nMidiFxOn=1\nSndSync=1\nSc55Set=0\nDriveSound=0\nMidiOutMode=1\nMidiSynth=2\nPanaFront=0\nPanaPause=0\nMute=0\nMixPSG=100\nMutePSG=0\nBalancePSG=0\nMixPSG2=100\nMutePSG2=0\nBalancePSG2=0\nMixSCC=100\nMuteSCC=0\nBalanceSCC=0\nMixM-M=100\nMuteM-M=0\nBalanceM-M=0\nMixM-A=100\nMuteM-A=0\nBalanceM-A=0\nMixPCM=100\nMutePCM=0\nBalancePCM=0\nMixM-S=100\nMuteM-S=0\nBalanceM-S=0\nMixOPP=100\nMuteOPP=0\nBalanceOPP=0\nMixMIDI=100\nMuteMIDI=0\nBalanceMIDI=0\nMixKBD=60\nMuteKBD=0\nMixI-O=60\nBalanceI-O=0\nMixMIDIINT=100\nMuteMIDIINT=0\n'   # 8.0.39: 필요한 설정만 (경로·최근 파일·네트워크·기기별 값은 프로그램이 처음 쓸 때 채움)
+        text = '; x86spc settings and last state (written automatically)\n[State]\nMachine=SPC-1000\nLanguage=ko\nVolume=70\nMute=0\nResetAfterInsert=1\nHdResetEject=0\nHdResetInsert=1\nVhdResetInsert=1\nDiskResetAfterInsert=0\nDiskAccel=1\nFlashAuto=3\nGlobalSave=1\nResume=1\nBootCtrl=0\nMonitor=0\nMonitorEmu2=0\nFxBlur=0\nFxGlow=0\nFxNoise=0\nAspect=0\nScanlines=0\nBright=0\nContrast=100\nSatur=100\nGamma=100\nVdpCmdTiming=1\nSpriteHide=0\nSpriteNoLimit=0\nHideIcons=0\nIconsAlways=0\nShotFull=1\nPowerSave=2\nJoy1=0\nJoy2=0\nMousePort=0\nMouseSens=100\nMouseMenu=1\nMouseUse=1\nMouseInvX=0\nMouseInvY=0\nMouseLock=0\nMousePointer=0\nMouseWheel=1\nMouseDriver=0\nMouseOff=0\nKeyLayout=0\nPrnMode=0\nPrnPreview=1\nStereo=1\nMidiInternal=1\nMidiIn=0\nMidiInPort=0\nMt32Model=0\nMidiRev=100\nMidiCho=100\nMidiLen=100\nMidiFxOn=1\nSndSync=1\nSc55Set=0\nDriveSound=0\nMidiOutMode=1\nMidiSynth=2\nPanaFront=0\nPanaPause=0\nMute=0\nMixPSG=100\nMutePSG=0\nBalancePSG=0\nMixPSG2=100\nMutePSG2=0\nBalancePSG2=0\nMixSCC=100\nMuteSCC=0\nBalanceSCC=0\nMixM-M=100\nMuteM-M=0\nBalanceM-M=0\nMixM-A=100\nMuteM-A=0\nBalanceM-A=0\nMixPCM=100\nMutePCM=0\nBalancePCM=0\nMixM-S=100\nMuteM-S=0\nBalanceM-S=0\nMixOPP=100\nMuteOPP=0\nBalanceOPP=0\nMixMIDI=100\nMuteMIDI=0\nBalanceMIDI=0\nMixKBD=60\nMuteKBD=0\nMixI-O=60\nBalanceI-O=0\nMixMIDIINT=100\nMuteMIDIINT=0\n'   # 8.0.39: 필요한 설정만 (경로·최근 파일·네트워크·기기별 값은 프로그램이 처음 쓸 때 채움)
         data = text.encode() + b' ' * (16384 - 1 - len(text.encode())) + b'\n'   # 본체 INI_SIZE와 같은 16 KiB (3.0)
         open(ini, 'wb').write(data)
         mt('mcopy', '-i', part, ini, '::/x86spc.ini')

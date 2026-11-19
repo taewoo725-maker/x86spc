@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - 5.2.34 미디어 종류 표 시험 (src/media.c) — 예전 fe.c dir_ok/wrong_kind 식과 모든 이름·창 조합이 같아야 함 */
+/* x86spc - 5.2.34 미디어 종류 표 시험 (src/media.c) — 예전 fe.c dir_ok/wrong_kind 식과 모든 이름·창 조합이 같아야 함 */
 #include "../src/media.h"
 #include <stdio.h>
 #include <string.h>

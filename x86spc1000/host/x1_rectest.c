@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * x1_rectest.c - X1 카세트 녹음 시험: 작은 Z80 프로그램이 서보 명령 0A(녹음)를 내리고 8255 포트 C bit0 로 파형을 내보내면
  * 테이프 버퍼에 8000 Hz 1비트 파형으로 기록되는지, 그 테이프를 다시 재생하면 같은 파형이 포트 B bit1 로 읽히는지 본다.

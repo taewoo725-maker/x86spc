@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # 만든이: KimTaeWoo
 # 도와준이: Lee.J.H
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 """mkkbd.py - MSX 기종 키보드 배열 표 만들기 (2.13)
 
 openMSX의 share/unicodemaps/unicodemap.* (글자 → MSX 키 매트릭스 행·열 + 보조키)를 읽어

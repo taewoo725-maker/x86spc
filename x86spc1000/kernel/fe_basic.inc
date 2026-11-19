@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* fe_basic.inc - 3.2.7 BASIC 텍스트 넣기·저장 (fe.c가 포함)
  * 넣기: USB의 TXT(ASCII BASIC 소스 등)를 MSX 키 버퍼(KEYBUF FBF0h, 40바이트, PUTPNT F3F8h / GETPNT F3FAh)에
  *       빈 자리만큼 매 프레임 넣는다 — 손으로 친 것과 같음. 줄 끝 CR LF·LF·CR → CR, 탭은 그대로, 1Ah(EOF)에서 끝, 다른 제어 문자는 버림.

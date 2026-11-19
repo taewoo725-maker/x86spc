@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* fattest.c - kernel/fat.c를 디스크 이미지 파일로 시험 */
 #include "../kernel/fat.h"
 #include <stdio.h>
@@ -100,7 +100,7 @@ int main(int argc, char **argv)
             strcat(lk, ".rom");
             const char *dn = "Very Long Folder Name ";
             for (int i = 0; i < 200; i++) ld[i] = dn[i % 22];
-            const char *fn = "A very long English file name for x86spc1000 test ";
+            const char *fn = "A very long English file name for x86spc test ";
             for (int i = 0; i < 251; i++) la[i] = fn[i % 46];
             strcat(la, ".rom");
             int nr = fat_list(&vols[0], "", e, 256);

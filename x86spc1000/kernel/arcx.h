@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* arcx.h - 8.0.44 .ARJ·.PMA 묶음 파일 읽기. zipx.c 가 맨 앞 글자로 알아보고 같은 함수 모양으로 넘겨 준다 (zip 쪽 코드는 그대로).
  *  ARJ: 저장(0)·방법 1~3·4(빠른). 암호·여러 조각은 ZIPX_METHOD.  PMA(PMarc, LHA 머리글): -pm0-(저장)·-pm1-·-pm2-. */
 #ifndef X86SPC_ARCX_H

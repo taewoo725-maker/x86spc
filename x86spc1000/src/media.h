@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * media.h - 미디어 종류 선언 — 넣을 수 있는 미디어(롬·디스크·테이프·하드·BASIC 글)마다
  * 파일 창에 보일 확장자, 넣을 때만 받는 확장자, zip 안에서 꺼내 쓸 수 있나를 표 한 줄로.

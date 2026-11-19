@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # 만든이: KimTaeWoo
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 """FDD 쓰기·읽기 시험 디스크(320 KB raw) 만들기.
    사용법: mkfddtest.py out.dsk [tests/fdd/fddtest.bin]
    - 트랙 0·면 0·섹터 1 = 시험 프로그램(fddtest.asm, 256바이트로 채움).

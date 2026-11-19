@@ -1,6 +1,6 @@
 #!/bin/bash
 # 만든이: KimTaeWoo
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 # 디스크 자동 저장 시험: 프런트엔드(fehost)에 시험 디스크를 넣고 부팅 메뉴 C → 시험 프로그램이 디스크에 쓴 뒤,
 # **종료·꺼내기 없이** 2초(가상 시계) 뒤 자동 저장 반복이 이미지 파일에 되써 주는지 본다.
 #   (fehost 는 끝날 때 저장하는 길을 부르지 않으므로, 파일이 바뀌어 있다면 자동 저장 반복이 돈 것이다.

@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * spc1500_vidtest.c - SPC-1500 화면 렌더러 시험 (src/spc1500vid.c). ROM 없이 합성 폰트·상태로 돌린다.
  *   글자(8줄·16줄, 반전, 색), 그래픽 3면, 팔레트 변환, 우선순위, PCG, 한글 두 칸 합성의 위치·극성을 확인.

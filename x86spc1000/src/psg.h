@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * psg.h - AY-3-8910 PSG (설계서 §4.5)
  *
@@ -34,7 +34,7 @@ typedef struct {
 
     uint64_t next_tick;             /* 다음 내부 틱의 CPU T-state */
     uint64_t next_sample_fp;        /* 다음 샘플의 CPU T-state (16.16 고정소수점) */
-    uint64_t sample_fp;             /* x86spc1000: 샘플 한 개의 CPU T-state (16.16). 0 = MSX 기본(CPU 3,579,545 Hz). psg_set_clock 이 정함 */
+    uint64_t sample_fp;             /* x86spc: 샘플 한 개의 CPU T-state (16.16). 0 = MSX 기본(CPU 3,579,545 Hz). psg_set_clock 이 정함 */
     int32_t acc;                    /* 현재 샘플 구간 합계 */
     int32_t acc_n;
 

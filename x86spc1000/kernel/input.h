@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* input.h - PC 스캔 코드 바이트 → MSX 키 매트릭스 (플랫폼 독립, 호스트 시험 가능) */
 #ifndef INPUT_H
 #define INPUT_H
@@ -19,7 +19,7 @@ typedef struct {
     uint8_t release_pending[256];
     int8_t press_row[256];
     uint32_t press_reads[256];          /* 누른 순간 그 키 행의 읽힌 횟수 */
-    int spc;                            /* x86spc1000: 키 표를 만든 기계 종류 (m->spc_on 과 다르면 표를 다시 만듦) */
+    int spc;                            /* x86spc: 키 표를 만든 기계 종류 (m->spc_on 과 다르면 표를 다시 만듦) */
 } Input;
 
 void input_init(Input *in);

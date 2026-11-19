@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * amdhdmi.h - AMD Renoir(DCN 2.1, PCI 1002:1636) HDMI 영상 + 소리(그래픽 쪽) 켜기 (UEFI 전용, 4.0.115)
  * 내장 패널(eDP, 파이프 0)은 그대로 두고, 파이프 1 -> DIG1 -> UNIPHYB(HDMI)를 켜서 내장 패널과 같은 화면을 HDMI에도 보여 준다.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # 만든이: KimTaeWoo
 # 도와준이: Lee.J.H
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 """mkgmtab.py - 3.4.5 소프트웨어 MIDI 음원 표 → src/gmsynth_tab.h (본체는 실수를 쓰지 않음)
   gm_sin[1024]   사인 Q14
   gm_pow2[1200]  2^(i/1200) Q16 (센트 → 배율)

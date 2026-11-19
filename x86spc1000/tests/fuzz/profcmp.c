@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - 기종 설정(config.ini) 해석 동등성 시험 (5.2.8, tests/fuzz/fuzzcmp.sh 가 이전 판과 비교)
+/* x86spc - 기종 설정(config.ini) 해석 동등성 시험 (5.2.8, tests/fuzz/fuzzcmp.sh 가 이전 판과 비교)
  * usage: profcmp <config.ini 들이 있는 폴더 …> — 실제 기종 파일 + 형식 번호 × 블록 수 × 파일 있음/없음 합성 줄을 해석해 해시 */
 #define _DEFAULT_SOURCE
 #include "profile.h"

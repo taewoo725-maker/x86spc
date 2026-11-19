@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* jpegw.c - 3.2.13 영상 녹화용 작은 JPEG 부호기 (기본 순차, 4:4:4, 표준 허프만 표, 정수 DCT). 설명은 jpegw.h */
 #include "jpegw.h"
 #include <string.h>

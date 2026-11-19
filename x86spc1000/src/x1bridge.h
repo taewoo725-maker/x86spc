@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * x1bridge.h - X1 / X1 turbo 머신(src/x1.c)을 프런트엔드(SpcFront)에 붙이는 다리 (docs/10_X1코어.md).
  * SPC-1500 다리(spcbridge15.c)와 같은 모양. 화면은 640x400 RGB 를 줄 단위로(x1b_row), 키는 SPC-1500 과 같은 가상 매트릭스

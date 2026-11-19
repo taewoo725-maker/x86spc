@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 #include "hdadiag.h"
 #include <stdarg.h>
 #include <stddef.h>
@@ -115,7 +115,7 @@ static const struct { uint32_t o; const char *n; } disp[] = {
 int hdadiag_run(const HdaDiagIo *p)
 {
     io = p; ln = 0;
-    put("x86spc1000 HDA_DIAG (HDMI sound)\n");
+    put("x86spc HDA_DIAG (HDMI sound)\n");
     int found = 0;
     uint64_t ibase = 0;
     { uint32_t id = io->pci_rd(0, 2, 0, 0);

@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* spc1500_keytest.c - SPC-1500 키 표 일관성 시험 (ROM 불필요): 인쇄 가능한 ASCII 가 모두 키로 만들어지고,
  * 같은 (행, 비트, Shift) 에 두 글자가 겹치지 않으며, 이름이 있는 칸과 글자가 있는 칸이 어긋나지 않는지 */
 #include "../src/spc1500key.h"

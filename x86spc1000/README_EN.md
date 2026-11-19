@@ -1,4 +1,4 @@
-<h1 align="center">x86spc1000</h1>
+<h1 align="center">x86spc</h1>
 
 <p align="center"><b>An MSX emulator that boots straight from USB on a PC — no operating system. MSX1 · MSX2 · MSX2+ · turbo R · V9990</b></p>
 
@@ -107,7 +107,7 @@ tools/ tests/ docs/
 
 ## License
 
-x86spc1000's own code is GNU GPL v3 or later (`LICENSE`). Bundled components (emu2413, emu8950, tinf, lwIP, Galmuri fonts, Munt, Nuked-SC55, TimGM6mb, C-BIOS …) are listed in `THIRD-PARTY-NOTICES.txt`. Nextor has its own terms (free distribution, no sale). MSX and related marks belong to their owners.
+x86spc's own code is GNU GPL v3 or later (`LICENSE`). Bundled components (emu2413, emu8950, tinf, lwIP, Galmuri fonts, Munt, Nuked-SC55, TimGM6mb, C-BIOS …) are listed in `THIRD-PARTY-NOTICES.txt`. Nextor has its own terms (free distribution, no sale). MSX and related marks belong to their owners.
 
 ## Thanks
 

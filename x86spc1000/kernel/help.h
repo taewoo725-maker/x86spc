@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* help.h - 도움말 본문 (도움말 → 도움말...). fe.c가 포함한다.
  * 줄 규칙: "# " 소제목, "- " 글머리, 빈 줄 = 문단 사이. [키]는 키 칩으로 그린다.
  * 차례는 help_topic[]과 같다. 단축키 주제는 지금 단축키 표에서 만든다(본문 없음). */
@@ -27,7 +27,7 @@ static const char *const help_ko[HELP_TOPICS] = {
 "- 가운데는 SPC-1000 화면(MC6847), 오른쪽 아래는 드라이브·카세트·소리 상태 아이콘입니다.\n"
 "- 노란 테두리 = 켜짐·꽂힘, 초록 테두리 = 읽고 쓰는 중이나 소리 내는 중, 흐림 = 이 기종에 없음.\n",
 /* 키보드로 다루기 */
-"x86spc1000의 모든 기능은 키보드만으로 쓸 수 있습니다. 창 아래 명령 줄에 그 창에서 쓰는 키가 나옵니다.\n"
+"x86spc의 모든 기능은 키보드만으로 쓸 수 있습니다. 창 아래 명령 줄에 그 창에서 쓰는 키가 나옵니다.\n"
 "\n"
 "# 메뉴와 창\n"
 "- [←] [→] 메뉴 고르기, [↑] [↓] 항목, [Enter] 실행·하위 메뉴, [Esc] 닫기.\n"
@@ -59,7 +59,7 @@ static const char *const help_ko[HELP_TOPICS] = {
 /* 상태·화면·소리 저장 */
 "# 상태 저장\n"
 "- [F8] 상태 바로 저장, [F7] 바로 불러오기. 상태 저장·불러오기(States 폴더의 목록에서 고름)는 파일 메뉴에서.\n"
-"- 상태 파일은 같은 버전의 x86spc1000에서만 불러올 수 있습니다.\n"
+"- 상태 파일은 같은 버전의 x86spc에서만 불러올 수 있습니다.\n"
 "\n"
 "# 화면 저장\n"
 "- [PrtSc]로 Screenshots 폴더에 PNG로 저장합니다.\n"

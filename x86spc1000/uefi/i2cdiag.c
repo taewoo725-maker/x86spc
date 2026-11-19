@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * i2cdiag.c - 3.8.7 터치패드 진단 (읽기만 함, 하드웨어를 건드리지 않음)
  * 노트북 터치패드가 USB·PS/2·펌웨어 포인터 어디에도 안 잡힐 때, 어떤 길로 붙어 있는지 알아보는 정보:
@@ -343,7 +343,7 @@ static void save_file(void)
 {
     if (!fwrite_cb || !fcreate_cb) return;
     char *q = dump;
-    q = cat(q, "x86spc1000 I2C touchpad dump\r\n");
+    q = cat(q, "x86spc I2C touchpad dump\r\n");
     q = cat(q, "ctl "); q = cat(q, ctls[tp_ctl].name); q = cat(q, " base "); q = hex(q, ctls[tp_ctl].base, 8);
     q = cat(q, " dev addr "); q = hex(q, idevs[tp_dev].addr, 2); q = cat(q, " speed "); q = dec(q, idevs[tp_dev].speed); q = cat(q, "\r\n");
     q = cat(q, "HID desc: "); q = hexb(q, hid_desc, 30); q = cat(q, "\r\n");

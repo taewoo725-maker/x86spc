@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * keymap.c - PC 키보드(세트 1, 미국식 기호) → DPC-200 MSX 키 매트릭스 (설계서 §4.6, FR-40b)
  *
@@ -200,7 +200,7 @@ static void apply_remap(void)
     }
 }
 
-/* ---- x86spc1000: PC 키(위치 기준) → SPC-1000 매트릭스 (docs/02_설계서 §19). 행 = 키보드 라인, 비트 = 열. Shift는 SPC의 독립 키 (라인 0 비트 1) ---- */
+/* ---- x86spc: PC 키(위치 기준) → SPC-1000 매트릭스 (docs/02_설계서 §19). 행 = 키보드 라인, 비트 = 열. Shift는 SPC의 독립 키 (라인 0 비트 1) ---- */
 static int spc_mode;
 void keymap_spc(int on) { spc_mode = on; }
 static void spc_layout(void)
@@ -222,7 +222,7 @@ static void spc_layout(void)
     for (size_t i = 0; i < sizeof m / sizeof m[0]; i++) set1(m[i].sc, (SpcKey)K(m[i].row, m[i].bit));
 }
 
-/* ---- x86spc1000: PC 키(위치 기준) → SPC-1500 매트릭스 (docs/08_SPC1500분석 §6.7: BASIC 에서 모든 키를 눌러 확정). Shift = 0행 비트 1(독립 키), 한글 = 9행 비트 0 ---- */
+/* ---- x86spc: PC 키(위치 기준) → SPC-1500 매트릭스 (docs/08_SPC1500분석 §6.7: BASIC 에서 모든 키를 눌러 확정). Shift = 0행 비트 1(독립 키), 한글 = 9행 비트 0 ---- */
 static void spc15_layout(void)
 {
     static const struct { uint8_t sc; int8_t row, bit; } m[] = {
@@ -253,8 +253,8 @@ void keymap_init(KeyState *ks)
 {
     memset(ks, 0, sizeof *ks);
     for (int i = 0; i < 256; i++) { table[i][0] = table[i][1] = (SpcKey)NONE; alt_table[i] = (SpcKey)NONE; }
-    if (spc_mode >= 2) { spc15_layout(); apply_remap(); return; }   /* x86spc1000: SPC-1500 (3 = X1: 같은 가상 매트릭스 + 숫자패드 행 10·11) */
-    if (spc_mode) { spc_layout(); apply_remap(); return; }   /* x86spc1000 */
+    if (spc_mode >= 2) { spc15_layout(); apply_remap(); return; }   /* x86spc: SPC-1500 (3 = X1: 같은 가상 매트릭스 + 숫자패드 행 10·11) */
+    if (spc_mode) { spc_layout(); apply_remap(); return; }   /* x86spc */
 
     /* 숫자 줄: 1~0과 Shift 기호 (PC 미국식 → MSX 일본식) */
     set(0x02, (SpcKey)KN(0,1), (SpcKey)KS(0,1));       /* 1 ! */
@@ -380,7 +380,7 @@ int keymap_press_row(const KeyState *ks, int key)
 void keymap_matrix(const KeyState *ks, uint8_t matrix[16])
 {
     memset(matrix, 0xFF, 16);
-    if (spc_mode) {                                      /* x86spc1000: 눌린 키를 그대로, PC Shift = SPC Shift 키 */
+    if (spc_mode) {                                      /* x86spc: 눌린 키를 그대로, PC Shift = SPC Shift 키 */
         for (int k = 0; k < 256; k++) {
             if (!ks->held[k]) continue;
             SpcKey t = ks->target[k];

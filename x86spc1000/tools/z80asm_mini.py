@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # 만든이: KimTaeWoo
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 """아주 작은 Z80 어셈블러 (tools/x1cpm2spc1500.py 용). 필요한 명령만 지원한다.
    사용: asm(원본 텍스트, 시작 주소, 바깥 기호 {이름: 주소}) -> (바이트열, 기호표)
    줄 모양:  [라벨:] 명령  ; 주석     DB 값,값,...    DW 값,...    DS 개수[,채움]    ORG 주소(선택)

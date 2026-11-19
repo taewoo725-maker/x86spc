@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* amddisp.h - AMD Renoir(DCN 2.1) HDMI 켜기/끄기 (UEFI 전용). 설명은 amddisp.c */
 #ifndef AMDDISP_H
 #define AMDDISP_H

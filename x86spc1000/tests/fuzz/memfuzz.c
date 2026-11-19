@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - 메모리·매퍼 동등성 무작위 시험 (tests/fuzz/fuzzcmp.sh 가 이전 판과 비교) */
+/* x86spc - 메모리·매퍼 동등성 무작위 시험 (tests/fuzz/fuzzcmp.sh 가 이전 판과 비교) */
 #include "spc_host.h"
 #include <stdio.h>
 #include <stdlib.h>

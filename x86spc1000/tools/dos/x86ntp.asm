@@ -8,8 +8,8 @@
 ;     /Z        시간대. 기본 +9 (한국). 예: /Z-5   /Z+5:30
 ;     /T        시험: 시간만 보여 주고 시계는 안 바꿈
 ;
-; 네트워크는 TCP/IP UNAPI (x86spc1000 네트워크 카트리지)를 쓴다: DNS_Q·DNS_S·UDP_OPEN·UDP_SEND·UDP_RCV.
-; 시계는 MSX-DOS 의 날짜·시간 설정(2Bh·2Dh)으로 고친다. x86spc1000 는 MSX 에서 바꾼 시계를 PC 시계에도 반영한다
+; 네트워크는 TCP/IP UNAPI (x86spc 네트워크 카트리지)를 쓴다: DNS_Q·DNS_S·UDP_OPEN·UDP_SEND·UDP_RCV.
+; 시계는 MSX-DOS 의 날짜·시간 설정(2Bh·2Dh)으로 고친다. x86spc 는 MSX 에서 바꾼 시계를 PC 시계에도 반영한다
 ; (ini PcClockSet).
 ;
 ; 어셈블: pasmo x86ntp.asm X86NTP.COM        (시험용: pasmo -d -DTESTBUILD ... )
@@ -763,7 +763,7 @@ s_spec:         db      "TCP/IP",0
 s_host1:        db      "kr.pool.ntp.org",0
 s_host2:        db      "time.google.com",0
 s_host3:        db      "pool.ntp.org",0
-m_banner:       db      "X86NTP 1.0 - Internet time (SNTP) for x86spc1000",13,10,"$"
+m_banner:       db      "X86NTP 1.0 - Internet time (SNTP) for x86spc",13,10,"$"
 m_try:          db      "Server: $"
 m_crlf:         db      13,10,"$"
 m_time:         db      "Time:   $"

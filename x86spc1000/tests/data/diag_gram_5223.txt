@@ -1,7 +1,7 @@
-x86spc1000 5.2.23 GPU_DIAG
+x86spc 5.2.23 GPU_DIAG
 == video outputs ==
 == system ==
-x86spc1000 5.2.23 (2026-10-12)
+x86spc 5.2.23 (2026-10-12)
 == system ==
 machine: MSX2 - Daewoo CPC-400
 speed 1 %  busy 99 %  frame gap max 642 ms

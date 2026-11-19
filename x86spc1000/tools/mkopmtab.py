@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # 만든이: KimTaeWoo
 # 도와준이: Lee.J.H
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 """mkopmtab.py - 3.4.1 YM2151 표 (src/ym64_tab.h): 사인, 감쇠→진폭, 1/768 옥타브 배율, 위상 증가 기준"""
 import math, sys
 out = sys.argv[1] if len(sys.argv) > 1 else 'src/ym64_tab.h'

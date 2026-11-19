@@ -1,11 +1,11 @@
 # X86NTP 1.0 — MSX-DOS에서 인터넷 시간으로 시계 맞추기
 
 MSX-DOS 1/2, Nextor 에서 `X86NTP` 를 실행하면 인터넷 시간 서버(SNTP)에서 지금 시각을 받아
-MSX 시계를 맞추고, x86spc1000 가 그 값을 **PC 시계에도** 반영합니다.
+MSX 시계를 맞추고, x86spc 가 그 값을 **PC 시계에도** 반영합니다.
 
 ## 필요한 것
 - 네트워크 카트리지(TCP/IP UNAPI)가 꽂혀 있고 유선랜 또는 무선랜이 연결된 상태
-- x86spc1000 8.0.43 이상 (PC 시계 반영은 8.0.43부터. 그 전 판에서는 MSX 시계만 맞음)
+- x86spc 8.0.43 이상 (PC 시계 반영은 8.0.43부터. 그 전 판에서는 MSX 시계만 맞음)
 
 ## 쓰는 법
 ```
@@ -17,13 +17,13 @@ X86NTP /?               사용법
 ```
 화면 예:
 ```
-X86NTP 1.0 - Internet time (SNTP) for x86spc1000
+X86NTP 1.0 - Internet time (SNTP) for x86spc
 Server: kr.pool.ntp.org
 Time:   2026-10-31 21:34:56 (UTC+9)
 Clock set.
 ```
 
-## PC 시계 반영 (x86spc1000 쪽)
+## PC 시계 반영 (x86spc 쪽)
 - MSX 에서 시계를 고치면(X86NTP, SET TIME, SET DATE 등) 2초 정도 잠잠해진 뒤 PC 시계를 같은 값으로 고칩니다.
 - 끄려면 `x86spc.ini` 에 `PcClockSet=0` (기본 1). 끄면 MSX 시계만 바뀌고 PC 시계는 그대로입니다.
 - PC 시계를 못 고치는 PC 는 그냥 MSX 시계만 바뀌고 넘어갑니다.

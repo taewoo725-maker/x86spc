@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * x1_psgtest.c - X1 소리(AY-3-8910, 포트 1C00 번호·1B00 값) 시험: Z80 프로그램이 A 채널에 주기 124(2 MHz / 16 / 124 = 1008 Hz)를 켜 놓고,
  * 프런트엔드와 같이 프레임(66,667 T-state)마다 샘플을 모아 48 kHz 로 약 1008 Hz 가 나오는지, 음량 0 이면 조용한지 본다.

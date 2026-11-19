@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * vsrc.h - 화면 소스 표 — 화면 출력 층(합성기)이 어느 영상 장치를 보일지 정함.
  * 영상 장치는 이 표에 한 줄: 이름·ini 값·꽂혀 있나·지금 화면을 내보내나·화면 비율·자동일 때 우선순위.

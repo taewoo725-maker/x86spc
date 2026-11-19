@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* fe_sys.inc - 3.0.2 도움말 → 시스템 → 이미지 만들기 (대화 창 11), 도움말 (대화 창 12).
  * fe.c 안에 포함되어 그 정적 함수·변수를 쓴다. 이미지 형식은 dskimg.c, 도움말 본문은 help.h */
 
@@ -93,7 +93,7 @@ static void open_help(void)
 static void draw_help(void)
 {
     UiRect o;
-    char sub[64] = "x86spc1000 ";
+    char sub[64] = "x86spc ";
     str_append(sub, sizeof sub, SPCEMU_VERSION);
     UiRect b = ui_full_card(T(S_HELP_TITLE), sub, 0, &o);
     uint32_t pad = 14 * S, top = b.y + 12 * S, bottom = dlg_cmd_y() - 8 * S;
@@ -260,7 +260,7 @@ static void stall_flush(void)
     stall_due = 0;
     if (!log_stall) return;
     static char ob[4 * 2600 + 200]; int q = 0;
-    const char *h = "#LOG 1\r\n#prog=x86spc1000 ver=" SPCEMU_VERSION "\r\n#what=frames stopped >1 s then resumed (how long)\r\n";
+    const char *h = "#LOG 1\r\n#prog=x86spc ver=" SPCEMU_VERSION "\r\n#what=frames stopped >1 s then resumed (how long)\r\n";
     while (*h) ob[q++] = *h++;
     for (int i = 0; i < stall_n; i++) for (const char *c = stall_buf[i]; *c && q < (int)sizeof ob - 1; c++) ob[q++] = *c;
     if (P.create) { P.create("0:\\LOG", 1); P.create("0:\\LOG\\STALL.TXT", 0); }
@@ -620,7 +620,7 @@ static void draw_diag(void)
     }
     if (diag_tab != 8) dg_color_restore();
     UiRect o;
-    UiRect b = ui_full_card(T(S_DIAG_TITLE), "x86spc1000 " SPCEMU_VERSION_FULL " (" SPCEMU_BUILD ")", machine_name, &o);
+    UiRect b = ui_full_card(T(S_DIAG_TITLE), "x86spc " SPCEMU_VERSION_FULL " (" SPCEMU_BUILD ")", machine_name, &o);
     const char *tn[DG_TABS] = { T(S_DG_TAB_USB), T(S_DG_TAB_KBD), T(S_DG_TAB_SND), T(S_DG_TAB_MOUSE), T(S_DG_TAB_JOY), T(S_DG_TAB_TP), "Video", "WiFi", "Color", lang == 1 ? "Summary" : lang == 2 ? "要約" : "요약", lang == 1 ? "Switch" : lang == 2 ? "スイッチ" : "스위치", "LAN" };
     const char *tl[DG_TABS]; for (int i = 0; i < DG_TABS; i++) tl[i] = tn[dg_order[i]];
     ui_tabs(b.x, b.y + 4 * S, b.w, tl, DG_TABS, dg_pos(diag_tab), 1);

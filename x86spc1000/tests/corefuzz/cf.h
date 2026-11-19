@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* corefuzz 공용: CPU 상태(코어 모양과 무관) + 코어 감싸개 인터페이스 (5.2.152)
  * 같은 감싸개(cf_wrap.c)를 코어마다 한 번씩 컴파일 (CF_PFX = cur_ / ref_), 두 코어를 한 명령씩 같은 입력으로 돌려 견준다. */
 #ifndef CF_H

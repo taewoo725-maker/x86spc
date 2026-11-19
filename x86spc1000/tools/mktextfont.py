@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # 만든이: KimTaeWoo
 # 도와준이: Lee.J.H
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 """mktextfont.py - X86 Multimedia 글자 그리기(30h TEXT)용 자료 만들기
 
   kernel/font_t9.c     Galmuri9 (SIL OFL, third_party/galmuri/Galmuri9.bdf) 의 BMP 전체 글자를 1비트 비트맵으로.

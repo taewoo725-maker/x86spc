@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* arctest.c - .ARJ·.PMA 읽기 시험: 파일마다 이름·크기를 보이고 모두 풀어 CRC 까지 맞는지 확인
  * 사용법: arctest 파일... [-n 기대 파일 수 파일]  (모두 풀리면 ok) */
 #include "../kernel/zipx.h"

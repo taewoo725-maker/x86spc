@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * libm.c - 본체용 최소 수학 함수와 메모리 풀 (emu2413용)
  * 레거시(32비트)에서는 x87 FPU를 쓰도록 이 파일과 emu2413.c만 따로 컴파일한다.

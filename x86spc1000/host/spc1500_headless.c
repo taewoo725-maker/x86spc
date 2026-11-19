@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * spc1500_headless.c - SPC-1500 헤드리스 부팅 시험기 (src/spc1500.c)
  *   ROM(ipl.rom basic.rom ss150~153fnt.bin)을 읽어 N 프레임 돌리고 텍스트 화면(글자 RAM)과 CRTC·장치 상태를 덤프한다.

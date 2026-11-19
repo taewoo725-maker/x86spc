@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* basictxt.h - 3.2.7 MSX-BASIC 프로그램(메모리의 토큰)을 글(LIST와 같은 모양)로 바꾸기
  * peek(ctx, 주소)로 MSX 메모리를 읽는다(플랫폼과 무관). 줄 끝은 CR LF.
  * 돌려줌: 글 바이트 수(0 = 프로그램 없음), -1 = 메모리 모양이 이상함(BASIC이 아님), -2 = out이 모자람.

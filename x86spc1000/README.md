@@ -1,5 +1,5 @@
 <!-- 만든이: KimTaeWoo / 도와준이: Lee.J.H -->
-<h1 align="center">x86spc1000</h1>
+<h1 align="center">x86spc</h1>
 
 <p align="center"><b>운영체제 없이 PC에서 바로 부팅하는 MSX 에뮬레이터 — MSX1 · MSX2 · MSX2+ · turbo R · V9990</b></p>
 
@@ -65,7 +65,7 @@ Ai와 협동으로 만들었습니다.
 </tr>
 <tr>
 <td align="center"><img src="docs/images/diagnostics.png" width="400" alt="진단정보"><br><sub>진단정보</sub></td>
-<td align="center"><img src="docs/images/about.png" width="400" alt="x86spc1000에 대하여"><br><sub>x86spc1000에 대하여</sub></td>
+<td align="center"><img src="docs/images/about.png" width="400" alt="x86spc에 대하여"><br><sub>x86spc에 대하여</sub></td>
 </tr>
 </table>
 
@@ -138,7 +138,7 @@ docs/       문서 그림
 
 ## 라이선스
 
-x86spc1000 자체 코드는 GNU GPL v3 이상입니다 (`LICENSE`).
+x86spc 자체 코드는 GNU GPL v3 이상입니다 (`LICENSE`).
 emu2413·emu8950(MIT), tinf(zlib), lwIP(BSD-3), Galmuri 글꼴(OFL), Munt mt32emu(LGPL), Nuked-SC55(GPL), TimGM6mb(GPL), C-BIOS(BSD) 등을 포함하며, 목록은 `THIRD-PARTY-NOTICES.txt`에 있습니다.
 Nextor는 자체 조건(자유 배포, 판매 금지)을 따르며 GPL 대상이 아닙니다. MSX 및 관련 상표는 각 권리자의 것입니다.
 

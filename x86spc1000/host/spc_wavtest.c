@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * spc_wavtest.c - WAV 카세트 변환 시험: 알려진 비트열을 SPC-1000 카세트 펄스(0 = 462 µs, 1 = 882 µs 주기)로 WAV 에 합성하고
  * 8·16비트, 모노·스테레오, 여러 표본 속도, 잡음·직류 성분·덩이 사이 무음을 바꿔 가며 spcwav_to_tap 이 같은 비트열을 내는지 본다.

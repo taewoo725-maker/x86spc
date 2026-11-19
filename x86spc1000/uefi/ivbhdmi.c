@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* ivbhdmi.c - DisplaySelect v39 ivb_dual.inc / ivb_audio.inc 를 그대로 옮김 (순서·값 변경 없음) */
 #include "ivbhdmi.h"
 
@@ -85,7 +85,7 @@ static uint32_t o_dref, o_sel, o_lvds;
 static void dual_on(void)
 {
     o_dref = rd32(0xC6200); o_sel = rd32(0xC7000); o_lvds = rd32(0xE1180);   /* 끌 때 되돌릴 처음 값 */
-    ln = 0; sp("\xEF\xBB\xBF" "x86spc1000 Ivy Bridge: internal panel on pipe B (DisplaySelect v39)\r\n");
+    ln = 0; sp("\xEF\xBB\xBF" "x86spc Ivy Bridge: internal panel on pipe B (DisplaySelect v39)\r\n");
     sp("device 8086:"); sh(devid); sp("\r\n");
     regs("[before]");
     wr32(0xC6200, 0x1402); stall(1000);
@@ -113,7 +113,7 @@ static void dual_on(void)
 /* 내장 패널 끄기 (DisplaySelect v39 lvb_off 그대로) — HDMI(파이프 A)는 그대로 */
 static void dual_off(void)
 {
-    ln = 0; sp("\xEF\xBB\xBF" "x86spc1000 Ivy Bridge: internal panel off (HDMI only, DisplaySelect v39 lvb_off)\r\n");
+    ln = 0; sp("\xEF\xBB\xBF" "x86spc Ivy Bridge: internal panel off (HDMI only, DisplaySelect v39 lvb_off)\r\n");
     wr32(0xC8250, rd32(0xC8250) & ~0x80000000u); wr32(0x48250, rd32(0x48250) & ~0x80000000u);
     wr32(0xC7204, 0xABCD0000u); wait_bits(0xC7200, 0x80000000u, 0, 600);
     wr32(0x71180, rd32(0x71180) & ~0x80000000u); wr32(0x7119C, rd32(0x7119C)); stall(20000);
@@ -163,8 +163,8 @@ void ivbhdmi_tick(uint32_t now_ms)
     uint32_t hd = rd32(0xE1140), lv = rd32(0xE1180);
     uint32_t srca = rd32(0x6001C), stra = rd32(0x70188);
     if ((hd & 0x80000000u) && lv == 0x20300302u && srca == 0x03FF02FFu && stra == 0x1000u) dual_on();   /* DisplaySelect가 시험한 조건(1024x768, 줄 간격 0x1000)일 때만 */
-    else if ((hd & 0x80000000u) && lv == 0x20300302u) { ln = 0; sp("\xEF\xBB\xBF" "x86spc1000 Ivy Bridge: skipped, screen mode differs from DisplaySelect test (need PIPESRC_A 03FF02FF, stride 1000)\r\n"); rg("PIPESRC_A", 0x6001C, srca); rg("DSPASTRIDE", 0x70188, stra); rg("PCH_HDMIB", 0xE1140, hd); rg("PCH_LVDS", 0xE1180, lv); flush(); }            /* HDMI는 켜져 있고 내장 패널은 BIOS가 꺼 둔 상태 (이 PC의 1366x768 패널 값) */
-    else { ln = 0; sp("\xEF\xBB\xBF" "x86spc1000 Ivy Bridge: skipped\r\n"); rg("PCH_HDMIB", 0xE1140, hd); rg("PCH_LVDS", 0xE1180, lv); flush(); }
+    else if ((hd & 0x80000000u) && lv == 0x20300302u) { ln = 0; sp("\xEF\xBB\xBF" "x86spc Ivy Bridge: skipped, screen mode differs from DisplaySelect test (need PIPESRC_A 03FF02FF, stride 1000)\r\n"); rg("PIPESRC_A", 0x6001C, srca); rg("DSPASTRIDE", 0x70188, stra); rg("PCH_HDMIB", 0xE1140, hd); rg("PCH_LVDS", 0xE1180, lv); flush(); }            /* HDMI는 켜져 있고 내장 패널은 BIOS가 꺼 둔 상태 (이 PC의 1366x768 패널 값) */
+    else { ln = 0; sp("\xEF\xBB\xBF" "x86spc Ivy Bridge: skipped\r\n"); rg("PCH_HDMIB", 0xE1140, hd); rg("PCH_LVDS", 0xE1180, lv); flush(); }
 }
 
 /* ---- HDMI 소리 (DisplaySelect v30 ivb_on_run: 포트 모드·오디오 비트, AUD_CONFIG 클럭 항목, GCP) ---- */
@@ -174,7 +174,7 @@ void ivbhdmi_audio(void)
     static const uint32_t PR[3] = { 0xE1140, 0xE1150, 0xE1160 };
     uint32_t port = 0, orig = 0;
     for (int i = 0; i < 3 && !port; i++) { uint32_t v = rd32(PR[i]); if (v & 0x80000000u) { port = PR[i]; orig = v; } }
-    ln = 0; sp("\xEF\xBB\xBF" "x86spc1000 Ivy Bridge HDMI audio (DisplaySelect v30)\r\n");
+    ln = 0; sp("\xEF\xBB\xBF" "x86spc Ivy Bridge HDMI audio (DisplaySelect v30)\r\n");
     if (!port) { sp("no HDMI port on\r\n"); flush(); return; }
     uint32_t tsel = (orig >> 29) & 3, nv = (orig & ~0xC00u) | 0x800u | 0x200u | 0x40u;
     uint32_t ac = 0xE5000 + 0x100 * tsel, ac_orig = rd32(ac), dip = 0xE0200 + 0x1000 * tsel;

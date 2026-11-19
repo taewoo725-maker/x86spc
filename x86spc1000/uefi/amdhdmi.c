@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* amdhdmi.c - AMD Renoir HDMI 켜기/끄기 연결부: PCI 찾기, HPD 감지, ACPI VFCT 에서 VBIOS 얻기, 켜기 뒤 소리 시점/뽑힘 감시.
  * 레지스터 쓰기 순서는 amddisp.c (DisplaySelect 1번 v53 과 같은 순서). */
 #include "amdhdmi.h"

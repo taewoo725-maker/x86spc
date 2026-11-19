@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* fe_sysview.inc - 시스템 보기 창 (dialog 21): 성능 (CPU·메모리·화면 등) 만 보여 준다.
  * 보기만 하는 창이다. 값은 fe_sysperf.inc 가 읽는다. */
 

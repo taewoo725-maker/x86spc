@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* fe_video.inc - 3.2.13 VID-02 영상 녹화 (fe.c가 fe_state.inc 다음에 포함)
  * 파일 → 영상 녹화 (시작/멈춤): MSX 화면 + 소리를 USB Video\X86SPC_0001.avi … 로.
  *   영상 = MJPEG(JPEG 4:4:4, 품질 80), 두 프레임에 한 장(NTSC 약 30, PAL 25 장/초).

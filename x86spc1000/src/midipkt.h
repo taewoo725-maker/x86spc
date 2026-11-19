@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* midipkt.h - 3.5.4: MIDI 바이트열 → USB-MIDI 이벤트 패킷 (4바이트: 케이블·CIN, MIDI 1~3바이트)
  *   실행 상태(running status), 실시간 메시지(F8~FF, 중간에 끼어도 됨), 시스템 공통, SysEx(3바이트씩 CIN 4, 끝은 5·6·7)
  *   케이블 번호는 0. 헤더만으로 쓰는 작은 상태 기계 (UEFI usbmidi.c와 시험이 같이 씀) */

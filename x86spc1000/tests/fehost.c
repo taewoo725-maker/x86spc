@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * fehost.c - 프런트엔드(fe.c)를 호스트에서 돌리는 시험 틀 (2.16)
  *
@@ -177,7 +177,7 @@ static int h_list(const char *path, FeDirEntry *out, int max)
         fe_list_skip = 0; fe_list_next = -1;
         if (max < 1) return 0;
         memset(out, 0, sizeof *out);
-        snprintf(out->name, sizeof out->name, "Drive 1 x86spc1000 (boot)");
+        snprintf(out->name, sizeof out->name, "Drive 1 x86spc (boot)");
         snprintf(out->key, sizeof out->key, "0:");
         out->is_dir = 1;
         if (getenv("ROOT2") && max >= 2) {
@@ -435,7 +435,7 @@ int main(void)
         }
     }
     if (getenv("FEPAR")) { extern int (*spc_job_post)(void (*)(void *), void *); extern int (*spc_job_wait)(int); spc_job_post = h_job_post; spc_job_wait = h_job_wait; }   /* 8.0.25 */
-    fe_set_default_machine(getenv("MACHINE") ? getenv("MACHINE") : DEFAULT_MACHINE);   /* x86spc1000: UEFI 플랫폼과 같게 (카드 이름) */
+    fe_set_default_machine(getenv("MACHINE") ? getenv("MACHINE") : DEFAULT_MACHINE);   /* x86spc: UEFI 플랫폼과 같게 (카드 이름) */
     fe_init(&d, &p, &m, FE_ROMS, FE_DISP_STORE " > ROMS");
     fe_restore();
     int gap = getenv("GAP") ? atoi(getenv("GAP")) : 20;
@@ -466,8 +466,8 @@ int main(void)
         if (getenv("DISKSEQ") && f >= 10 && f % 10 == 0 && f <= 10 + 10 * atoi(getenv("DISKSEQ"))) { printf("disk[%d]: %s\n", (f - 10) / 10, fe_test_disk_path(0)); if (f < 10 + 10 * atoi(getenv("DISKSEQ"))) fe_test_action("disknext"); }
         if (getenv("FEACT2") && f == (getenv("FEACT2_F") ? atoi(getenv("FEACT2_F")) : 200)) fe_test_action(getenv("FEACT2"));   /* 4.0.31: 두 번째 동작 (다시 열기 시험) */
         if (getenv("FEACT") && f == (getenv("FEACT_F") ? atoi(getenv("FEACT_F")) : 5)) fe_test_action(getenv("FEACT"));   /* 3.7.0 */
-        if (getenv("FEVDP_F") && f == atoi(getenv("FEVDP_F"))) { extern void spcbridge_card_demo(void); spcbridge_card_demo(); }   /* x86spc1000 VDP-UNIT 화면 시험 */
-        if (getenv("FESAVE_F") && f == atoi(getenv("FESAVE_F"))) fe_test_quick(1);     /* x86spc1000: 상태 저장·불러오기 시험 (프레임 번호) */
+        if (getenv("FEVDP_F") && f == atoi(getenv("FEVDP_F"))) { extern void spcbridge_card_demo(void); spcbridge_card_demo(); }   /* x86spc VDP-UNIT 화면 시험 */
+        if (getenv("FESAVE_F") && f == atoi(getenv("FESAVE_F"))) fe_test_quick(1);     /* x86spc: 상태 저장·불러오기 시험 (프레임 번호) */
         if (getenv("FELOAD_F") && f == atoi(getenv("FELOAD_F"))) fe_test_quick(0);
         if (getenv("FEDISK") && f == (getenv("FEDISK_F") ? atoi(getenv("FEDISK_F")) : 2)) fe_insert_disk(0, getenv("FEDISK"));   /* 3.5.5: 프런트엔드로 넣기 (저장까지 시험) */
         if (f == 1 && getenv("DISKA")) {                /* 3.4.2: 시험용 A 드라이브 디스크 (호스트 경로, 첫 프레임 뒤) */

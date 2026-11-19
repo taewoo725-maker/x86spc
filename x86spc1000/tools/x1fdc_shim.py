@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # 만든이: KimTaeWoo
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 """X1 게임의 "디스크 라이브러리"(MB8877 을 직접 쓰는 읽기·상태 루틴)를 SD-1500A(µPD765A) 용으로 바꿔 끼우는 Z80 코드.
    X1 디스크 라이브러리의 호출 규약(dome 로 확인, docs/09):
      읽기   : C = 드라이브(0/1), D = 트랙(bit0 = 면, 나머지 = 실린더), E = 섹터 번호(ID 의 R 아래 4비트),

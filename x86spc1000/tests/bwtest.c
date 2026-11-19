@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * bwtest.c - 네트워크 롬(unapi.rom)의 INIT 이 부팅 중에 "계속 기다릴까?"(BOOT_WAIT)를 올바로 묻는지 시험.
  * 사용법: bwtest unapi.rom N [wifi] [f2]   N번 "기다림"을 답하고 그 뒤 "부팅"을 답한다. N = -1 이면 콜백 없음.

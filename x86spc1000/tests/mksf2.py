@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # 만든이: KimTaeWoo
 # 도와준이: Lee.J.H
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 """mksf2.py out.sf2 - 3.4.5 시험용 작은 SoundFont: 프리셋 0(뱅크 0) = 사인 루프 샘플(1주기 = 440 Hz 기준 음 69),
 프리셋 0(뱅크 128) = 짧은 잡음 (루프 없음). 발생기: 키 범위, 어택·릴리스, 루프 모드, 샘플 번호"""
 import struct, sys, math
@@ -32,6 +32,6 @@ def ph(name, prog, bank, bag): return name.ljust(20, b'\0') + struct.pack('<HHHI
 phdr = ph(b'Sine', 0, 0, 0) + ph(b'Drums', 0, 128, 1) + ph(b'EOP', 0, 0, 2)
 imod = b'\0' * 10; pmod = b'\0' * 10
 pdta = ck(b'phdr', phdr) + ck(b'pbag', pbag) + ck(b'pmod', pmod) + ck(b'pgen', pgen + b'\0' * 4) + ck(b'inst', inst) + ck(b'ibag', ibag) + ck(b'imod', imod) + ck(b'igen', igen + b'\0' * 4) + ck(b'shdr', shd)
-body = b'sfbk' + lst(b'INFO', ck(b'ifil', struct.pack('<HH', 2, 1)) + ck(b'INAM', b'x86spc1000 test\0')) + lst(b'sdta', ck(b'smpl', smpl)) + lst(b'pdta', pdta)
+body = b'sfbk' + lst(b'INFO', ck(b'ifil', struct.pack('<HH', 2, 1)) + ck(b'INAM', b'x86spc test\0')) + lst(b'sdta', ck(b'smpl', smpl)) + lst(b'pdta', pdta)
 open(sys.argv[1], 'wb').write(ck(b'RIFF', body)[:8] + body if False else b'RIFF' + struct.pack('<I', len(body)) + body)
 print('ok', len(smp))

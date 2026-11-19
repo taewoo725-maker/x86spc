@@ -1,7 +1,7 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
-/* fatstress.c - 3.4.5: x86spc1000가 USB(FAT32)에 쓰는 동작을 많이 되풀이한 뒤 fsck.fat으로 검사 (USB 깨짐 조사)
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* fatstress.c - 3.4.5: x86spc가 USB(FAT32)에 쓰는 동작을 많이 되풀이한 뒤 fsck.fat으로 검사 (USB 깨짐 조사)
  *   폴더 만들기(States·Screenshots·Audio·Printer·Video·SRAM·CAS·HARDDISK), 크기가 늘고 주는 파일 쓰기,
  *   같은 크기 덮어쓰기, 큰 파일 미리 잡기(하드 디스크 이미지), 긴 이름·한글 이름, 지우기, 폴더가 클러스터를 넘게 커지기 */
 #include "../kernel/fat.h"
@@ -36,7 +36,7 @@ int main(int argc, char **argv)
         uint32_t len = R() % (k % 5 == 0 ? (2u << 20) : 70000u) + 1;
         for (uint32_t i = 0; i < len; i++) data[i] = (uint8_t)(i * 7 + r);
         switch (op) {
-        case 0: case 1: case 2:                     /* 저장 (x86spc1000: create 뒤 write_file) */
+        case 0: case 1: case 2:                     /* 저장 (x86spc: create 뒤 write_file) */
             { int cr = fat_create(v, p, 0);
             if (fat_write_file(v, p, data, len)) { printf("write fail %s %u (create %d)\n", p, len, cr); bad++; break; } }
             { uint32_t n = 0; if (fat_read_file(v, p, back, sizeof back, &n) || n != len || memcmp(back, data, len)) { printf("readback fail %s\n", p); bad++; } }

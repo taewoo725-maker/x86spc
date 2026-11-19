@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* memmap.h - 레거시(BIOS) 본체의 고정 메모리 배치 (3.0, 설계서 3.x §1.1)
  *
  *   0x00100000 ~ 0x033FFFFF  본체 이미지 + BSS (링크 뒤 Makefile이 __bss_end < MEM_KERNEL_END 검사)

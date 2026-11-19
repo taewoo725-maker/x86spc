@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * spc_vdptest.c - VDP-UNIT (TMS9928A 확장 카드) 시험 (docs/05_VDP-UNIT)
  *   확장 슬롯 포트 0xC800(VRAM)/0xC801(레지스터)로 그래픽 I 화면을 만들고 한 프레임 돌려

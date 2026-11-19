@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* vdpktest_ms.c - UEFI(Microsoft x64 호출 규칙)에서 쓰는 레지스터 배치를 호스트에서 시험: 같은 어셈블러를 FORCE_MSABI 로 만들어
  * ms_abi 함수로 부르고 C판과 견줌. 인자를 받는 레지스터가 맞는지, 상위 32비트가 쓰레기인 int 인자(n)를 제대로 다루는지, (XMM6 이상·rbx·rsi·rdi 는 어셈블러 소스가 아예 안 씀) */
 #include "../src/vdpk.h"

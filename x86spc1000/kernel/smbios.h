@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* smbios.h - 5.2.26: SMBIOS 에서 PC 이름(제조사·모델)·BIOS·보드 읽기 (읽기만) — 진단·LOG 머리에서 어느 PC 인지 알게 */
 #ifndef X86SPC_SMBIOS_H
 #define X86SPC_SMBIOS_H

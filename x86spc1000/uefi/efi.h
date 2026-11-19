@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * efi.h - 이 프로젝트에 필요한 최소 UEFI 정의 (UEFI Specification 2.x)
  * 함수 표는 규격의 필드 순서를 그대로 따른다. 호출 규약은 MS x64 (clang -target x86_64-windows 기본).

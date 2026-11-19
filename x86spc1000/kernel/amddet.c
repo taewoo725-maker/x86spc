@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* amddet.c - 1단계 읽기 전용 PCI 열거 (설명 amddet.h). CF8/CFC 직접 접근이라 UEFI·레거시 공용 */
 #include "amddet.h"
 #include <stdint.h>

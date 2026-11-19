@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* x1vid.c - X1 화면 그리기. 설명은 x1vid.h 와 docs/10_X1코어.md
  *
  *   - 글자 RAM: 속성 avram[주소], 글자 코드 tvram[주소], 주소 = (R12:R13 시작 + 행*열수 + 열) & 0x7FF

@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* machine.h - 기종 프로필(config.ini)을 읽어 기계 조립 (레거시·UEFI 공용) */
 #ifndef SPCEMU_MACHINE_LOAD_H
 #define SPCEMU_MACHINE_LOAD_H
@@ -8,8 +8,8 @@
 
 typedef int (*MachineRead)(const char *path, uint8_t *buf, uint32_t max, uint32_t *size);
 
-#define DEFAULT_MACHINE "SPC-1000"                /* x86spc1000: 처음 켤 기종 */
-#define FALLBACK_MACHINE "SPC-1000"          /* x86spc1000: 처음 기종 폴더 이름 (예전 "MSX - C-BIOS" 폴더는 SPC 설정이 들어 있어 기종 카드에 C-BIOS 로 보이던 것) */
+#define DEFAULT_MACHINE "SPC-1000"                /* x86spc: 처음 켤 기종 */
+#define FALLBACK_MACHINE "SPC-1000"          /* x86spc: 처음 기종 폴더 이름 (예전 "MSX - C-BIOS" 폴더는 SPC 설정이 들어 있어 기종 카드에 C-BIOS 로 보이던 것) */
 #define EMB_MACHINE "MSX - C-BIOS"           /* 내장 C-BIOS 가 대신 읽히는 폴더 이름 (SPC 에서는 안 씀 — 정리 단계에서 제거 예정) */
 
 /* "0:\Machines\<name>\config.ini"을 읽고 ROM을 찾아 spc_setup. 성공 0, 실패 시 err에 이유 */

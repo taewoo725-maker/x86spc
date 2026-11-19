@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # 만든이: KimTaeWoo
 # 도와준이: Lee.J.H
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 """mkbadges.py - 기종 세대 배지(MSX / MSX 2 / MSX 2+ / MSX turbo R) → kernel/badges.c  (2.8.1)
 의뢰인이 준 MSX2 로고(둥근 알약 모양, 왼쪽 검정 바탕에 흰 기울임 MSX, 오른쪽 회색 칸에 검정 숫자)를 본떠 그린다.
 화면 색: . 투명, k 검정(1), r 빨강(8, 2.9), g 회색(14), w 흰색(15). 크기 두 가지(높이 20·32줄)."""

@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * spc_d88test.c - D88 → 원시 섹터 이미지 변환 시험 (src/d88.c)
  *   1) 합성 D88 를 만들어 변환 결과를 기대값과 비교 (순서가 뒤섞인 섹터, 빠진 트랙·섹터, 홀수 트랙 수)

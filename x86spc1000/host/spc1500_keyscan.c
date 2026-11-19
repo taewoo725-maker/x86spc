@@ -1,5 +1,5 @@
 /* 만든이: KimTaeWoo */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * spc1500_keyscan.c - SPC-1500 키 매트릭스 스캔: BASIC 프롬프트까지 부팅한 뒤 모든 (행, 비트)를 하나씩 눌러
  *   글자 RAM 이 어떻게 바뀌는지 본다 (SPC-1000 때 키스캔으로 매트릭스를 확정한 것과 같은 방법).

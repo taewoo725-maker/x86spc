@@ -16,7 +16,7 @@ for c in range(0x20, 0x7F):
             if im.getpixel((x, y)) >= 110: v |= 0x20 >> x
         g.append(v)
     rows.append(g)
-out = ['/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */',
+out = ['/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */',
        '/* prnfont.h - 인쇄 미리보기용 6x11 점 글꼴 (DejaVu Sans Mono, tools/mkprnfont.py가 만듦). 한 줄 6비트, 왼쪽이 0x20 */',
        'static const uint8_t prn_font[95][11] = {']
 for i, g in enumerate(rows):

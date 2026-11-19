@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * z80.h - MSX1 에뮬레이터 Z80 코어 (C 인터프리터)
  *
@@ -34,7 +34,7 @@ typedef struct Z80 {
     uint8_t q, q_prev;              /* Q: 직전 명령이 쓴 플래그 (SCF/CCF X/Y) */
     uint8_t r800;                   /* 1이면 R800 (turbo R): MULUB/MULUW 명령 */
     uint8_t int_line;               /* 레벨 방식 /INT 입력 (1 = 요청) */
-    uint8_t int_hold;               /* x86spc1000: 1이면 인터럽트를 수락하는 순간 int_line 을 내림 (MAME의 HOLD_LINE; SPC-1000 FSYNC). 0 = 레벨 방식(MSX) */
+    uint8_t int_hold;               /* x86spc: 1이면 인터럽트를 수락하는 순간 int_line 을 내림 (MAME의 HOLD_LINE; SPC-1000 FSYNC). 0 = 레벨 방식(MSX) */
     uint8_t int_vec;                /* 3.4.1: 인터럽트 응답 때 데이터 버스 값 (보통 0xFF, SFG = 0x3FF4에 쓴 값) */
     uint8_t m1_wait;                /* M1당 추가 대기 T-state (MSX = 1) */
     /* 3.4.2 ACC-01: R800 시간 (r800 = 1일 때 명령마다 R800 클럭을 r8c에 더함: 접근 1 + 페이지가 바뀌면 1 + 슬롯 대기) */

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # 만든이: KimTaeWoo
 # 도와준이: Lee.J.H
-# x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
-"""mkcasdb.py - 3.3.2 MED-08: blueMSX msxcaswavdb.xml → x86spc1000 카세트 DB 이진 파일 (Databases\\x86spc_casdb.bin)
+# x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
+"""mkcasdb.py - 3.3.2 MED-08: blueMSX msxcaswavdb.xml → x86spc 카세트 DB 이진 파일 (Databases\\x86spc_casdb.bin)
 
 머리 "X86CASDB" + 항목 수(4바이트) + 항목: SHA-1 20바이트(.cas) + 제목 길이 1 + 제목(UTF-8) + 시작 명령 길이 1 + 시작 명령.
 쓰기: mkcasdb.py <msxcaswavdb.xml> <출력 .bin>

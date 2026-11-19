@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* status.c - 5.2.37: 상태 아이콘 선언 (status.h 설명). 값은 5.2.36 까지 fe.c read_leds 와 같음 */
 #include "status.h"
 #include "media.h"
@@ -27,7 +27,7 @@ const SpcStatusDecl spc_status_decl[MS_N] = {
 void spc_status(SpcFront *m, uint8_t st[MS_N], uint8_t alt[MS_N])
 {
     memset(st, 0, MS_N); memset(alt, 0, MS_N);
-    if (m->spc_on) {                                                    /* x86spc1000: SPC-1000 에는 카세트와 CPU 만 있음 (CAPS·한글 표시등·드라이브·슬롯·V9990·네트워크 없음) */
+    if (m->spc_on) {                                                    /* x86spc: SPC-1000 에는 카세트와 CPU 만 있음 (CAPS·한글 표시등·드라이브·슬롯·V9990·네트워크 없음) */
         for (int k = 0; k < MS_N; k++) st[k] = SS_NONE;
         st[MS_CAPS] = SS_OFF; st[MS_KANA] = SS_OFF;
         st[MS_FDD1] = SS_OFF; st[MS_FDD2] = SS_OFF;                     /* 디스크 드라이브 A·B (컨트롤러 에뮬레이션은 아직 — 표시등만) */

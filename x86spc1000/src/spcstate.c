@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * spcstate.c - 장치별 상태 저장 (spcstate.h 설명 참고). SPC-1000 용으로 줄인 판 (옛 MSX 판: removed_stage6/src/spcstate_old.c)
  *  - 덩이 "COR2" = MSX 구조체의 핵심 필드 표, 장치 덩이 CPU·VDP·PROF·PSG0, 그리고 SPC 본체(SPCM)·디스크 카드(SPCF)·VDP 카드(SPCV)

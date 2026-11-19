@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* fe_edit.inc - 4.0.29 텍스트 편집기 (창 17). fe.c가 포함한다.
  * 파일 창(F4)·이미지 파일 관리(F4)에서 .txt .doc .bat .bas .ini 같은 글 파일을 열어 고치고 저장한다.
  * 파일 전체를 메모리(256 KB까지)에 두고 바이트 단위로 고침. 줄 끝 \n / \r\n은 파일에 있던 것을 그대로 쓴다.

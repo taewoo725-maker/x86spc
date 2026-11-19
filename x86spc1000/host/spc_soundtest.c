@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /*
  * spc_soundtest.c - 소리(AY-3-8910) 시험 (docs/03 X4)
  *   BASIC 에서 SOUND 명령으로 음을 내고, 프레임마다 만들어진 48 kHz 샘플에서 주파수를 잰다.

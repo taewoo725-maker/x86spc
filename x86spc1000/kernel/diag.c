@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* diag.c - 5.2.26: 진단 정보 분류·판정 (diag.h 설명). 표는 위에서부터 처음 맞는 줄이 이김 */
 #include "diag.h"
 
@@ -14,7 +14,7 @@ const char *const diag_area_key[DA_N] = { "SYS", "VID", "SND", "KBD", "MOUSE", "
 #define N EX_NONE
 const DiagPc diag_pcs[] = {
     { 1, "Lenovo V14-ARE (82DQ, AMD Renoir)", "1002:1636", "V14-ARE", "uefi", 0, { O, O, O, O, U, O, U, O, O, O },
-      "I2C touchpad (AMD) OK; wifi RTL8822CE 10EC:C822 OK (ping 5.0.161); HDMI video+sound OK (test room v53, x86spc1000 4.0.115~), plug HDMI before boot" },
+      "I2C touchpad (AMD) OK; wifi RTL8822CE 10EC:C822 OK (ping 5.0.161); HDMI video+sound OK (test room v53, x86spc 4.0.115~), plug HDMI before boot" },
     { 2, "Lenovo IdeaPad 310-15IKB (80TV, Intel HD 620)", "8086:5916", "80TV", "both", "14F1:510F", { O, O, O, O, U, U, U, O, U, O },
       "BIOS: Legacy support + UEFI first (UEFI-only = built-in keyboard dead); HDA 8086:9D71; speaker + HDMI sound OK (4.0.88), HDMI 1920x1080 only" },
     { 3, "ASUS B860M AYW GAMING WIFI + RTX 4060 Ti (Core Ultra 7 265)", 0, "B860M", "uefi", 0, { O, O, O, O, U, N, U, O, U, O },
@@ -263,7 +263,7 @@ int diag_pc_user_add(char (*lines)[64], int n, const DiagSum s[DA_N], const char
     cpy(t.boot, sizeof t.boot, bl && has(bl, "UEFI") ? "uefi" : bl && has(bl, "legacy") ? "legacy" : "?");
     for (int a = 0; a < DA_N; a++)                      /* 지금 상태가 기준: 정상 = 동작해야 함, 주의·실패 = 지원 안 함, 나머지 = 모름 */
         t.pc.ex[a] = (uint8_t)(s[a].st == DS_OK ? EX_OK : s[a].st == DS_WARN || s[a].st == DS_FAIL ? EX_UNSUP : EX_UNKNOWN);
-    cpy(t.note, sizeof t.note, "added in x86spc1000 "); cat(t.note, sizeof t.note, ver ? ver : "?"); cat(t.note, sizeof t.note, " from its own diag (edit TESTPC.TXT)");
+    cpy(t.note, sizeof t.note, "added in x86spc "); cat(t.note, sizeof t.note, ver ? ver : "?"); cat(t.note, sizeof t.note, " from its own diag (edit TESTPC.TXT)");
     int slot = -1, maxpc = 5;
     for (int i = 0; i < diag_npcs; i++) if (diag_pcs[i].pc > maxpc) maxpc = diag_pcs[i].pc;
     for (int i = 0; i < nupc; i++) {
@@ -279,7 +279,7 @@ static int put(char *b, int q, int max, const char *s);
 int diag_pc_user_save(char *b, int max)
 {
     int q = 0; b[0] = 0;
-    q = put(b, q, max, "# x86spc1000 test PCs added by the user (diag > Summary > Test PC > + Add this PC). One PC per line.\r\n"
+    q = put(b, q, max, "# x86spc test PCs added by the user (diag > Summary > Test PC > + Add this PC). One PC per line.\r\n"
                        "# ex = expectation per area SYS VID SND KBD MOUSE TP PAD USB NET PERF: O must work, X known unsupported, N no device, U unknown\r\n");
     for (int i = 0; i < nupc; i++) {
         const DiagPcU *u = &upc[i]; char nb[12] = ""; catn(nb, sizeof nb, (uint32_t)u->pc.pc);
@@ -335,7 +335,7 @@ int diag_format(char *b, int max, const char *ver, const DiagCtx *c, char (*line
     static const char *const exn[4] = { "?", "ok", "unsup", "none" };
     int q = 0;
     b[0] = 0;
-    q = put(b, q, max, "#LOG 1\r\n#prog=x86spc1000 ver="); q = put(b, q, max, ver); q = put(b, q, max, "\r\n");
+    q = put(b, q, max, "#LOG 1\r\n#prog=x86spc ver="); q = put(b, q, max, ver); q = put(b, q, max, "\r\n");
     {   /* #pc= 번호 name= 고른 시험 PC (sel=auto|manual|none), smbios= 펌웨어가 알려 준 이름 */
         const char *sm = find(lines, n, "SMBIOS system");
         q = put(b, q, max, "#pc=");

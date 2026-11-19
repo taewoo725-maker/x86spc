@@ -1,6 +1,6 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
-/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
 /* fe_ui.inc - 팝업·메뉴 공통 디자인 ("키보드 카드", 2.17)
  *
  * 모든 창은 같은 틀을 쓰고, 모든 조작은 키보드로 된다 (아래 명령 줄에 키를 보여 줌):
