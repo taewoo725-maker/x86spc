@@ -3752,7 +3752,7 @@ static void insert_disk_file(int d, const char *path, const char *name, int quie
     settings_changed();
 }
 void fe_test_quick(int save) { if (save) do_quick_save(); else do_quick_load(); }
-void fe_insert_disk(int d, const char *path) { insert_disk_file(d & 1, path, path, 1); }   /* 3.5.5: 시험 틀용 */
+void fe_insert_disk(int d, const char *path) { insert_disk_file(d & 1, path, path, 0); }   /* 3.5.5: 시험 틀용 */
 
 static int dd_id;
 static void dd_key_event(int key);

@@ -191,6 +191,14 @@ int main(int argc, char **argv)
         printf("vram nonzero: attr=%d text=%d kanji=%d pcg=%d gram0 B/R/G=%d/%d/%d gram1 B/R/G=%d/%d/%d scrn=%02X pri=%02X\n", na, nt, nk, np, ng[0][0], ng[0][1], ng[0][2], ng[1][0], ng[1][1], ng[1][2], x.scrn, x.pri);
     }
     dump_text(&x);
+    if (getenv("X1KDUMP")) {                                      /* X1KDUMP=1: 속성·글자·한자 VRAM 을 행마다 16진으로 */
+        int cols = x.crtc[1] ? x.crtc[1] : 80, rows = x.crtc[6] ? x.crtc[6] : 25, start = ((x.crtc[12] << 8) | x.crtc[13]) & 0x7FF;
+        for (int r = 0; r < rows; r++) {
+            printf("K%02d:", r);
+            for (int c = 0; c < cols && c < 40; c++) { int a = (start + r * cols + c) & 0x7FF; printf(" %02X%02X%02X", x.avram[a], x.kvram[a], x.tvram[a]); }
+            printf("\n");
+        }
+    }
     if (dump_n) {
         for (unsigned a = 0; a < dump_n; a++) {
             if (!(a & 15)) printf("\n%04X:", (dump_a + a) & 0xFFFF);
