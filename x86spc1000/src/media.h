@@ -24,6 +24,9 @@ extern const MediaKindInfo spc_media_kind[MK_N];
 int media_ext_in(const char *list, const char *name);
 /* 파일 창에 보일 파일인가 (no_zip=1: BASIC 저장 창 — zip 을 안 보임, 다른 종류에는 영향 없음) */
 int media_shows(int kind, const char *name, int no_zip);
+/* 기종별 확장자: 0 SPC-1000, 1 SPC-1500, 2 X1, 3 X1 turbo (-1 = 기종 구분 없는 기본 표). 디스크·카세트 창이 보이고 받는 확장자가 기종마다 다르다 */
+void media_machine(int mach);
+const char *media_exts(int kind);        /* 지금 기종의 그 미디어 확장자 목록 (빈칸으로 나눔) */
 /* 이 미디어 자리에 넣을 수 있나 (zip 은 hd 가 아니면 받음 — 안을 보고 다시 고름) */
 int media_accepts(int kind, const char *name);
 /* 미디어 자리 — 기종(장치)에 실제로 있는 자리. 없는 자리는 메뉴에서 흐리게 (마스터님 결정) */

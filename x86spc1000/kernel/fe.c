@@ -163,7 +163,7 @@ static int mach_id_of(const char *n)
     if (!strncmp(n, "X1", 2)) return (n[2] == 't' || n[2] == 'T') ? 3 : 2;       /* X1 turbo 는 X1 과 따로 (전용 소프트웨어가 있음) */
     return 0;
 }
-static int mach_id(void) { return mach_id_of(machine_name); }
+static int mach_id(void) { int m = mach_id_of(machine_name); media_machine(m); return m; }   /* 기종이 바뀌면 미디어 확장자 표도 맞춤 (media.c) */
 static char rc_path[MACH_N][3][8][FE_PATH_MAX], rc_name[MACH_N][3][8][64];
 static int recent_kind_of(int k) { return k < 4 || k == 7 ? 0 : k < 6 ? 1 : 2; }   /* 메뉴 번호(0~7, 3.6.7: 7 = 카트리지 5) → 목록 종류 */
 static void recent_add(int kind, const char *path, const char *name);
@@ -3587,8 +3587,8 @@ static int zin_enter(int e, int force)   /* force(Alt+Enter) = 하나뿐이어�
         x->size = zu[i];                                /* 4.0.136: 풀었을 때 크기·수정 시각 */
         x->year = (uint16_t)(1980 + ((zd[i] >> 25) & 0x7F)); x->mon = (uint8_t)((zd[i] >> 21) & 15); x->day = (uint8_t)((zd[i] >> 16) & 31);
         x->hour = (uint8_t)((zd[i] >> 11) & 31); x->min = (uint8_t)((zd[i] >> 5) & 63);
-        if (rom_win) { x->zdisk = media_ext_in("dsk di1 di2 360 720", zin_nm[i]) ? 1 : media_ext_in("rom mx1 mx2 ri", zin_nm[i]) ? 0 : 2; if (x->zdisk == 2) zext_of(zin_nm[i], x->zx); x->type_known = 1; x->guess = x->type = 0; continue; }   /* 롬 창 — 디스크 파일은 Disk 표시 */
-        if (browse_disk() && !media_ext_in("dsk di1 di2 360 720", zin_nm[i])) { x->zdisk = 2; zext_of(zin_nm[i], x->zx); x->type_known = 1; x->guess = x->type = 0; continue; }   /* 디스크가 아닌 파일은 확장자로 표시 */
+        if (rom_win) { x->zdisk = media_ext_in(media_exts(MK_DISK), zin_nm[i]) ? 1 : media_ext_in("rom mx1 mx2 ri", zin_nm[i]) ? 0 : 2; if (x->zdisk == 2) zext_of(zin_nm[i], x->zx); x->type_known = 1; x->guess = x->type = 0; continue; }   /* 롬 창 — 디스크 파일은 Disk 표시 */
+        if (browse_disk() && !media_ext_in(media_exts(MK_DISK), zin_nm[i])) { x->zdisk = 2; zext_of(zin_nm[i], x->zx); x->type_known = 1; x->guess = x->type = 0; continue; }   /* 디스크가 아닌 파일은 확장자로 표시 */
         { uint32_t sz = zu[i]; int c = browse_tape() ? 4 : sz == 360u * 1024 ? 1 : sz == 720u * 1024 ? 2 : sz == 1440u * 1024 ? 3 : sz == 320u * 1024 ? 4 : sz == 180u * 1024 ? 5 : sz == 160u * 1024 ? 6 : sz ? 7 : 0;
             x->type_known = 1; x->guess = x->type = c; }
     }
@@ -3607,6 +3607,28 @@ static void zin_leave(void)
     load_dir(zin_key);
 }
 
+/* 창 부제의 확장자 목록: 번역 글자의 "(" 앞 이름 + 지금 기종의 확장자(media_exts)를 ", " 로 이은 것 (zip 은 안을 보고 다시 고르므로 늘 덧붙임) */
+static const char *ext_filter_text(const char *label, int kind)
+{
+    static char b[96];
+    int n = 0;
+    while (label[n] && label[n] != '(' && n < 60) { b[n] = label[n]; n++; }
+    b[n] = 0;
+    str_append(b, sizeof b, "(");
+    const char *e = media_exts(kind);
+    int first = 1;
+    while (*e) {
+        while (*e == ' ') e++;
+        if (!*e) break;
+        char w[12]; int k = 0;
+        while (*e && *e != ' ' && k < 11) w[k++] = *e++;
+        w[k] = 0;
+        if (!first) str_append(b, sizeof b, ", ");
+        str_append(b, sizeof b, w); first = 0;
+    }
+    str_append(b, sizeof b, ", zip)");
+    return b;
+}
 static void open_browser(int slot)
 {
     browse_slot = slot; zin = 0;
@@ -4089,7 +4111,7 @@ static void draw_browser(void)
     else { char d[4] = { ' ', (char)('1' + browse_slot), 0, 0 }; str_append(title, sizeof title, T(S_SELECT_ROM)); str_append(title, sizeof title, d); }
     num_append(chip, sizeof chip, (uint32_t)dir_total(), 0, ' '); if (cx_big && cx_cut) str_append(chip, sizeof chip, "+");
     str_append(chip, sizeof chip, lang == 0 ? "개 항목" : lang == 2 ? " 項目" : " items");
-    const char *filter = browse_vhd() ? T(S_VHD_SUB) : browse_imgdir() ? T(S_IMGDIR_SUB) : browse_dir() ? T(S_DIR_FILTER) : browse_bas() ? T(S_BAS_FILTER) : browse_tape() ? T(S_TAPE_FILTER) : browse_hd() ? T(S_HD_FILTER) : browse_disk() ? T(S_DISK_FILTER) : T(S_ROM_FILTER);
+    const char *filter = browse_vhd() ? T(S_VHD_SUB) : browse_imgdir() ? T(S_IMGDIR_SUB) : browse_dir() ? T(S_DIR_FILTER) : browse_bas() ? T(S_BAS_FILTER) : browse_tape() ? ext_filter_text(T(S_TAPE_FILTER), MK_TAPE) : browse_hd() ? T(S_HD_FILTER) : browse_disk() ? ext_filter_text(T(S_DISK_FILTER), MK_DISK) : T(S_ROM_FILTER);
     int card_full = browse_full || force_redraw;            /* 3.9.5: 카드를 새로 그렸는데 두 줄만 그려 폴더가 사라져 보이던 것 고침 */
     if (card_full) { ui_full_card(title, filter, chip, 0); browse_full = 0; }
     UiRect b = { o.x + S, dlg_body_y(), o.w - 2 * S, 0 };
@@ -4864,6 +4886,7 @@ static int switch_machine(const char *name, char *err, int errlen)
     uint32_t tape_keep = M->tape_size;                  /* 4.0.34: 기종을 바꾸면 M을 새로 만들어 테이프 길이가 0이 되던 것 (RUN"CAS:" 장치 오류) */
     if (machine_load(M, P.read_file, name, &prof, err, errlen)) return -1;
     copy_str(machine_name, sizeof machine_name, name);
+    (void)mach_id();                                    /* 미디어 확장자 표를 새 기종에 맞춤 */
     update_has_fw();
     layout();
     fe_fill(0, 0, D.w, D.h, 1);
@@ -7233,6 +7256,7 @@ void fe_restore(void)
         static MachineProfile prof;
         if (!machine_load(M, P.read_file, want_machine, &prof, err, sizeof err)) {
             copy_str(machine_name, sizeof machine_name, want_machine);
+            (void)mach_id();
             layout();
             fe_fill(0, 0, D.w, D.h, 1);
         }

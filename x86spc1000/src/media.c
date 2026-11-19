@@ -13,6 +13,27 @@ const MediaKindInfo spc_media_kind[MK_N] = {
     [MK_BASIC] = { "basic", "txt asc bas",             "",    1 },
 };
 
+/* 기종별 디스크·카세트 확장자 (롬·하드·BASIC 은 기종과 상관없이 위 표 그대로).
+ *   SPC-1000 : 카세트 cas tap wav / 디스크(FDD 카드) dsk d88
+ *   SPC-1500 : 카세트 cas tap wav / 디스크(SD-1500A) dsk d88
+ *   X1·turbo : 카세트 tap wav (X1 의 테이프 이미지는 .tap) / 디스크 d88 2d dsk */
+static int cur_mach = -1;
+static const struct { const char *disk, *tape; } mach_media[4] = {
+    { "dsk d88",     "cas tap wav" },
+    { "dsk d88",     "cas tap wav" },
+    { "d88 2d dsk",  "tap wav" },
+    { "d88 2d dsk",  "tap wav" },
+};
+void media_machine(int mach) { cur_mach = mach >= 0 && mach < 4 ? mach : -1; }
+const char *media_exts(int kind)
+{
+    if (cur_mach >= 0) {
+        if (kind == MK_DISK) return mach_media[cur_mach].disk;
+        if (kind == MK_TAPE) return mach_media[cur_mach].tape;
+    }
+    return kind >= 0 && kind < MK_N ? spc_media_kind[kind].exts : "";
+}
+
 static int lc(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
 
 int media_ext_in(const char *list, const char *name)
@@ -37,7 +58,7 @@ int media_shows(int kind, const char *name, int no_zip)
 {
     if (kind < 0 || kind >= MK_N) return 0;
     const MediaKindInfo *k = &spc_media_kind[kind];
-    return media_ext_in(k->exts, name) || (k->zip && !(no_zip && kind == MK_BASIC) && media_ext_in("zip", name));
+    return media_ext_in(media_exts(kind), name) || (k->zip && !(no_zip && kind == MK_BASIC) && media_ext_in("zip", name));
 }
 
 int media_accepts(int kind, const char *name)
@@ -46,13 +67,13 @@ int media_accepts(int kind, const char *name)
     const MediaKindInfo *k = &spc_media_kind[kind];
     if (kind == MK_BASIC) return 1;                             /* BASIC 글 창은 무엇이든 (글로 읽어 봄) */
     if (kind != MK_HD && media_ext_in("zip", name)) return 1;   /* zip 은 안을 보고 다시 고름 */
-    return media_ext_in(k->exts, name) || media_ext_in(k->extra, name);
+    return media_ext_in(media_exts(kind), name) || media_ext_in(k->extra, name);
 }
 
 int media_kind_guess(const char *name)
 {
     static const int order[4] = { MK_ROM, MK_DISK, MK_HD, MK_TAPE };
-    for (int i = 0; i < 4; i++) if (media_ext_in(spc_media_kind[order[i]].exts, name)) return order[i];
+    for (int i = 0; i < 4; i++) if (media_ext_in(media_exts(order[i]), name)) return order[i];
     return -1;
 }
 
