@@ -1,0 +1,118 @@
+/* 만든이: KimTaeWoo */
+/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/*
+ * x1.h - 샤프 X1 / X1 turbo 머신 (docs/10_X1코어.md)
+ *
+ * X1 turbo 를 기준 구현으로 하고, 일반 X1(model = X1_MODEL_X1)은 turbo 에서 새 기능(확장 RAM·한자 ROM·DMA·SIO·FM)을 뺀 하위호환 모드다.
+ * 코어는 SPC-1000/1500 코어와 같은 틀(독립 구조체 + Z80 콜백)로, 근거는 MAME x1.cpp(BSD-3)와 X1 IPL ROM 분석이다.
+ *   Z80A 4 MHz, RAM 64 KB, IPL ROM 4 KB(0x0000, 1D00 쓰기로 보임·1E00 쓰기로 숨김), 60 Hz.
+ *   I/O: 0x0FF8~0FFC MB8877 FDC, 0x1000~12xx 팔레트, 0x13xx 우선순위, 0x14~17xx PCG, 0x18xx MC6845, 0x1900 보조 CPU(키보드·카세트·시계),
+ *        0x1A00~1A03 8255, 0x1B00/1C00 AY-3-8910, 0x1D00/1E00 IPL 뱅크, 0x1FA0~ Z80 CTC, 0x2000~ 속성·글자·그래픽 RAM.
+ *   인터럽트: Z80 IM 2 데이지 체인 — 키보드(보조 CPU) > CTC 0~3. 벡터는 보조 CPU E4 명령으로 받은 값 / CTC 벡터 + 채널*2.
+ * 보조 CPU(80C49)는 덤프가 없어 명령·응답 버퍼로 흉내 낸다 (MAME 와 같음).
+ */
+#ifndef X1_MACHINE_H
+#define X1_MACHINE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "psg.h"
+#include "z80.h"
+
+#define X1_CPU_HZ 4000000u
+#define X1_LINES 262
+#define X1_FRAME_CYCLES 66667u                 /* 4 MHz / 60 Hz */
+
+#define X1_MODEL_X1 0
+#define X1_MODEL_TURBO 1
+
+typedef struct X1Ctc {
+    uint8_t ctrl, tc;
+    uint16_t cnt;
+    uint32_t pre;
+    uint8_t run, wait_tc, wait_trg;
+} X1Ctc;
+
+typedef struct X1 {
+    Z80 cpu;
+    uint8_t model;                             /* X1_MODEL_* */
+
+    uint8_t ram[65536];
+    uint8_t avram[0x800];                      /* 속성 (I/O 0x2000~27FF, 0x2800~ 은 같은 것) */
+    uint8_t tvram[0x800];                      /* 글자 코드 (I/O 0x3000~37FF) */
+    uint8_t kvram[0x800];                      /* turbo: 한자 상위 (I/O 0x3800~3FFF) */
+    uint8_t gram[2][3][0x4000];                /* 그래픽 [뱅크][B,R,G] (I/O 0x4000~: B 0x4000, R 0x8000, G 0xC000) */
+    uint8_t pcg[3][0x800];                     /* PCG 3면 (B,R,G) 256자 x 8줄 */
+
+    uint8_t ram_bank;                          /* 0 = IPL ROM 이 0x0000~7FFF 에 보임, 0x10 = RAM (1D00 쓰기 → 0, 1E00 쓰기 → 0x10) */
+    uint8_t ex_io;                             /* 1 = 확장 그래픽 쓰기 모드 (8255 포트 C bit5 가 1→0 일 때 켜지고, 아무 I/O 읽기로 꺼짐) */
+
+    uint8_t crtc_idx, crtc[32];
+    uint8_t pal[3];                            /* 팔레트 B(1000) R(1100) G(1200) */
+    uint8_t pri, scrn;                         /* 우선순위(1300), turbo SCRN(1FD0): bit4 그래픽 접근 뱅크, bit3 표시 뱅크, bit5 한자 고속 */
+    uint8_t ppi_ctrl, io_sys, io_switch, hres320;
+
+    PSG psg;
+    uint8_t psg_sel, psg_reg[16];
+    uint8_t joy;                               /* 눌림 = 1: bit0 위 1 아래 2 왼쪽 3 오른쪽, bit5 단추 A, bit6 단추 B (PSG R14 은 눌림 = 0) */
+
+    /* 보조 CPU */
+    uint8_t sub_cmd, sub_val[6], sub_len, sub_ptr, sub_obf, sub_ki;
+    uint8_t key_vec;                           /* E4 로 받은 키보드 인터럽트 벡터 (0 = 키 인터럽트 없음) */
+    uint8_t key_mod;                           /* 눌린 보조키 (눌림 = 1): bit0 CTRL 1 SHIFT 2 KANA 3 CAPS 4 GRAPH */
+    uint16_t key_code;                         /* 지금 눌린 키의 X1 코드 (0 = 없음), bit 8 = 숫자패드·기능 키 */
+    uint8_t gamekey[3];                        /* E3 게임 키 (눌림 = 1) */
+    uint8_t rtc[6];                            /* 일, 월<<4|요일, 년, 시, 분, 초 (BCD) */
+    uint8_t cmt_cmd, cmt_test, cmt_motor;      /* E9 xx 카세트 명령 */
+
+    /* Z80 CTC */
+    X1Ctc ctc[4];
+    uint8_t ctc_vec;
+    uint8_t irq_pend;                          /* 대기 중 인터럽트 원: bit0 키보드, bit1~4 CTC 0~3 */
+    int irq_cur;                               /* 지금 /INT 를 올린 원 번호 (-1 = 없음) */
+
+    /* MB8877 */
+    uint8_t fdc_trk, fdc_sec, fdc_cmd, fdc_data, fdc_stat, fdc_drv, fdc_side, fdc_motor;
+    uint8_t fdc_cyl[4];                        /* 드라이브마다 헤드 위치 */
+    uint8_t fdc_buf[8192];
+    int fdc_n, fdc_i, fdc_mode;                /* mode: 0 없음 1 섹터 읽기 2 섹터 쓰기 3 주소 읽기 4 트랙 읽기 */
+    int fdc_multi;
+    uint32_t fdc_wr_off;                       /* 쓰기 중인 섹터 데이터 위치 */
+    uint8_t fdc_idx;
+    int8_t fdc_dir;                            /* 마지막 스텝 방향 (+1 안쪽) */
+    uint8_t *disk[4];                          /* D88 이미지 (프런트엔드 버퍼, 0 = 없음) */
+    uint32_t disk_len[4];
+    uint8_t disk_wp[4], disk_dirty[4];
+    uint64_t fdc_ready;                        /* 이 시각(T-state) 전에는 DRQ 없음 */
+    uint64_t fdc_last;                         /* FDC 를 마지막으로 만진 T-state (0 = 아직) */
+
+    uint64_t frame_count;
+    uint32_t frame_pos;
+
+    /* ---- ROM·시험 훅 (상태 저장에 넣지 않음) ---- */
+    uint8_t ipl[0x8000];                       /* ipl.rom (4 KB 를 앞에, 나머지 0xFF) */
+    uint8_t ank8[0x800], ank16[0x1000];        /* ank8.rom (256 x 8), ank16.rom (256 x 16) */
+    int roms_loaded;                           /* 비트: 1 ipl, 2 ank8, 4 ank16 */
+    void (*on_io)(void *user, int is_write, uint16_t port, uint8_t v);
+    void *on_io_user;
+    void (*on_mem_write)(void *user, uint16_t addr, uint8_t v, uint16_t pc);
+    void *on_mem_user;
+} X1;
+#define X1_STATE_SIZE offsetof(X1, ipl)
+
+void x1_init(X1 *x, int model);
+void x1_reset(X1 *x);
+/* which: 0 ipl.rom (4096 또는 32768 바이트), 1 ank8.rom (2048), 2 ank16.rom (4096). 성공 1 */
+int  x1_load_rom(X1 *x, int which, const uint8_t *data, size_t size);
+int  x1_step(X1 *x);                           /* 명령 1개 + 장치 진행. 소요 T-state */
+void x1_run_frame(X1 *x);
+/* 디스크: D88 이미지를 드라이브 d(0~3)에 꽂기 (data 는 호출한 쪽 버퍼를 그대로 씀, 쓰면 같은 버퍼가 바뀜) / 빼기 (data = 0) */
+void x1_disk_insert(X1 *x, int d, uint8_t *data, uint32_t len, int wp);
+/* 키보드: code = X1 글자 코드(0x20~0x7E, 0x0D 등), mods = 보조키 눌림 비트. 눌렀다 뗌 */
+void x1_key(X1 *x, int code, int down);
+void x1_set_mods(X1 *x, int mods);
+void x1_gamekey(X1 *x, int port, int bit, int down);
+void x1_set_time(X1 *x, int year, int mon, int day, int wday, int hour, int min, int sec);
+
+#endif

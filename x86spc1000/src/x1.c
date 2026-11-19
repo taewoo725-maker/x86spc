@@ -1,0 +1,554 @@
+/* 만든이: KimTaeWoo */
+/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x1.c - 샤프 X1 / X1 turbo 머신. 설명은 x1.h. 근거: MAME x1.cpp(BSD-3) + X1 IPL ROM 분석(docs/09_X1변환_인계서.md) */
+#include "x1.h"
+
+#include <string.h>
+
+/* ------------------------------------------------------------------ 인터럽트 (보조 CPU 키보드 > CTC 0~3) */
+static const uint8_t irq_bit[5] = { 0x01, 0x02, 0x04, 0x08, 0x10 };
+
+static void irq_update(X1 *x)
+{
+    if (x->irq_cur >= 0 && !x->cpu.int_line) {              /* 수락됨: 그 원의 요청을 지움 */
+        x->irq_pend &= (uint8_t)~irq_bit[x->irq_cur];
+        x->irq_cur = -1;
+    }
+    if (x->cpu.int_line) return;                            /* 아직 수락 전 (벡터를 바꾸지 않음) */
+    for (int s = 0; s < 5; s++) {
+        if (!(x->irq_pend & irq_bit[s])) continue;
+        x->cpu.int_vec = s == 0 ? x->key_vec : (uint8_t)((x->ctc_vec & 0xF8) | ((s - 1) << 1));
+        x->irq_cur = s;
+        z80_set_int(&x->cpu, 1);
+        return;
+    }
+}
+
+/* ------------------------------------------------------------------ Z80 CTC (포트 1FA0~1FA3, 1FA8~1FAB). ZC0→CH3, ZC1→CH1, ZC2→CH2 트리거 (MAME) */
+static void ctc_pulse(X1 *x, int ch);
+static void ctc_trigger(X1 *x, int ch)
+{
+    X1Ctc *c = &x->ctc[ch];
+    if (c->wait_tc) return;
+    if (c->ctrl & 0x40) {                                   /* 카운터 모드: 트리거마다 한 번 줄임 */
+        if (!c->run) return;
+        if (c->cnt > 0) c->cnt--;
+        if (c->cnt == 0) { c->cnt = c->tc ? c->tc : 256; ctc_pulse(x, ch); }
+    } else if (c->wait_trg) {                               /* 타이머 모드: 트리거를 기다리다 시작 */
+        c->wait_trg = 0; c->run = 1; c->pre = 0;
+    }
+}
+static void ctc_pulse(X1 *x, int ch)                        /* 채널의 0 도달 */
+{
+    if (x->ctc[ch].ctrl & 0x80) x->irq_pend |= irq_bit[1 + ch];
+    if (ch == 0) ctc_trigger(x, 3);
+    else if (ch == 1) ctc_trigger(x, 1);
+    else if (ch == 2) ctc_trigger(x, 2);
+}
+static void ctc_advance(X1 *x, int cycles)
+{
+    for (int ch = 0; ch < 4; ch++) {
+        X1Ctc *c = &x->ctc[ch];
+        if (!c->run || (c->ctrl & 0x40)) continue;
+        uint32_t period = (c->ctrl & 0x20) ? 256u : 16u;
+        c->pre += (uint32_t)cycles;
+        while (c->pre >= period) {
+            c->pre -= period;
+            if (c->cnt > 0) c->cnt--;
+            if (c->cnt == 0) { c->cnt = c->tc ? c->tc : 256; ctc_pulse(x, ch); }
+        }
+    }
+}
+static void ctc_write(X1 *x, int ch, uint8_t v)
+{
+    X1Ctc *c = &x->ctc[ch];
+    if (c->wait_tc) {                                       /* 시정수 */
+        c->wait_tc = 0; c->tc = v;
+        c->cnt = v ? v : 256;
+        if (c->ctrl & 0x40) c->run = 1;
+        else if (c->ctrl & 0x08) { c->wait_trg = 1; c->run = 0; }
+        else { c->run = 1; c->pre = 0; }
+        return;
+    }
+    if (v & 1) {                                            /* 제어 단어 */
+        c->ctrl = v;
+        if (v & 2) { c->run = 0; c->wait_trg = 0; }
+        c->wait_tc = (v & 4) ? 1 : 0;
+        if (!(v & 0x80)) x->irq_pend &= (uint8_t)~irq_bit[1 + ch];
+    } else if (ch == 0) {
+        x->ctc_vec = v & 0xF8;                              /* 인터럽트 벡터 (채널 0 으로만) */
+    }
+}
+static uint8_t ctc_read(X1 *x, int ch) { return (uint8_t)x->ctc[ch].cnt; }
+
+/* ------------------------------------------------------------------ 보조 CPU (포트 1900) */
+static void cmt_command(X1 *x, uint8_t cmd)
+{
+    x->cmt_cmd = cmd;                                       /* 카세트 이미지는 아직 없음 (카세트 단계에서 붙임) */
+}
+static void sub_write(X1 *x, uint8_t data)
+{
+    if (x->sub_cmd == 0xE4) { x->key_vec = data; data = 0; }
+    if (x->sub_cmd == 0xE9) { cmt_command(x, data); data = 0; }
+    if ((data & 0xF0) == 0xD0) { memset(x->sub_val, 0, sizeof x->sub_val); x->sub_len = 6; }
+    switch (data) {
+    case 0xE3: for (int i = 0; i < 3; i++) x->sub_val[i] = x->gamekey[i]; x->sub_len = 3; x->sub_ptr = 0; break;
+    case 0xE6: {
+        uint8_t sh = (uint8_t)(0xE0 | (~x->key_mod & 0x1F));
+        if (x->key_code) sh &= (uint8_t)~0x40;
+        if (x->key_code & 0x100) sh &= (uint8_t)~0x80;
+        x->sub_val[0] = sh; x->sub_val[1] = (uint8_t)(x->key_code & 0xFF);
+        x->sub_len = 2; x->sub_ptr = 0;
+        break;
+    }
+    case 0xE8: x->sub_val[0] = x->sub_cmd; x->sub_len = 1; x->sub_ptr = 0; break;
+    case 0xEA: x->sub_val[0] = x->cmt_cmd; x->sub_len = 1; x->sub_ptr = 0; break;
+    case 0xEB: x->sub_val[0] = 0x05; x->sub_len = 1; x->sub_ptr = 0; break;        /* bit0 테이프 끝 아님, bit1 테이프 넣음(아직 없음), bit2 기록 가능 */
+    case 0xED: x->sub_val[0] = x->rtc[0]; x->sub_val[1] = x->rtc[1]; x->sub_val[2] = x->rtc[2]; x->sub_len = 3; x->sub_ptr = 0; break;
+    case 0xEF: x->sub_val[0] = x->rtc[3]; x->sub_val[1] = x->rtc[4]; x->sub_val[2] = x->rtc[5]; x->sub_len = 3; x->sub_ptr = 0; break;
+    default: if ((data & 0xF0) == 0xD0) x->sub_ptr = 0; break;
+    }
+    x->sub_cmd = data;
+    x->sub_obf = x->sub_len ? 0x00 : 0x20;
+}
+static uint8_t sub_read(X1 *x)
+{
+    if (x->sub_obf) {                                       /* 대기 중: 마지막 값을 번갈아 보임 (MAME) */
+        uint8_t v = x->sub_val[x->sub_ki];
+        x->sub_ki = (uint8_t)((x->sub_ki + 1) & 1);
+        return v;
+    }
+    if (x->sub_len) x->sub_len--;
+    x->sub_obf = x->sub_len ? 0x00 : 0x20;
+    uint8_t v = x->sub_val[x->sub_ptr++ & 7];
+    if (!x->sub_len) x->sub_ptr = 0;
+    return v;
+}
+static void key_changed(X1 *x)
+{
+    if (!x->key_vec) return;                                /* E4 로 벡터를 받기 전에는 키 인터럽트 없음 */
+    sub_write(x, 0xE6);
+    x->irq_pend |= irq_bit[0];
+}
+void x1_key(X1 *x, int code, int down)
+{
+    if (down) x->key_code = (uint16_t)code;
+    else if (x->key_code == (uint16_t)code) x->key_code = 0;
+    else return;
+    key_changed(x);
+}
+void x1_set_mods(X1 *x, int mods)
+{
+    if (x->key_mod == (uint8_t)mods) return;
+    x->key_mod = (uint8_t)mods;
+    key_changed(x);
+}
+void x1_gamekey(X1 *x, int port, int bit, int down)
+{
+    if (port < 0 || port > 2 || bit < 0 || bit > 7) return;
+    if (down) x->gamekey[port] |= (uint8_t)(1u << bit); else x->gamekey[port] &= (uint8_t)~(1u << bit);
+}
+static uint8_t bcd(int v) { return (uint8_t)(((v / 10) << 4) | (v % 10)); }
+void x1_set_time(X1 *x, int year, int mon, int day, int wday, int hour, int min, int sec)
+{
+    x->rtc[0] = bcd(day); x->rtc[1] = (uint8_t)((mon << 4) | (wday & 15)); x->rtc[2] = bcd(year % 100);
+    x->rtc[3] = bcd(hour); x->rtc[4] = bcd(min); x->rtc[5] = bcd(sec);
+}
+
+/* ------------------------------------------------------------------ MB8877 FDC (D88 이미지, 명령은 즉시 끝남) */
+static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+static int le16(const uint8_t *p) { return p[0] | p[1] << 8; }
+
+static int d88_track(const X1 *x, int d, int cyl, int side, uint32_t *off)
+{
+    if (!x->disk[d]) return 0;
+    int t = cyl * 2 + side;
+    if (t < 0 || t >= 164 || x->disk_len[d] < 0x2B0) return 0;
+    uint32_t o = le32(x->disk[d] + 0x20 + 4 * t);
+    if (!o || o + 16 > x->disk_len[d]) return 0;
+    *off = o;
+    return 1;
+}
+/* 섹터 찾기: idx >= 0 이면 그 번째 섹터, 아니면 R == sec 이고 C == trk 인 것. 데이터 위치·길이·ID 를 돌려줌 */
+static int d88_find(const X1 *x, int d, int cyl, int side, int sec, int cc, int idx, uint32_t *doff, int *len, uint8_t id[4], int *del)
+{
+    uint32_t o;
+    if (!d88_track(x, d, cyl, side, &o)) return 0;
+    const uint8_t *im = x->disk[d];
+    int ns = le16(im + o + 4);
+    uint32_t p = o;
+    for (int k = 0; k < ns; k++) {
+        if (p + 16 > x->disk_len[d]) return 0;
+        int sz = le16(im + p + 14);
+        if (p + 16 + (uint32_t)sz > x->disk_len[d]) return 0;
+        if (idx >= 0 ? k == idx : (im[p + 2] == sec && im[p] == cc)) {
+            *doff = p + 16; *len = sz; memcpy(id, im + p, 4); *del = im[p + 7] ? 1 : 0;
+            return 1;
+        }
+        p += 16 + (uint32_t)sz;
+    }
+    return 0;
+}
+static void fdc_type1_status(X1 *x)
+{
+    int d = x->fdc_drv & 3;
+    x->fdc_stat = (uint8_t)((x->disk[d] ? 0 : 0x80) | (x->fdc_cyl[d] == 0 ? 0x04 : 0) | ((x->fdc_cmd & 0x08) ? 0x20 : 0));
+}
+#define FDC_DELAY 2000u
+static void fdc_start_sector(X1 *x, int write)
+{
+    int d = x->fdc_drv & 3, len, del; uint32_t off; uint8_t id[4];
+    if (!d88_find(x, d, x->fdc_cyl[d], x->fdc_side, x->fdc_sec, x->fdc_trk, -1, &off, &len, id, &del) || len > (int)sizeof x->fdc_buf) {
+        x->fdc_stat = 0x10; x->fdc_mode = 0; return;           /* 레코드 없음 */
+    }
+    x->fdc_i = 0; x->fdc_n = len;
+    x->fdc_ready = x->cpu.cycles + FDC_DELAY;               /* 명령 뒤 첫 DRQ 까지는 busy 만 (IPL 이 바로 데이터 포트를 한 번 더미로 읽음) */
+    if (write) { x->fdc_mode = 2; x->fdc_wr_off = off; x->fdc_stat = 0x03; }
+    else { memcpy(x->fdc_buf, x->disk[d] + off, (size_t)len); x->fdc_mode = 1; x->fdc_stat = (uint8_t)(0x03 | (del ? 0x20 : 0)); }
+}
+static void fdc_command(X1 *x, uint8_t c)
+{
+    int d = x->fdc_drv & 3;
+    x->fdc_cmd = c; x->fdc_mode = 0; x->fdc_multi = 0;
+    if (!(c & 0x80)) {                                      /* 타입 I */
+        if ((c & 0xF0) == 0x00) { x->fdc_cyl[d] = 0; x->fdc_trk = 0; }
+        else if ((c & 0xF0) == 0x10) { x->fdc_cyl[d] = x->fdc_data > 82 ? 82 : x->fdc_data; x->fdc_trk = x->fdc_data; }
+        else {
+            int dir = (c & 0xE0) == 0x40 ? 1 : (c & 0xE0) == 0x60 ? -1 : x->fdc_dir;      /* STEP-IN = 안쪽(트랙 증가), STEP-OUT = 바깥쪽, STEP = 마지막 방향 */
+            x->fdc_dir = (int8_t)dir;
+            int nc = x->fdc_cyl[d] + dir; if (nc < 0) nc = 0; if (nc > 82) nc = 82;
+            x->fdc_cyl[d] = (uint8_t)nc;
+            if (c & 0x10) x->fdc_trk = (uint8_t)(x->fdc_trk + dir);
+        }
+        fdc_type1_status(x);
+        return;
+    }
+    if ((c & 0xF0) == 0xD0) { fdc_type1_status(x); return; } /* 강제 인터럽트 */
+    if (!x->disk[d]) { x->fdc_stat = 0x80; return; }
+    if ((c & 0xE0) == 0x80) { x->fdc_multi = (c & 0x10) != 0; fdc_start_sector(x, 0); return; }   /* 섹터 읽기 */
+    if ((c & 0xE0) == 0xA0) {                               /* 섹터 쓰기 */
+        if (x->disk_wp[d]) { x->fdc_stat = 0x40; return; }
+        x->fdc_multi = (c & 0x10) != 0; fdc_start_sector(x, 1); return;
+    }
+    if ((c & 0xF0) == 0xC0) {                               /* 주소 읽기: 트랙의 다음 ID */
+        int len, del; uint32_t off; uint8_t id[4];
+        uint32_t o; int ns = 0;
+        if (d88_track(x, d, x->fdc_cyl[d], x->fdc_side, &o)) ns = le16(x->disk[d] + o + 4);
+        if (!ns) { x->fdc_stat = 0x10; return; }
+        if (!d88_find(x, d, x->fdc_cyl[d], x->fdc_side, 0, 0, x->fdc_idx % ns, &off, &len, id, &del)) { x->fdc_stat = 0x10; return; }
+        x->fdc_idx = (uint8_t)(x->fdc_idx + 1);
+        x->fdc_buf[0] = id[0]; x->fdc_buf[1] = id[1]; x->fdc_buf[2] = id[2]; x->fdc_buf[3] = id[3]; x->fdc_buf[4] = x->fdc_buf[5] = 0;
+        x->fdc_sec = id[0];
+        x->fdc_n = 6; x->fdc_i = 0; x->fdc_mode = 3; x->fdc_stat = 0x03; x->fdc_ready = x->cpu.cycles + FDC_DELAY;
+        return;
+    }
+    x->fdc_stat = 0x10;                                      /* 트랙 읽기·쓰기(포맷)는 아직 없음 */
+}
+static void fdc_finish_sector(X1 *x)
+{
+    if (x->fdc_multi) {
+        x->fdc_sec++;
+        fdc_start_sector(x, x->fdc_mode == 2);
+        if (x->fdc_stat == 0x10) x->fdc_stat = 0x00;        /* 다중 섹터는 레코드 없음으로 끝나도 정상 종료 */
+        return;
+    }
+    x->fdc_mode = 0; x->fdc_stat = 0;
+}
+static uint8_t fdc_read(X1 *x, int reg)
+{
+    x->fdc_last = x->cpu.cycles + 1;
+    switch (reg) {
+    case 0: {
+        uint8_t s = x->fdc_stat;
+        if (x->fdc_mode && x->cpu.cycles < x->fdc_ready) s = (uint8_t)(s & ~0x02);        /* 아직 DRQ 없음 */
+        if (!x->fdc_mode && !(x->fdc_cmd & 0x80)) s = (uint8_t)((s & ~0x02) | ((x->cpu.cycles % 800000) < 16000 ? 0x02 : 0));   /* 타입 I: 색인 펄스 */
+        return s;
+    }
+    case 1: return x->fdc_trk;
+    case 2: return x->fdc_sec;
+    case 3:
+        if ((x->fdc_mode == 1 || x->fdc_mode == 3) && x->cpu.cycles >= x->fdc_ready) {
+            uint8_t v = x->fdc_buf[x->fdc_i++];
+            x->fdc_data = v;
+            if (x->fdc_i >= x->fdc_n) { if (x->fdc_mode == 1) fdc_finish_sector(x); else { x->fdc_mode = 0; x->fdc_stat = 0; } }
+            return v;
+        }
+        return x->fdc_data;
+    default: return 0xFF;                                   /* 0FFC·0FFD 읽기: FM/MFM 선택 (MAME) — 0xFF */
+    }
+}
+static void fdc_write(X1 *x, int reg, uint8_t v)
+{
+    x->fdc_last = x->cpu.cycles + 1;
+    switch (reg) {
+    case 0: fdc_command(x, v); break;
+    case 1: x->fdc_trk = v; break;
+    case 2: x->fdc_sec = v; break;
+    case 3:
+        x->fdc_data = v;
+        if (x->fdc_mode == 2 && x->cpu.cycles >= x->fdc_ready) {
+            x->fdc_buf[x->fdc_i++] = v;
+            if (x->fdc_i >= x->fdc_n) {
+                int d = x->fdc_drv & 3;
+                memcpy(x->disk[d] + x->fdc_wr_off, x->fdc_buf, (size_t)x->fdc_n);
+                x->disk_dirty[d] = 1;
+                fdc_finish_sector(x);
+            }
+        }
+        break;
+    case 4: x->fdc_drv = v & 3; x->fdc_side = (v >> 4) & 1; x->fdc_motor = (v >> 7) & 1; break;
+    default: break;
+    }
+}
+void x1_disk_insert(X1 *x, int d, uint8_t *data, uint32_t len, int wp)
+{
+    if (d < 0 || d > 3) return;
+    x->disk[d] = data; x->disk_len[d] = data ? len : 0; x->disk_wp[d] = (uint8_t)wp; x->disk_dirty[d] = 0;
+}
+
+/* ------------------------------------------------------------------ 화면 메모리·PCG */
+static int pcg_cell(const X1 *x)                            /* PCG 가 가리키는 칸: 속성 bit5 가 선 첫 칸 (0x7FF 0x3FF 0x5FF 0x1FF), 없으면 0x3FF */
+{
+    static const int cand[4] = { 0x7FF, 0x3FF, 0x5FF, 0x1FF };
+    for (int i = 0; i < 4; i++) if (x->avram[cand[i]] & 0x20) return cand[i];
+    return 0x3FF;
+}
+static int vpos_now(const X1 *x) { return (int)((uint64_t)x->frame_pos * X1_LINES / X1_FRAME_CYCLES); }
+/* 일반 모드의 PCG 접근은 빔이 훑는 칸·줄에 걸림 (MAME get_pcg_addr): 가로 칸 = 줄 안 위치 * (R0+1) / 줄 길이 */
+static int beam_cell(const X1 *x, int ysz)
+{
+    int cols = x->crtc[1] ? x->crtc[1] : 80;
+    int lc = (int)((uint64_t)x->frame_pos * X1_LINES % X1_FRAME_CYCLES);        /* 줄 안 위치 (0 ~ FRAME_CYCLES-1) */
+    int hbeam = (int)((uint64_t)lc * (x->crtc[0] + 1) / X1_FRAME_CYCLES);
+    int vbeam = vpos_now(x) / ysz;
+    return (hbeam + vbeam * cols + (((x->crtc[12] << 8) & 0x3F00) | x->crtc[13])) & 0x7FF;
+}
+static uint8_t pcg_read(X1 *x, uint16_t port)
+{
+    int addr = (port & 0x300) >> 8;
+    int ysz = (x->crtc[9] + 1) < 8 ? (x->crtc[9] + 1) : 8; if (ysz < 1) ysz = 1;
+    int cell = beam_cell(x, ysz);
+    int idx = x->tvram[cell] * 8 + (vpos_now(x) & (ysz - 1));
+    if (addr == 0) return x->ank8[idx & 0x7FF];
+    return x->pcg[addr - 1][idx & 0x7FF];
+}
+static void pcg_write(X1 *x, uint16_t port, uint8_t v)
+{
+    int addr = (port & 0x300) >> 8;
+    if (addr == 0) return;
+    int idx;
+    if (x->scrn & 0x20) idx = x->tvram[pcg_cell(x)] * 8 + ((port & 0xE) >> 1);        /* 고속 모드: 줄은 포트 주소 */
+    else {
+        int ys = x->crtc[9] + 1; ys = ys > 8 ? ys - 8 : ys; if (ys < 1) ys = 1;
+        idx = x->tvram[beam_cell(x, ys)] * 8 + (vpos_now(x) & (ys - 1));
+    }
+    x->pcg[addr - 1][idx & 0x7FF] = v;
+}
+static void vram_write(X1 *x, uint16_t port, uint8_t v)
+{
+    if (port < 0x3000) x->avram[port & 0x7FF] = v;
+    else if (port < 0x4000) { if (x->model == X1_MODEL_TURBO && (port & 0x800)) x->kvram[port & 0x7FF] = v; else x->tvram[port & 0x7FF] = v; }
+    else x->gram[(x->scrn >> 4) & 1][(port - 0x4000) >> 14][port & 0x3FFF] = v;
+}
+static uint8_t vram_read(const X1 *x, uint16_t port)
+{
+    if (port < 0x3000) return x->avram[port & 0x7FF];
+    if (port < 0x4000) return (x->model == X1_MODEL_TURBO && (port & 0x800)) ? x->kvram[port & 0x7FF] : x->tvram[port & 0x7FF];
+    return x->gram[(x->scrn >> 4) & 1][(port - 0x4000) >> 14][port & 0x3FFF];
+}
+/* 확장 그래픽 쓰기 (8255 포트 C bit5 1→0 뒤): 어떤 포트든 쓰기가 그래픽 면에 가고, 면 선택은 포트 주소 범위 (MAME ex_gfxram_w) */
+static void ex_gfx_write(X1 *x, uint16_t port, uint8_t v)
+{
+    int mask = port < 0x4000 ? 7 : port < 0x8000 ? 6 : port < 0xC000 ? 5 : 3, b = (x->scrn >> 4) & 1;
+    if (mask & 1) x->gram[b][0][port & 0x3FFF] = v;
+    if (mask & 2) x->gram[b][1][port & 0x3FFF] = v;
+    if (mask & 4) x->gram[b][2][port & 0x3FFF] = v;
+}
+
+/* ------------------------------------------------------------------ 8255 (1A00~1A03) */
+static uint8_t ppi_portb(X1 *x)
+{
+    int vpos = vpos_now(x), rows = x->crtc[9] + 1;
+    int vblank_line = x->crtc[6] * rows, vsync_line = x->crtc[7] * rows;
+    uint8_t v = (uint8_t)(x->ram_bank | x->sub_obf | (vpos < vsync_line ? 0x00 : 0x04) | (vpos < vblank_line ? 0x80 : 0x00));
+    v |= 0x01;
+    if (x->cmt_test) { x->cmt_test = 0; v &= (uint8_t)~0x01; }
+    return v;
+}
+static void ppi_portc(X1 *x, uint8_t v)
+{
+    x->hres320 = v & 0x40;
+    if (!(v & 0x20) && (x->io_switch & 0x20)) x->ex_io = 1;     /* PC5 1→0: 확장 그래픽 쓰기 모드 */
+    x->io_switch = v & 0x20;
+    x->io_sys = v;
+}
+static uint8_t ppi_read(X1 *x, int reg)
+{
+    switch (reg & 3) {
+    case 0: return 0xFF;
+    case 1: return ppi_portb(x);
+    case 2: return (uint8_t)((x->io_sys & 0x9F) | x->hres320 | (~x->io_switch & 0xFF));
+    default: return x->ppi_ctrl;
+    }
+}
+static void ppi_write(X1 *x, int reg, uint8_t v)
+{
+    switch (reg & 3) {
+    case 2: ppi_portc(x, v); break;
+    case 3:
+        if (v & 0x80) { x->ppi_ctrl = v; ppi_portc(x, 0); }
+        else {
+            int bit = (v >> 1) & 7;
+            uint8_t c = x->io_sys;
+            if (v & 1) c |= (uint8_t)(1u << bit); else c &= (uint8_t)~(1u << bit);
+            ppi_portc(x, c);
+        }
+        break;
+    default: break;
+    }
+}
+
+/* ------------------------------------------------------------------ PSG (1B00 데이터, 1C00 주소) */
+static uint8_t psg_data_read(X1 *x)
+{
+    int r = x->psg_sel & 15;
+    if (r == 14) return (uint8_t)~x->joy;                   /* 포트 A 입력: 조이스틱 (눌림 = 0) */
+    return x->psg_reg[r];
+}
+static void psg_data_write(X1 *x, uint8_t v)
+{
+    int r = x->psg_sel & 15;
+    x->psg_reg[r] = v;
+    if (r < 14) { psg_sync(&x->psg, x->cpu.cycles); psg_write(&x->psg, (uint8_t)r, v); }
+}
+
+/* ------------------------------------------------------------------ 메모리·I/O 콜백 */
+static uint8_t cb_mem_read(void *ctx, uint16_t a)
+{
+    X1 *x = (X1 *)ctx;
+    if (a < 0x8000 && x->ram_bank == 0) return x->ipl[a];
+    return x->ram[a];
+}
+static void cb_mem_write(void *ctx, uint16_t a, uint8_t v)
+{
+    X1 *x = (X1 *)ctx;
+    x->ram[a] = v;
+    if (x->on_mem_write) x->on_mem_write(x->on_mem_user, a, v, x->cpu.pc);
+}
+static uint8_t io_read_normal(X1 *x, uint16_t port)
+{
+    if ((port & 0xFFF8) == 0x0FF8) return fdc_read(x, port & 7);
+    if (port >= 0x2000) return vram_read(x, port);
+    switch (port >> 8) {
+    case 0x14: case 0x15: case 0x16: case 0x17: return pcg_read(x, port);
+    case 0x19: return sub_read(x);
+    case 0x1A: return ppi_read(x, port & 3);
+    case 0x1B: return psg_data_read(x);
+    case 0x1F:
+        if ((port & 0xFC) == 0xA0 || (port & 0xFC) == 0xA8) return ctc_read(x, port & 3);
+        if (x->model == X1_MODEL_TURBO && (port & 0xFF) == 0xF0) return 0xFF;        /* turbo DIP 스위치 */
+        return 0;
+    default: return 0;
+    }
+}
+static uint8_t cb_io_read(void *ctx, uint16_t port)
+{
+    X1 *x = (X1 *)ctx;
+    x->ex_io = 0;                                           /* 어떤 I/O 읽기든 확장 쓰기 모드 해제 */
+    uint8_t v = io_read_normal(x, port);
+    if (x->on_io) x->on_io(x->on_io_user, 0, port, v);
+    return v;
+}
+static void cb_io_write(void *ctx, uint16_t port, uint8_t v)
+{
+    X1 *x = (X1 *)ctx;
+    if (x->on_io) x->on_io(x->on_io_user, 1, port, v);
+    if (x->ex_io) { ex_gfx_write(x, port, v); return; }
+    if ((port & 0xFFF8) == 0x0FF8) { fdc_write(x, port & 7, v); return; }
+    if (port >= 0x2000) { vram_write(x, port, v); return; }
+    switch (port >> 8) {
+    case 0x10: x->pal[0] = v; break;
+    case 0x11: x->pal[1] = v; break;
+    case 0x12: x->pal[2] = v; break;
+    case 0x13: x->pri = v; break;
+    case 0x14: case 0x15: case 0x16: case 0x17: pcg_write(x, port, v); break;
+    case 0x18: if (port == 0x1800) x->crtc_idx = v & 31; else if (port == 0x1801) x->crtc[x->crtc_idx & 31] = v; break;
+    case 0x19: sub_write(x, v); break;
+    case 0x1A: ppi_write(x, port & 3, v); break;
+    case 0x1B: psg_data_write(x, v); break;
+    case 0x1C: x->psg_sel = v & 15; break;
+    case 0x1D: x->ram_bank = 0; break;
+    case 0x1E: x->ram_bank = 0x10; break;
+    case 0x1F:
+        if ((port & 0xFC) == 0xA0 || (port & 0xFC) == 0xA8) ctc_write(x, port & 3, v);
+        else if (x->model == X1_MODEL_TURBO && (port & 0xF0) == 0xD0) x->scrn = v;
+        break;
+    default: break;
+    }
+}
+
+/* ------------------------------------------------------------------ 공개 */
+void x1_init(X1 *x, int model)
+{
+    memset(x, 0, sizeof *x);
+    x->model = (uint8_t)model;
+    memset(x->ipl, 0xFF, sizeof x->ipl);
+    z80_init(&x->cpu);
+    x->cpu.ctx = x;
+    x->cpu.mem_read = cb_mem_read;
+    x->cpu.mem_write = cb_mem_write;
+    x->cpu.io_read = cb_io_read;
+    x->cpu.io_write = cb_io_write;
+    x->cpu.m1_wait = 0;
+    x->cpu.int_hold = 1;
+    x1_set_time(x, 2026, 11, 19, 4, 12, 0, 0);
+    x1_reset(x);
+}
+
+int x1_load_rom(X1 *x, int which, const uint8_t *data, size_t size)
+{
+    if (which == 0 && (size == 0x1000 || size == 0x8000)) { memset(x->ipl, 0xFF, sizeof x->ipl); memcpy(x->ipl, data, size); x->roms_loaded |= 1; return 1; }
+    if (which == 1 && size == sizeof x->ank8) { memcpy(x->ank8, data, size); x->roms_loaded |= 2; return 1; }
+    if (which == 2 && size == sizeof x->ank16) { memcpy(x->ank16, data, size); x->roms_loaded |= 4; return 1; }
+    return 0;
+}
+
+void x1_reset(X1 *x)
+{
+    memset(x->ram, 0, sizeof x->ram);
+    memset(x->avram, 0, sizeof x->avram); memset(x->tvram, 0, sizeof x->tvram); memset(x->kvram, 0, sizeof x->kvram);
+    memset(x->gram, 0, sizeof x->gram); memset(x->pcg, 0, sizeof x->pcg);
+    x->ram_bank = 0; x->ex_io = 0;
+    memset(x->crtc, 0, sizeof x->crtc); x->crtc_idx = 0;
+    memset(x->pal, 0, sizeof x->pal); x->pri = 0; x->scrn = 0;
+    x->ppi_ctrl = x->io_sys = x->io_switch = x->hres320 = 0;
+    x->psg_sel = 0; memset(x->psg_reg, 0, sizeof x->psg_reg);
+    x->sub_cmd = 0; memset(x->sub_val, 0, sizeof x->sub_val); x->sub_len = x->sub_ptr = 0; x->sub_obf = 0x20; x->sub_ki = 0;
+    x->key_vec = 0; x->key_code = 0; x->key_mod = 0; memset(x->gamekey, 0, sizeof x->gamekey);
+    x->cmt_cmd = 0; x->cmt_test = 0; x->cmt_motor = 0;
+    memset(x->ctc, 0, sizeof x->ctc); x->ctc_vec = 0; x->irq_pend = 0; x->irq_cur = -1;
+    x->fdc_trk = x->fdc_sec = x->fdc_cmd = x->fdc_data = x->fdc_stat = x->fdc_drv = x->fdc_side = x->fdc_motor = 0;
+    memset(x->fdc_cyl, 0, sizeof x->fdc_cyl); x->fdc_n = x->fdc_i = x->fdc_mode = x->fdc_multi = 0; x->fdc_idx = 0; x->fdc_dir = 1; x->fdc_last = 0;
+    x->frame_count = 0; x->frame_pos = 0;
+    z80_reset(&x->cpu);
+    x->cpu.int_hold = 1;
+    x->cpu.int_vec = 0xFF;
+    psg_reset(&x->psg, x->cpu.cycles);
+    psg_set_clock(&x->psg, X1_CPU_HZ);
+}
+
+int x1_step(X1 *x)
+{
+    int c = z80_step(&x->cpu);
+    x->frame_pos += (uint32_t)c;
+    ctc_advance(x, c);
+    if (x->frame_pos >= X1_FRAME_CYCLES) { x->frame_pos -= X1_FRAME_CYCLES; x->frame_count++; }
+    irq_update(x);
+    return c;
+}
+
+void x1_run_frame(X1 *x)
+{
+    uint64_t target = x->frame_count + 1;
+    while (x->frame_count < target) x1_step(x);
+}
