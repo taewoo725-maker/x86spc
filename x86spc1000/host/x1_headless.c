@@ -29,7 +29,12 @@ static void on_io(void *u, int w, uint16_t port, uint8_t v)
     if (fdc_only && (port & 0xFFF8) != 0x0FF8) return;
     if (getenv("X1NZ") && w && v == 0) return;                  /* X1NZ=1: 0 쓰기는 건너뜀 */
     if (io_hlo >= 0 && ((int)(port >> 8) < io_hlo || (int)(port >> 8) > io_hhi)) return;
-    if (io_count < io_limit) { printf("  io %s %04X %02X pc=%04X f=%llu\n", w ? "W" : "R", port, v, x->cpu.pc, (unsigned long long)x->frame_count); io_count++; }
+    if (io_count < io_limit) {
+        int line = (int)((uint64_t)x->frame_pos * 256u / x->cpl256);
+        int col = (int)(((uint64_t)x->frame_pos * 256u % x->cpl256) * (uint64_t)((x->crtc[0] ? x->crtc[0] : 0x6F) + 1) / x->cpl256);
+        printf("  io %s %04X %02X pc=%04X f=%llu line=%d col=%d\n", w ? "W" : "R", port, v, x->cpu.pc, (unsigned long long)x->frame_count, line, col);
+        io_count++;
+    }
 }
 
 static void dump_text(const X1 *x)
@@ -91,6 +96,7 @@ int main(int argc, char **argv)
         x1_run_frame(&x);
     }
     printf("frames=%d pc=%04X sp=%04X ram_bank=%02X iff1=%d im=%d key_vec=%02X ctc_vec=%02X pend=%02X\n", frames, x.cpu.pc, x.cpu.sp.w, x.ram_bank, x.cpu.iff1, x.cpu.im, x.key_vec, x.ctc_vec, x.irq_pend);
+    printf("timing: hres320=%d io_sys=%02X cpl=%.2f frame_len=%u scrn=%02X\n", x.hres320 != 0, x.io_sys, x.cpl256 / 256.0, x.frame_len, x.scrn);
     printf("crtc:"); for (int i = 0; i < 16; i++) printf(" %02X", x.crtc[i]); printf("\n");
     printf("pal B/R/G=%02X/%02X/%02X pri=%02X fdc: cmd=%02X trk=%02X sec=%02X stat=%02X cyl0=%d\n", x.pal[0], x.pal[1], x.pal[2], x.pri, x.fdc_cmd, x.fdc_trk, x.fdc_sec, x.fdc_stat, x.fdc_cyl[0]);
     dump_text(&x);

@@ -311,7 +311,9 @@ static void timing_update(X1 *x)
 {
     int r0 = x->crtc[0] ? x->crtc[0] : 0x6F;                                         /* 가로 전체 문자 수 - 1 */
     int vt = x->crtc[0] ? (x->crtc[4] + 1) * (x->crtc[9] + 1) + x->crtc[5] : 258;     /* 세로 전체 줄 수 (아직 안 정해졌으면 기본) */
-    uint64_t clk_div = x->hres320 ? 48u : 24u;
+    /* 수평 주파수는 늘 15.7 kHz(한 줄 62.6 µs): 80열(R0 = 0x6F, 112문자)은 문자 클럭 1.79 MHz, 40열(R0 = 0x37, 56문자)은 0.895 MHz.
+     * MAME 처럼 8255 포트 C bit6 으로 정하면 1942 가 R0 = 0x6F 인 채 bit6 을 켜 둬 한 줄이 두 배로 길어져 PCG 쓰기 루프(한 줄 시간에 맞춘 것)가 어긋남 → R0 로 정함 */
+    uint64_t clk_div = (r0 + 1) < 80 ? 48u : 24u;
     uint64_t cpl = (uint64_t)(r0 + 1) * X1_CPU_HZ * 256u * clk_div / 42954545u;
     if (cpl < 256u * 100u) cpl = 256u * 100u;
     x->cpl256 = (uint32_t)cpl;
