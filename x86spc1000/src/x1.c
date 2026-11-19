@@ -482,7 +482,7 @@ static void psg_data_write(X1 *x, uint8_t v)
 /* ------------------------------------------------------------------ Z80 DMA (turbo) */
 static uint8_t cb_mem_read(void *ctx, uint16_t a);
 static void cb_mem_write(void *ctx, uint16_t a, uint8_t v);
-enum { DF_A_LO = 1, DF_A_HI, DF_LEN_LO, DF_LEN_HI, DF_B_LO, DF_B_HI, DF_TIMING_A, DF_TIMING_B, DF_MASK, DF_MATCH, DF_INTCTL, DF_PULSE, DF_VECTOR };
+enum { DF_READMASK = 20, DF_A_LO = 1, DF_A_HI, DF_LEN_LO, DF_LEN_HI, DF_B_LO, DF_B_HI, DF_TIMING_A, DF_TIMING_B, DF_MASK, DF_MATCH, DF_INTCTL, DF_PULSE, DF_VECTOR };
 static uint8_t io_read_normal(X1 *x, uint16_t port);
 static void io_write_normal(X1 *x, uint16_t port, uint8_t v);
 static void dma_write(X1 *x, uint8_t b)
@@ -536,8 +536,9 @@ static void dma_write(X1 *x, uint8_t b)
         switch (b) {
         case 0x83: d->enabled = 0; break;                    /* DMA 끔 */
         case 0x87: d->enabled = 1; break;                    /* DMA 켬 */
-        case 0xCF: d->a_cur = d->a_addr; d->b_cur = d->b_addr; d->cnt = d->len; break;   /* LOAD */
+        case 0xCF: d->a_cur = d->a_addr; d->b_cur = d->b_addr; d->cnt = 0; break;   /* LOAD (바이트 카운터를 0 으로) */
         case 0xC3: d->enabled = 0; break;                    /* 리셋 */
+        case 0xBB: d->follow[d->nfollow++] = DF_READMASK; break;   /* 읽기 마스크 지정: 다음 바이트가 마스크 (레지스터가 아님) */
         case 0xD3: break;                                    /* 계속 */
         default: break;
         }
@@ -568,7 +569,11 @@ static void dma_run(X1 *x)
         if (d->a_mode == 1) d->a_cur++; else if (d->a_mode == 0) d->a_cur--;
         if (d->b_mode == 1) d->b_cur++; else if (d->b_mode == 0) d->b_cur--;
         n++;
-        if (d->cnt-- == 0) { d->enabled = 0; if (d->int_en && d->int_end) x->irq_pend |= irq_bit[5]; break; }        /* 블록 길이 + 1 바이트를 옮기고 끝 (+ 블록 끝 인터럽트) */
+        {   /* 블록 길이가 N(≠0)이면 N + 1 바이트를 옮기고 끝(+ 블록 끝 인터럽트). **길이 0 은 개수로 끝나지 않음**: CPU 가 끌 때까지 RDY(FDC DRQ)가 있는 동안 계속 (MAME 도 같음) */
+            int fin = d->len && d->cnt == d->len;
+            d->cnt++;
+            if (fin) { d->enabled = 0; if (d->int_en && d->int_end) x->irq_pend |= irq_bit[5]; break; }
+        }
         x->cpu.extra += 4;                                   /* 버스를 쓰는 시간 (대략) */
     }
 }
