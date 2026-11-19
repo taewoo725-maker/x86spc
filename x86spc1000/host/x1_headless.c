@@ -8,6 +8,7 @@
  *   --io N  : 처음 N 개 I/O 접근 출력,  --fdc : FDC 접근(0FF8~0FFF)만 출력,  --key : X1 글자 코드(16진)를 그 프레임에 눌러 HOLD 프레임 유지
  */
 #include "../src/x1.h"
+#include "../src/x1vid.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -97,16 +98,13 @@ int main(int argc, char **argv)
         }
         printf("\n");
     }
-    if (ppm) {                                                  /* 그래픽 면만 (청·적·녹 → RGB) 640x200 간이 덤프 */
+    if (ppm) {                                                  /* 화면 전체(텍스트+그래픽, 640x400) PPM */
+        static uint32_t fb[X1_FB_W * X1_FB_H];
+        x1_render(&x, fb);
         FILE *f = fopen(ppm, "wb");
         if (f) {
-            fprintf(f, "P6\n640 200\n255\n");
-            for (int y = 0; y < 200; y++)
-                for (int xx = 0; xx < 640; xx++) {
-                    int off = (xx >> 3) + (y & 7) * 0x800 + (y >> 3) * 80, m = 0x80 >> (xx & 7);
-                    int bb = x.gram[0][0][off & 0x3FFF] & m, rr = x.gram[0][1][off & 0x3FFF] & m, gg = x.gram[0][2][off & 0x3FFF] & m;
-                    fputc(rr ? 255 : 0, f); fputc(gg ? 255 : 0, f); fputc(bb ? 255 : 0, f);
-                }
+            fprintf(f, "P6\n%d %d\n255\n", X1_FB_W, X1_FB_H);
+            for (int i = 0; i < X1_FB_W * X1_FB_H; i++) { fputc((fb[i] >> 16) & 255, f); fputc((fb[i] >> 8) & 255, f); fputc(fb[i] & 255, f); }
             fclose(f);
         }
     }

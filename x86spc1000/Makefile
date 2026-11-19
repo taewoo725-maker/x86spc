@@ -61,8 +61,8 @@ build/spc15run: src/z80.c src/spc1500.c src/spcfdd.c src/spc1500vid.c src/spc150
 	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/spc1500.c src/spcfdd.c src/spc1500vid.c src/spc1500key.c src/psg.c host/spc1500_headless.c
 
 # X1 / X1 turbo 헤드리스 부팅 시험기 (docs/10): ./build/x1run --ipl ipl.rom [--disk a.d88] [--frames N] [--turbo]
-build/x1run: src/z80.c src/x1.c src/psg.c host/x1_headless.c src/x1.h src/psg.h src/z80.h | build
-	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/x1.c src/psg.c host/x1_headless.c
+build/x1run: src/z80.c src/x1.c src/x1vid.c src/psg.c host/x1_headless.c src/x1.h src/x1vid.h src/psg.h src/z80.h | build
+	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/x1.c src/x1vid.c src/psg.c host/x1_headless.c
 
 # SPC-1500 키 매트릭스 스캔 (BASIC 프롬프트에서 모든 키를 눌러 봄, ROM 필요)
 build/spc15key: src/z80.c src/spc1500.c src/spcfdd.c src/psg.c host/spc1500_keyscan.c src/spc1500.h | build
