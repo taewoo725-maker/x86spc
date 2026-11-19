@@ -59,7 +59,7 @@ static const KmKey *km_k_tab = km_tab1000;
 static int km_n = (int)(sizeof km_tab1000 / sizeof km_tab1000[0]);
 #define KM_N km_n
 static int km_sel, km_cap, km_ask_key = -1;
-static int km_is1500(void) { return M->spc_on == 2; }
+static int km_is1500(void) { return M->spc_on >= 2; }     /* X1 도 SPC-1500 과 같은 가상 매트릭스라 같은 바꾼 키 표를 씀 */
 static void km_pick(void)                              /* 지금 기종의 키보드 그림 (열 때마다·그릴 때마다) */
 {
     if (km_is1500()) { km_k_tab = km_tab1500; km_n = (int)(sizeof km_tab1500 / sizeof km_tab1500[0]); }

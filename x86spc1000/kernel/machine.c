@@ -9,6 +9,7 @@
 #include "machine.h"
 #include "../src/spcbridge.h"
 #include "../src/spcbridge15.h"
+#include "../src/x1bridge.h"
 #include <string.h>
 
 #define ROM_POOL (1024u * 1024u)
@@ -105,6 +106,40 @@ static int spc1500_machine_load(SpcFront *m, MachineRead rd, const char *name, M
     return 0;
 }
 
+/* X1 / X1 turbo: config.ini 의 Model=X1 또는 X1turbo, Rom=(IPL 4 KB 또는 32 KB) Ank8=(2 KB) Ank16=(4 KB). ROM 은 저작권 자료라 사용자가 기종 폴더에 둔다 */
+static int x1_machine_load(SpcFront *m, MachineRead rd, const char *name, MachineProfile *out, char *err, int errlen)
+{
+    char rf[128] = "", a8f[128] = "", a16f[128] = "", model[32] = "X1";
+    cfg_value(cfg, (uint32_t)strlen(cfg), "Rom", rf, sizeof rf);
+    cfg_value(cfg, (uint32_t)strlen(cfg), "Ank8", a8f, sizeof a8f);
+    cfg_value(cfg, (uint32_t)strlen(cfg), "Ank16", a16f, sizeof a16f);
+    cfg_value(cfg, (uint32_t)strlen(cfg), "Model", model, sizeof model);
+    if (!rf[0]) put(rf, sizeof rf, "ipl.rom");
+    if (!a8f[0]) put(a8f, sizeof a8f, "ank8.rom");
+    if (!a16f[0]) put(a16f, sizeof a16f, "ank16.rom");
+    int turbo = (model[2] == 't' || model[2] == 'T');
+    int np = !pool_cur;
+    uint8_t *buf = rom_pools[np];
+    uint8_t *ipl = buf, *k8 = buf + 0x10000, *k16 = buf + 0x20000;
+    uint32_t ni = 0, n8 = 0, n16 = 0;
+    if (spc_read(rd, name, rf, ipl, 0x8001, &ni)) { err[0] = 0; put(err, errlen, "missing ROM "); put(err, errlen, rf); return -1; }
+    if (ni != 0x1000 && ni != 0x8000) { err[0] = 0; put(err, errlen, "bad ROM size "); put(err, errlen, rf); return -1; }
+    if (spc_read(rd, name, a8f, k8, 0x801, &n8)) n8 = 0;            /* ANK 글꼴은 없어도 켜짐 (글자만 비어 보임) */
+    if (spc_read(rd, name, a16f, k16, 0x1001, &n16)) n16 = 0;
+    m->spc_on = 0;
+    s15b_off();
+    if (!x1b_setup(m, turbo, ipl, ni, n8 ? k8 : 0, n8, n16 ? k16 : 0, n16)) { err[0] = 0; put(err, errlen, "bad X1 ROM"); return -1; }
+    pool_cur = np;
+    if (out) {
+        static MachineProfile sp;
+        memset(&sp, 0, sizeof sp);
+        put(sp.id, sizeof sp.id, name); put(sp.model, sizeof sp.model, turbo ? "X1turbo" : "X1"); put(sp.manufacturer, sizeof sp.manufacturer, "Sharp");
+        sp.z80_hz = 4000000;
+        *out = sp;
+    }
+    return 0;
+}
+
 static int spc_machine_load(SpcFront *m, MachineRead rd, const char *name, MachineProfile *out, char *err, int errlen)
 {
     char romf[128] = "", fontf[128] = "", model[32] = "SPC-1000";
@@ -112,6 +147,7 @@ static int spc_machine_load(SpcFront *m, MachineRead rd, const char *name, Machi
     cfg_value(cfg, (uint32_t)strlen(cfg), "Font", fontf, sizeof fontf);
     cfg_value(cfg, (uint32_t)strlen(cfg), "Model", model, sizeof model);
     if (!strncmp(model, "SPC-1500", 8)) return spc1500_machine_load(m, rd, name, out, err, errlen);
+    if (!strncmp(model, "X1", 2)) return x1_machine_load(m, rd, name, out, err, errlen);
     if (!romf[0]) { err[0] = 0; put(err, errlen, "SPC config.ini: Rom= missing"); return -1; }
     int np = !pool_cur;
     uint8_t *buf = rom_pools[np];
@@ -178,6 +214,12 @@ int machine_check(MachineRead rd, const char *name, char *miss, int misslen)
         uint32_t sz = 0;
         char model[32] = "";
         cfg_value(ccfg, n, "Model", model, sizeof model);
+        if (!strncmp(model, "X1", 2)) {                        /* X1: IPL ROM 하나만 있으면 켤 수 있음 (ANK 글꼴은 없어도 됨) */
+            char rf[128] = "ipl.rom";
+            cfg_value(ccfg, n, "Rom", rf, sizeof rf);
+            if (spc_read(rd, name, rf, probe, sizeof probe, &sz)) { put(miss, misslen, rf); return 1; }
+            return 0;
+        }
         if (!strncmp(model, "SPC-1500", 8)) {                  /* ROM 6개가 모두 있어야 켤 수 있음 */
             char names[6][128];
             spc1500_names(ccfg, n, names);

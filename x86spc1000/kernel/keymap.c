@@ -240,13 +240,20 @@ static void spc15_layout(void)
         {0x3A,2,0},{0x1D,0,2},{0x9D,0,2},{0x38,0,6},{0x46,0,4},{0xB8,9,0},                                              /* Caps, Ctrl, Graph(Alt), Break(ScrollLock), 한글(RAlt·한/영) */
     };
     for (size_t i = 0; i < sizeof m / sizeof m[0]; i++) set1(m[i].sc, (SpcKey)K(m[i].row, m[i].bit));
+    if (spc_mode == 3) {                                                                   /* X1: 숫자패드는 행 10·11 (x1bridge.c 가 읽음) */
+        static const struct { uint8_t sc; int8_t row, bit; } pad[] = {
+            {0x47,10,7},{0x4B,10,6},{0x4F,10,5},{0x48,10,4},{0x50,10,3},{0x49,10,2},{0x4D,10,1},{0x51,10,0},                   /* 7 4 1 8 2 9 6 3 */
+            {0x52,11,0},{0x53,11,1},{0x4A,11,2},{0x4E,11,3},{0x37,11,4},{0xB5,11,5},{0x4C,11,7},                               /* 0 . - + * / 5 */
+        };
+        for (size_t i = 0; i < sizeof pad / sizeof pad[0]; i++) set1(pad[i].sc, (SpcKey)K(pad[i].row, pad[i].bit));
+    }
 }
 
 void keymap_init(KeyState *ks)
 {
     memset(ks, 0, sizeof *ks);
     for (int i = 0; i < 256; i++) { table[i][0] = table[i][1] = (SpcKey)NONE; alt_table[i] = (SpcKey)NONE; }
-    if (spc_mode == 2) { spc15_layout(); apply_remap(); return; }   /* x86spc1000: SPC-1500 */
+    if (spc_mode >= 2) { spc15_layout(); apply_remap(); return; }   /* x86spc1000: SPC-1500 (3 = X1: 같은 가상 매트릭스 + 숫자패드 행 10·11) */
     if (spc_mode) { spc_layout(); apply_remap(); return; }   /* x86spc1000 */
 
     /* 숫자 줄: 1~0과 Shift 기호 (PC 미국식 → MSX 일본식) */

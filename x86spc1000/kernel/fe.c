@@ -17,6 +17,7 @@
 #include "../src/spcwav.h"                              /* x86spc1000: WAV 카세트 */
 #include "../src/spcbridge.h"                         /* x86spc1000: 디스크 카드 연결 */
 #include "../src/d88.h"                               /* x86spc1000: D88 → 원시 섹터 이미지 */
+#include "../src/x1bridge.h"
 #include "../src/spcbridge15.h"                       /* x86spc1000: SPC-1500 화면(640x400 RGB)을 줄 단위로 가져옴 */
 #include "diag.h"
 #include "input.h"
@@ -177,7 +178,7 @@ static uint32_t disk_size[2];
 static char disk_path[2][FE_PATH_MAX], disk_name[2][64];
 static int disk_wp[2];
 static int disk_d88[2];                        /* SPC: D88 에서 변환해 넣은 디스크 — 원시 이미지로 바꿨으므로 파일에 되쓰지 않고 항상 쓰기 방지 */
-static int disk_ro(int d) { return disk_wp[d] || disk_d88[d]; }
+static int disk_ro(int d) { return disk_wp[d] || (disk_d88[d] && disk_d88[d] != 3); }   /* 3 = X1 의 D88 그대로 (쓰기 가능) */
 static uint32_t disk_due[2];
 static int disk_drives(void);
 static int disk_ok(void);                               /* 디스크 드라이브가 있는 기종인가 (MSX FDC 또는 SPC 디스크 카드) */
@@ -1884,7 +1885,7 @@ static void draw_spc1500(void)
         int sy = (int)((uint64_t)r * 400 / oh);
         if (sy != last_sy) {
             last_sy = sy;
-            s15b_row(sy, src_line);
+            if (x1b_on()) x1b_row(sy, src_line); else s15b_row(sy, src_line);
             for (int i = 0; i < 640; i++) {
                 uint32_t c = src_line[i];
                 uint8_t r8 = (uint8_t)(c >> 16), g8 = (uint8_t)(c >> 8), b8 = (uint8_t)c;
@@ -2361,7 +2362,7 @@ static void do_action(int a)
     case A_DISKA_WP: case A_DISKB_WP: {
         int d = a == A_DISKB_WP;
         disk_wp[d] = !disk_wp[d];
-        if (M->spc_on) { disk_flush(d); if (disk_size[d]) spcbridge_disk_insert(M, d, disk_buf[d], disk_size[d], disk_ro(d)); }
+        if (M->spc_on) { disk_flush(d); if (disk_size[d]) disk_set(d, disk_size[d], disk_wp[d]); }
         settings_changed();
         break;
     }
@@ -2612,7 +2613,7 @@ static int disk_motor(void) { return M->spc_on ? spcbridge_fdd_busy(M) : 0; }
 static void disk_set(int d, uint32_t size, int wp)
 {
     if (M->spc_on) {
-        int ok = disk_d88[d] == 2 ? spcbridge_disk_insert_d88(M, d, disk_buf[d], size) : spcbridge_disk_insert(M, d, disk_buf[d], size, wp || disk_d88[d]);
+        int ok = (disk_d88[d] == 2 || disk_d88[d] == 3) ? spcbridge_disk_insert_d88(M, d, disk_buf[d], size) : spcbridge_disk_insert(M, d, disk_buf[d], size, wp || disk_d88[d]);
         if (!ok) { disk_size[d] = 0; disk_path[d][0] = disk_name[d][0] = 0; toast(T(S_LOAD_ERROR), 0); }
     }
 }
@@ -3727,14 +3728,17 @@ static void insert_disk_file(int d, const char *path, const char *name, int quie
     if (is_zip(path)) {                                 /* 4.0.34: zip 안의 첫 디스크 이미지 (바뀐 내용은 zip에 저장하지 않음). 이름은 안의 파일 이름 */
         zip_nth_req = dz_req >= 0 ? dz_req : 0;
         int want_i = zip_nth_req;
-        if (zip_read_member(path, "dsk|di1|di2|360|720", disk_buf[d], DISK_MAX, &size, zn, sizeof zn, quiet) || size % 512) size = 0;
+        if (zip_read_member(path, x1b_on() ? "d88|2d|dsk" : "dsk|di1|di2|360|720", disk_buf[d], DISK_MAX, &size, zn, sizeof zn, quiet) || (!x1b_on() && size % 512)) size = 0;
         else {
             if (zn[0]) name = zn;
             dz_total[d] = zip_nth_total; dz_idx[d] = zip_nth_total ? ((want_i % zip_nth_total) + zip_nth_total) % zip_nth_total : 0;
         }
     } else { dz_total[d] = 0; dz_idx[d] = 0; }
     int is_d88 = 0;
-    if (is_zip(path)) {
+    if (x1b_on()) {                                     /* X1: D88 은 파일 그대로(쓰기 가능, 3), 원시 2D 는 D88 로 바꿔 넣음(읽기 전용, 1) */
+        if (!is_zip(path) && (!P.read_file || P.read_file(path, disk_buf[d], DISK_MAX, &size) || size > DISK_MAX)) size = 0;
+        if (size) is_d88 = x1b_is_d88(disk_buf[d], size) ? 3 : 1;
+    } else if (is_zip(path)) {
     } else if (M->spc_on && ext_is(name, "d88", 0, 0)) {   /* SPC: D88 은 읽어서 원시 섹터 이미지로 바꿔 넣음 (되쓰기 없음 → 쓰기 방지) */
         uint32_t dn = 0;
         if (!P.scratch || !P.read_file || P.read_file(path, P.scratch, P.scratch_size, &dn) || !dn) size = 0;
@@ -4863,7 +4867,7 @@ static void km_machine(int which);                     /* fe_keyed.inc: 기종�
 static void kbd_apply(void)
 {
     keymap_spc(M->spc_on);                              /* x86spc1000 */
-    km_machine(M->spc_on == 2 ? 1 : 0);                 /* 바꾼 키는 기종마다 따로 */
+    km_machine(M->spc_on >= 2 ? 1 : 0);                 /* 바꾼 키는 기종마다 따로 */
     const uint8_t *b = ((const uint8_t *)0);
     int b2c = (b && b[0] == 0xF3 && b[1] == 0xC3) ? b[0x2C] : -1;     /* BIOS는 DI; JP xxxx로 시작 */
     const char *kl = M->prof.key_layout;
@@ -6609,7 +6613,7 @@ static void disk_flush(int d)
     if (!disk_size[d] || !disk_dirty(d)) return;
     if (M->spc_on) {                                    /* SPC: 바뀐 범위를 따로 안 재므로 이미지 전체를 저장 */
         spcbridge_disk_clean(M, d);
-        if (!disk_path[d][0] || is_zip(disk_path[d]) || disk_d88[d]) return;
+        if (!disk_path[d][0] || is_zip(disk_path[d]) || (disk_d88[d] && disk_d88[d] != 3)) return;
         if (!P.write_file || P.write_file(disk_path[d], disk_buf[d], disk_size[d])) toast(T(S_DISK_SAVE_FAIL), disk_name[d]);
         return;
     }
@@ -7566,7 +7570,7 @@ static void fe_frame_body(void)
     if (now - gap_reset >= 1000) { gap_show = gap_max; gap_max = 0; gap_reset = now; }
     pf_window(now);
     sysperf_tick(now);                                  /* 8.0.34: 시스템 보기 > 성능이 열려 있을 때만 1초마다 */
-    km_machine(M->spc_on == 2 ? 1 : 0);                 /* 기종이 바뀌었으면 바꾼 키도 그 기종 것으로 (프레임마다 확인, 같으면 바로 돌아옴) */
+    km_machine(M->spc_on >= 2 ? 1 : 0);                 /* 기종이 바뀌었으면 바꾼 키도 그 기종 것으로 (프레임마다 확인, 같으면 바로 돌아옴) */
     if (settings_dirty && (int32_t)(now - settings_due) >= 0 && !dialog && !ini_defer(now)) settings_flush();   /* 5.3.56: 연주 중이면 미룸 */
     if (M->tape && M->tape_dirty && !M->tape_motor) {   /* 테이프: 모터가 멈추고 2초 뒤 저장 */
         if (!tape_due) tape_due = now + 2000;

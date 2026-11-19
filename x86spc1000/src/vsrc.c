@@ -4,9 +4,11 @@
 /* vsrc.c - 5.2.19: 화면 소스 표 (vsrc.h) */
 #include "vsrc.h"
 #include "spcbridge15.h"
+#include "x1bridge.h"
+#include "x1bridge.h"
 
 static int vdp_present(const SpcFront *m) { (void)m; return 1; }
-static int s15_present(const SpcFront *m) { (void)m; return s15b_on(); }
+static int s15_present(const SpcFront *m) { (void)m; return s15b_on() || x1b_on(); }      /* 640x400 RGB 줄 그리기: SPC-1500 과 X1 이 같은 경로 */
 static int v9_present(const SpcFront *m) { (void)m; return 0; }
 static int v2_present(const SpcFront *m) { (void)m; return 0; }
 static int v2_active(const SpcFront *m) { (void)m; return 0; }

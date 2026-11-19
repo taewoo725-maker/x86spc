@@ -1,0 +1,251 @@
+/* 만든이: KimTaeWoo */
+/* x86spc1000 - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
+/* x1bridge.c - X1 ↔ 프런트엔드 다리. 설명은 x1bridge.h */
+#include "x1bridge.h"
+
+#include "x1.h"
+#include "x1vid.h"
+#include <string.h>
+
+static X1 g_x1;
+static int g_on;
+static uint32_t g_frame_id;
+
+/* 원시 2D 이미지를 D88 로 바꾼 것을 담는 자리 (드라이브마다, 읽기 전용). 2DD 80 트랙까지 */
+#define CONV_MAX (0x2B0u + 160u * 16u * (16u + 256u))
+static uint8_t g_conv[2][CONV_MAX];
+
+/* ------------------------------------------------------------------ 디스크 */
+int x1b_fdd_present(void) { return g_on; }
+int x1b_is_d88(const uint8_t *d, uint32_t n)
+{
+    if (n < 0x2B0 + 16) return 0;
+    uint32_t sz = (uint32_t)d[0x1C] | (uint32_t)d[0x1D] << 8 | (uint32_t)d[0x1E] << 16 | (uint32_t)d[0x1F] << 24;
+    return sz == n;
+}
+int x1b_disk_insert_d88(int d, uint8_t *data, uint32_t size)
+{
+    if (!g_on || !x1b_is_d88(data, size)) return 0;
+    x1_disk_insert(&g_x1, d & 1, data, size, 0);
+    return 1;
+}
+int x1b_disk_insert(int d, uint8_t *data, uint32_t size, int wp)
+{
+    (void)wp;
+    if (!g_on) return 0;
+    if (size == 0 || (size % 4096)) return 0;                       /* 256 B x 16 섹터 x 트랙 */
+    uint32_t tracks = size / 4096;
+    if (tracks > 160) return 0;
+    uint8_t *o = g_conv[d & 1];
+    memset(o, 0, CONV_MAX);
+    uint32_t p = 0x2B0;
+    memcpy(o, "RAW2D", 5);                                           /* 이름 */
+    o[0x1B] = 0;                                                    /* 2D */
+    for (uint32_t t = 0; t < tracks; t++) {
+        o[0x20 + 4 * t] = (uint8_t)p; o[0x21 + 4 * t] = (uint8_t)(p >> 8); o[0x22 + 4 * t] = (uint8_t)(p >> 16); o[0x23 + 4 * t] = (uint8_t)(p >> 24);
+        for (uint32_t s = 0; s < 16; s++) {
+            o[p + 0] = (uint8_t)(t >> 1); o[p + 1] = (uint8_t)(t & 1); o[p + 2] = (uint8_t)(s + 1); o[p + 3] = 1;
+            o[p + 4] = 16; o[p + 5] = 0;                            /* 트랙의 섹터 수 */
+            o[p + 14] = 0; o[p + 15] = 1;                           /* 데이터 길이 256 */
+            memcpy(o + p + 16, data + (t * 16 + s) * 256u, 256);
+            p += 16 + 256;
+        }
+    }
+    o[0x1C] = (uint8_t)p; o[0x1D] = (uint8_t)(p >> 8); o[0x1E] = (uint8_t)(p >> 16); o[0x1F] = (uint8_t)(p >> 24);
+    x1_disk_insert(&g_x1, d & 1, o, p, 1);
+    return 1;
+}
+void x1b_disk_eject(int d) { if (g_on) x1_disk_insert(&g_x1, d & 1, 0, 0, 0); }
+int x1b_disk_dirty(int d) { return g_on && g_x1.disk_dirty[d & 1] && g_x1.disk[d & 1] != g_conv[d & 1]; }
+void x1b_disk_clean(int d) { if (g_on) g_x1.disk_dirty[d & 1] = 0; }
+int x1b_fdd_busy(void)
+{
+    return g_on && g_x1.fdc_motor && g_x1.fdc_last && g_x1.cpu.cycles >= g_x1.fdc_last - 1 && g_x1.cpu.cycles - (g_x1.fdc_last - 1) < 1000000u;
+}
+
+/* ------------------------------------------------------------------ 켜기·끄기·리셋 */
+int x1b_on(void) { return g_on; }
+int x1b_model(void) { return g_x1.model; }
+void x1b_off(void) { g_on = 0; }
+uint32_t x1b_frame_id(void) { return g_frame_id; }
+void x1b_tape_insert(SpcFront *m) { m->tape_pos = 0; }              /* 카세트(.tap)는 아직 없음 */
+
+int x1b_setup(SpcFront *m, int model, const uint8_t *ipl, uint32_t ipl_n, const uint8_t *ank8, uint32_t a8_n, const uint8_t *ank16, uint32_t a16_n)
+{
+    x1_init(&g_x1, model ? X1_MODEL_TURBO : X1_MODEL_X1);
+    if (!x1_load_rom(&g_x1, 0, ipl, ipl_n)) return 0;
+    if (ank8 && a8_n) x1_load_rom(&g_x1, 1, ank8, a8_n);
+    if (ank16 && a16_n) x1_load_rom(&g_x1, 2, ank16, a16_n);
+    g_on = 1;
+    m->spc_on = 3;                                                  /* 0 = 없음, 1 = SPC-1000, 2 = SPC-1500, 3 = X1 / X1 turbo */
+    for (int i = 0; i < 8; i++) { m->rd[i] = g_x1.ram + i * 0x2000; m->wr[i] = g_x1.ram + i * 0x2000; }
+    m->cpu.ctx = m;
+    x1b_reset(m);
+    return 1;
+}
+
+void x1b_reset(SpcFront *m)
+{
+    x1_reset(&g_x1);
+    VDP *v = &m->vdp;
+    memset(v->fb, 0, sizeof v->fb);
+    v->lines = 192;
+    v->reg[7] = 1;
+    g_frame_id++;
+}
+
+/* ------------------------------------------------------------------ 키보드: 가상 매트릭스(눌림 = 0) → X1 키 코드 */
+typedef struct { int8_t row, bit; uint8_t lo, hi; } KeyCh;
+static const KeyCh kCh[] = {
+    {1,7,'1','!'},{2,7,'2','@'},{3,7,'3','#'},{4,7,'4','$'},{5,7,'5','%'},{6,7,'6','^'},{7,7,'7','&'},{8,7,'8','*'},{9,7,'9','('},{9,3,'0',')'},
+    {9,2,'-','_'},{1,0,'=','+'},
+    {1,6,'q','Q'},{2,6,'w','W'},{3,6,'e','E'},{4,6,'r','R'},{5,6,'t','T'},{6,6,'y','Y'},{7,6,'u','U'},{8,6,'i','I'},{9,6,'o','O'},{7,3,'p','P'},
+    {1,5,'a','A'},{2,5,'s','S'},{3,5,'d','D'},{4,5,'f','F'},{5,5,'g','G'},{6,5,'h','H'},{7,5,'j','J'},{8,5,'k','K'},{9,5,'l','L'},
+    {2,2,'z','Z'},{6,3,'x','X'},{1,4,'c','C'},{2,4,'v','V'},{3,4,'b','B'},{4,4,'n','N'},{5,4,'m','M'},
+    {6,2,'[','{'},{2,3,']','}'},{9,4,';',':'},{8,3,'\'','"'},{0,5,'\\','|'},{3,3,'`','~'},{6,4,',','<'},{7,4,'.','>'},{8,4,'/','?'},
+    {1,2,' ',' '},{1,3,0x0D,0x0D},{3,0,0x08,0x08},{3,2,0x1B,0x1B},{4,2,0x09,0x09},{4,3,0x0B,0x0B},{4,0,0x7F,0x7F},
+    {1,1,0x1C,0x1C},{2,1,0x1D,0x1D},{3,1,0x1E,0x1E},{4,1,0x1F,0x1F},                  /* → ← ↑ ↓ */
+};
+static const KeyCh kPad[] = {                                       /* 숫자패드 (행 10·11, 코드 bit8 = TEN) */
+    {10,7,'7','7'},{10,6,'4','4'},{10,5,'1','1'},{10,4,'8','8'},{10,3,'2','2'},{10,2,'9','9'},{10,1,'6','6'},{10,0,'3','3'},
+    {11,0,'0','0'},{11,1,'.','.'},{11,2,'-','-'},{11,3,'+','+'},{11,4,'*','*'},{11,5,'/','/'},{11,7,'5','5'},
+};
+static int pressed(const SpcFront *m, int r, int b) { return !(m->kbd[r] & (1u << b)); }
+
+static uint16_t g_code;                                              /* 지금 X1 에 눌러 둔 키 코드 */
+static uint8_t g_mods;
+static uint8_t g_caps_toggle, g_caps_prev;
+
+static void keys_to_x1(const SpcFront *m)
+{
+    uint8_t mods = 0;
+    int shift = pressed(m, 0, 1), ctrl = pressed(m, 0, 2), graph = pressed(m, 0, 6);
+    int caps = pressed(m, 2, 0);
+    if (caps && !g_caps_prev) g_caps_toggle ^= 1;
+    g_caps_prev = (uint8_t)caps;
+    if (ctrl) mods |= 1;
+    if (shift) mods |= 2;
+    if (g_caps_toggle) mods |= 8;
+    if (graph) mods |= 16;
+    uint16_t code = 0;
+    for (unsigned i = 0; i < sizeof kCh / sizeof kCh[0] && !code; i++) {
+        if (!pressed(m, kCh[i].row, kCh[i].bit)) continue;
+        uint8_t c = kCh[i].lo;
+        if (c >= 'a' && c <= 'z') {
+            if (ctrl) c = (uint8_t)(c & 0x1F);
+            else if (shift ^ g_caps_toggle) c = kCh[i].hi;
+        } else if (shift) c = kCh[i].hi;
+        code = c;
+    }
+    for (unsigned i = 0; i < sizeof kPad / sizeof kPad[0] && !code; i++)
+        if (pressed(m, kPad[i].row, kPad[i].bit)) code = (uint16_t)(0x100 | kPad[i].lo);
+    for (int i = 0; i < 5 && !code; i++) if (pressed(m, 5 + i, 1)) code = (uint16_t)(0x171 + i + (shift ? 5 : 0));   /* F1~F5 (Shift = F6~F10) */
+    if (mods != g_mods) { g_mods = mods; x1_set_mods(&g_x1, mods); }
+    if (code != g_code) {
+        if (g_code) x1_key(&g_x1, g_code, 0);
+        if (code) x1_key(&g_x1, code, 1);
+        g_code = code;
+    }
+    {   /* E3 게임 키 (QWEADZXC · 숫자패드 · ESC 1 - + * TAB SPACE RET). 방향키도 숫자패드 8 2 4 6 으로 겹쳐 보냄 */
+        uint8_t p0 = 0, p1 = 0, p2 = 0;
+        static const int8_t q[8][2] = { {1,6},{2,6},{3,6},{1,5},{3,5},{2,2},{6,3},{1,4} };       /* Q W E A D Z X C → bit7..0 */
+        for (int i = 0; i < 8; i++) if (pressed(m, q[i][0], q[i][1])) p0 |= (uint8_t)(0x80 >> i);
+        for (int i = 0; i < 8; i++) if (pressed(m, 10, 7 - i)) p1 |= (uint8_t)(0x80 >> i);
+        if (pressed(m, 3, 1)) p1 |= 0x10;                           /* ↑ = 8 */
+        if (pressed(m, 4, 1)) p1 |= 0x08;                           /* ↓ = 2 */
+        if (pressed(m, 2, 1)) p1 |= 0x40;                           /* ← = 4 */
+        if (pressed(m, 1, 1)) p1 |= 0x02;                           /* → = 6 */
+        if (pressed(m, 3, 2)) p2 |= 0x80;
+        if (pressed(m, 1, 7)) p2 |= 0x40;
+        if (pressed(m, 11, 2)) p2 |= 0x20;
+        if (pressed(m, 11, 3)) p2 |= 0x10;
+        if (pressed(m, 11, 4)) p2 |= 0x08;
+        if (pressed(m, 4, 2)) p2 |= 0x04;
+        if (pressed(m, 1, 2)) p2 |= 0x02;
+        if (pressed(m, 1, 3)) p2 |= 0x01;
+        g_x1.gamekey[0] = p0; g_x1.gamekey[1] = p1; g_x1.gamekey[2] = p2;
+    }
+}
+
+/* ------------------------------------------------------------------ 한 프레임 */
+void x1b_run_frame(SpcFront *m)
+{
+    keys_to_x1(m);
+    {   /* 조이스틱(비트 0 위 1 아래 2 왼쪽 3 오른쪽 4 A 5 B) → PSG 포트 A (눌림 = 1: 0 위 1 아래 2 왼쪽 3 오른쪽 5 단추1 6 단추2) */
+        uint8_t j = (uint8_t)(m->joy[0] | m->joy[1]), v = 0;
+        if (j & 1)  v |= 0x01;
+        if (j & 2)  v |= 0x02;
+        if (j & 4)  v |= 0x04;
+        if (j & 8)  v |= 0x08;
+        if (j & 16) v |= 0x20;
+        if (j & 32) v |= 0x40;
+        g_x1.joy = v;
+    }
+    g_x1.psg.vol_tone = (uint8_t)m->ch_vol[SPC_CH_PSG];
+    g_x1.psg.buf_n = 0;
+    x1_run_frame(&g_x1);
+    psg_sync(&g_x1.psg, g_x1.cpu.cycles);
+    {   /* 소리 → 프런트엔드 믹서 (SPC-1500 다리와 같은 규칙) */
+        int n = g_x1.psg.buf_n < PSG_FRAME_MAX ? g_x1.psg.buf_n : PSG_FRAME_MAX;
+        int p = m->stereo ? m->pan[SPC_CH_PSG] : 0;
+        if (p > 100) p = 100;
+        if (p < -100) p = -100;
+        int gl = 256 * (100 - (p > 0 ? p : 0)) / 100, gr = 256 * (100 + (p < 0 ? p : 0)) / 100;
+        uint32_t peak = 0;
+        for (int i = 0; i < n; i++) {
+            int32_t v = g_x1.psg.buf[i] * 1196 / 1000;
+            int32_t l = v * gl >> 8, r = v * gr >> 8;
+            m->psg.buf[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+            m->out_l[i] = (int16_t)(l > 32767 ? 32767 : l < -32768 ? -32768 : l);
+            m->out_r[i] = (int16_t)(r > 32767 ? 32767 : r < -32768 ? -32768 : r);
+            uint32_t a = (uint32_t)(v < 0 ? -v : v);
+            if (a > peak) peak = a;
+        }
+        m->psg.buf_n = n;
+        for (int c = 0; c < SPC_CH_N; c++) m->lvl[c] = 0;
+        m->psg.tone_seen = 0;
+        if (g_x1.psg.tone_seen) { m->lvl[SPC_CH_PSG] = (uint16_t)(peak > 65535 ? 65535 : peak); m->psg.tone_seen = 1; }
+        m->chip_act = g_x1.psg.tone_seen ? 1 : 0;
+        g_x1.psg.tone_seen = 0;
+    }
+    for (int l = 0; l < 11; l++) m->kbd_row_reads[l] = 0;
+    m->tape_motor = 0;
+    m->frame++;
+    m->vdp.frame++;
+    g_frame_id++;
+}
+
+void x1b_row(int y, uint32_t *line640) { x1_render_line(&g_x1, y, line640); }
+
+/* ------------------------------------------------------------------ 상태 저장: ROM·훅(구조체 끝)을 뺀 앞부분. 디스크 이미지 포인터는 지금 것 그대로 */
+int x1b_st_get(const void **p, uint32_t *n)
+{
+    if (!g_on) return 0;
+    *p = &g_x1; *n = (uint32_t)X1_STATE_SIZE;
+    return 1;
+}
+int x1b_st_put(SpcFront *m, const uint8_t *p, uint32_t n)
+{
+    if (!g_on || n != X1_STATE_SIZE) return 0;
+    Z80 keep = g_x1.cpu;
+    uint8_t *dk[4]; uint32_t dl[4]; uint8_t wp[4];
+    for (int i = 0; i < 4; i++) { dk[i] = g_x1.disk[i]; dl[i] = g_x1.disk_len[i]; wp[i] = g_x1.disk_wp[i]; }
+    memcpy(&g_x1, p, n);
+    for (int i = 0; i < 4; i++) { g_x1.disk[i] = dk[i]; g_x1.disk_len[i] = dl[i]; g_x1.disk_wp[i] = wp[i]; }
+    g_x1.cpu.ctx = keep.ctx; g_x1.cpu.rdp = keep.rdp; g_x1.cpu.wrp = keep.wrp;
+    g_x1.cpu.mem_read = keep.mem_read; g_x1.cpu.mem_write = keep.mem_write;
+    g_x1.cpu.io_read = keep.io_read; g_x1.cpu.io_write = keep.io_write;
+    for (int i = 0; i < 8; i++) { m->rd[i] = g_x1.ram + i * 0x2000; m->wr[i] = g_x1.ram + i * 0x2000; }
+    g_frame_id++;
+    return 1;
+}
+static uint32_t fnv(uint32_t h, uint32_t v) { for (int i = 0; i < 4; i++) { h ^= (v >> (8 * i)) & 0xFF; h *= 16777619u; } return h; }
+uint32_t x1b_st_ver(void)
+{
+    uint32_t h = 2166136261u;
+#define FP(v) h = fnv(h, (uint32_t)(v))
+    FP(0x1001); FP(sizeof(X1)); FP(X1_STATE_SIZE); FP(offsetof(X1, cpu)); FP(offsetof(X1, ram)); FP(offsetof(X1, gram)); FP(offsetof(X1, pcg));
+    FP(offsetof(X1, crtc)); FP(offsetof(X1, psg)); FP(offsetof(X1, ctc)); FP(offsetof(X1, fdc_trk)); FP(offsetof(X1, frame_count)); FP(sizeof(Z80));
+#undef FP
+    return h | 1u;
+}

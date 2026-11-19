@@ -5,6 +5,8 @@
 
 #include "spc1500.h"
 #include "spc1500vid.h"
+#include "x1bridge.h"
+#include "x1bridge.h"
 #include <string.h>
 
 static Spc15 g_s15;
@@ -81,6 +83,7 @@ int s15b_setup(SpcFront *m, const uint8_t *ipl, const uint8_t *basic, const uint
 {
     static uint8_t dummy;
     (void)dummy; (void)br_mem_read;
+    x1b_off();                                      /* X1 이었으면 끔 */
     spc15_init(&g_s15, g_dip);
     g_fdd15_on = 0;                                 /* 디스크 카드는 프로필(DiskCard=1)이 s15b_fdd_setup 으로 붙임 */
     if (!spc15_load_rom(&g_s15, 0, ipl, 32768) || !spc15_load_rom(&g_s15, 1, basic, 32768) || !spc15_load_rom(&g_s15, 2, font, 32768)) return 0;

@@ -3,7 +3,7 @@
 # MSX1 에뮬레이터 - 호스트 빌드 (설계서 §11 2~6단계)
 CC      ?= gcc
 CFLAGS  ?= -O2 -std=c11 -Wall -Wextra
-CORE    = src/z80.c src/spc.c src/spcfdd.c src/spcvdp.c src/spcwav.c src/mc6847.c src/spcbridge.c src/spcbridge15.c src/spc1500.c src/spc1500vid.c src/d88.c src/vdp.c src/psg.c src/spcfront.c src/spcstate.c src/vsrc.c src/media.c src/status.c host/spc_host.c kernel/font_t9.c kernel/cp949_tab.c
+CORE    = src/z80.c src/spc.c src/spcfdd.c src/spcvdp.c src/spcwav.c src/mc6847.c src/spcbridge.c src/spcbridge15.c src/spc1500.c src/spc1500vid.c src/x1.c src/x1vid.c src/x1bridge.c src/d88.c src/vdp.c src/psg.c src/spcfront.c src/spcstate.c src/vsrc.c src/media.c src/status.c host/spc_host.c kernel/font_t9.c kernel/cp949_tab.c
 # 저장소에는 DPC-200 롬이 없음 — 개인 시험 롬(tests/regress/local/machines/dpc200)이 있으면 그것으로
 PROFILE ?= $(if $(wildcard machines/DPC-200/200bios.rom),machines/DPC-200,$(if $(wildcard tests/regress/local/machines/dpc200/200bios.rom),tests/regress/local/machines/dpc200,machines/DPC-200))
 IMGPROFILE ?= machines/SPC-1000
@@ -243,7 +243,7 @@ UCC     = clang
 UFLAGS  = -target x86_64-unknown-windows -O2 -gcodeview -g -std=c11 -Wall -Wextra -ffreestanding -fshort-wchar -DFE_UEFI -DVDPK_ASM \
           -mno-red-zone -fno-stack-protector -mno-stack-arg-probe -fno-builtin-memset \
           -nostdinc -isystem $(shell $(UCC) -print-resource-dir)/include -Ikernel/include
-USRC    = src/z80.c src/spc.c src/spcfdd.c src/spcvdp.c src/spcwav.c src/mc6847.c src/spcbridge.c src/spcbridge15.c src/spc1500.c src/spc1500vid.c src/d88.c src/vdp.c src/psg.c src/spcfront.c src/spcstate.c src/vsrc.c src/media.c src/status.c kernel/fe.c kernel/diag.c kernel/smbios.c kernel/keymap.c kernel/kbdmaps.c kernel/input.c \
+USRC    = src/z80.c src/spc.c src/spcfdd.c src/spcvdp.c src/spcwav.c src/mc6847.c src/spcbridge.c src/spcbridge15.c src/spc1500.c src/spc1500vid.c src/x1.c src/x1vid.c src/x1bridge.c src/d88.c src/vdp.c src/psg.c src/spcfront.c src/spcstate.c src/vsrc.c src/media.c src/status.c kernel/fe.c kernel/diag.c kernel/smbios.c kernel/keymap.c kernel/kbdmaps.c kernel/input.c \
           kernel/hda.c kernel/machine.c kernel/usbgrow.c kernel/fat.c kernel/font_data.c kernel/icons.c kernel/icons_hd.c kernel/hidmouse.c kernel/sndlat.c kernel/sha1.c kernel/romdb.c kernel/png.c kernel/zipx.c kernel/arcx.c $(LHASRC) kernel/basictxt.c kernel/jpegw.c src/tinf_all.c kernel/libc.c kernel/libm.c kernel/font_t9.c kernel/cp949_tab.c uefi/main.c uefi/usbkbd.c uefi/usbpad.c uefi/i2cdiag.c uefi/amdedid.c uefi/amddisp.c uefi/intelhdmi.c uefi/ivbhdmi.c uefi/amdhdmi.c uefi/hdadiag.c uefi/vtd.c uefi/mpwake.c uefi/vfctdet.c kernel/hidpad.c kernel/amddet.c
 
 build/BOOTX64.EFI: build/vdpk_x64_win.obj uefi/mpwake_tramp.inc $(USRC) uefi/*.h kernel/*.h kernel/*.inc src/*.h | build
