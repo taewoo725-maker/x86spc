@@ -211,8 +211,9 @@ static void fdc_start_sector(X1 *x, int write)
     if (!d88_find(x, d, x->fdc_cyl[d], x->fdc_side, x->fdc_sec, x->fdc_trk, -1, &off, &len, id, &del) || len > (int)sizeof x->fdc_buf) {
         x->fdc_stat = 0x10; x->fdc_mode = 0; return;           /* 레코드 없음 */
     }
-    x->fdc_i = 0; x->fdc_n = len;
+    x->fdc_i = 0; x->fdc_n = len; x->fdc_lost = 0;
     x->fdc_ready = x->cpu.cycles + FDC_DELAY;               /* 명령 뒤 첫 DRQ 까지는 busy 만 (IPL 이 바로 데이터 포트를 한 번 더미로 읽음) */
+    x->fdc_slot = x->fdc_ready;
     if (write) { x->fdc_mode = 2; x->fdc_wr_off = off; x->fdc_stat = 0x03; }
     else { memcpy(x->fdc_buf, x->disk[d] + off, (size_t)len); x->fdc_mode = 1; x->fdc_stat = (uint8_t)(0x03 | (del ? 0x20 : 0)); }
 }
@@ -220,7 +221,9 @@ static void fdc_command(X1 *x, uint8_t c)
 {
     int d = x->fdc_drv & 3;
     x->fdc_cmd = c; x->fdc_mode = 0; x->fdc_multi = 0;
+    x->fdc_busy_until = 0;
     if (!(c & 0x80)) {                                      /* 타입 I */
+        int cyl0 = x->fdc_cyl[d];
         if ((c & 0xF0) == 0x00) { x->fdc_cyl[d] = 0; x->fdc_trk = 0; }
         else if ((c & 0xF0) == 0x10) { x->fdc_cyl[d] = x->fdc_data > 82 ? 82 : x->fdc_data; x->fdc_trk = x->fdc_data; }
         else {
@@ -231,6 +234,10 @@ static void fdc_command(X1 *x, uint8_t c)
             if (c & 0x10) x->fdc_trk = (uint8_t)(x->fdc_trk + dir);
         }
         fdc_type1_status(x);
+        {   /* 실제 칩은 명령 뒤 한동안 BUSY (로더가 "BUSY 가 서길" 기다리기도 함): 기본 1 ms + 이동한 트랙마다 3 ms */
+            int moved = x->fdc_cyl[d] > cyl0 ? x->fdc_cyl[d] - cyl0 : cyl0 - x->fdc_cyl[d];
+            x->fdc_busy_until = getenv("X1NOBUSY") ? 0 : x->cpu.cycles + 600u + (uint64_t)moved * 60u;   /* (시험용 환경변수) */
+        }
         return;
     }
     if ((c & 0xF0) == 0xD0) { fdc_type1_status(x); return; } /* 강제 인터럽트 */
@@ -254,6 +261,23 @@ static void fdc_command(X1 *x, uint8_t c)
     }
     x->fdc_stat = 0x10;                                      /* 트랙 읽기·쓰기(포맷)는 아직 없음 */
 }
+#define FDC_BYTE 128u                                       /* 한 바이트 시간 (MFM 250 kbps: 32 µs = 128 T-state) */
+#define FDC_LOST 6000u                                      /* DRQ 가 선 지 이만큼(T-state) 지나도 안 읽으면 그 바이트는 놓침 (에뮬레이션 시간 오차 여유 포함) */
+static void fdc_finish_sector(X1 *x);
+/* CPU 가 데이터를 안 읽는 명령(읽지 않고 BUSY 만 기다리는 로더): 실제 칩은 LOST DATA 로 처리하고 섹터 끝에서 명령을 끝냄. 읽는 쪽이 올 때 밀린 시간만큼 한꺼번에 처리 */
+static void fdc_catchup(X1 *x)
+{
+    if ((x->fdc_mode != 1 && x->fdc_mode != 3) || x->cpu.cycles < x->fdc_ready) return;
+    if (getenv("X1NOLOST")) return;   /* 시험용 */
+    while ((x->fdc_mode == 1 || x->fdc_mode == 3) && x->cpu.cycles - x->fdc_slot > FDC_LOST) {
+        x->fdc_lost = 1; x->fdc_i++; x->fdc_slot += FDC_BYTE;
+        if (x->fdc_i >= x->fdc_n) {
+            if (x->fdc_mode == 1) { x->fdc_multi = 0; x->fdc_mode = 0; x->fdc_stat = 0x04; }   /* 섹터 끝: 다중 섹터여도 여기서 끝냄 */
+            else { x->fdc_mode = 0; x->fdc_stat = 0x04; }
+            return;
+        }
+    }
+}
 static void fdc_finish_sector(X1 *x)
 {
     if (x->fdc_multi) {
@@ -267,11 +291,15 @@ static void fdc_finish_sector(X1 *x)
 static uint8_t fdc_read(X1 *x, int reg)
 {
     x->fdc_last = x->cpu.cycles + 1;
+    fdc_catchup(x);
     switch (reg) {
     case 0: {
         uint8_t s = x->fdc_stat;
         if (x->fdc_mode && x->cpu.cycles < x->fdc_ready) s = (uint8_t)(s & ~0x02);        /* 아직 DRQ 없음 */
-        if (!x->fdc_mode && !(x->fdc_cmd & 0x80)) s = (uint8_t)((s & ~0x02) | ((x->cpu.cycles % 800000) < 16000 ? 0x02 : 0));   /* 타입 I: 색인 펄스 */
+        if (!x->fdc_mode && !(x->fdc_cmd & 0x80)) {
+            s = (uint8_t)((s & ~0x02) | ((x->cpu.cycles % 800000) < 16000 ? 0x02 : 0));   /* 타입 I: 색인 펄스 */
+            if (x->cpu.cycles < x->fdc_busy_until) s |= 0x01;                              /* 아직 이동 중 */
+        }
         return s;
     }
     case 1: return x->fdc_trk;
@@ -279,7 +307,7 @@ static uint8_t fdc_read(X1 *x, int reg)
     case 3:
         if ((x->fdc_mode == 1 || x->fdc_mode == 3) && x->cpu.cycles >= x->fdc_ready) {
             uint8_t v = x->fdc_buf[x->fdc_i++];
-            x->fdc_data = v;
+            x->fdc_data = v; x->fdc_slot = x->cpu.cycles;
             if (x->fdc_i >= x->fdc_n) { if (x->fdc_mode == 1) fdc_finish_sector(x); else { x->fdc_mode = 0; x->fdc_stat = 0; } }
             return v;
         }
@@ -447,6 +475,92 @@ static void psg_data_write(X1 *x, uint8_t v)
     if (r < 14) { psg_sync(&x->psg, x->cpu.cycles); psg_write(&x->psg, (uint8_t)r, v); }
 }
 
+/* ------------------------------------------------------------------ Z80 DMA (turbo) */
+static uint8_t cb_mem_read(void *ctx, uint16_t a);
+static void cb_mem_write(void *ctx, uint16_t a, uint8_t v);
+enum { DF_A_LO = 1, DF_A_HI, DF_LEN_LO, DF_LEN_HI, DF_B_LO, DF_B_HI, DF_TIMING_A, DF_TIMING_B, DF_MASK, DF_MATCH };
+static uint8_t io_read_normal(X1 *x, uint16_t port);
+static void io_write_normal(X1 *x, uint16_t port, uint8_t v);
+static void dma_write(X1 *x, uint8_t b)
+{
+    X1Dma *d = &x->dma;
+    if (d->fpos < d->nfollow) {                              /* 앞서 예고된 값 바이트 */
+        switch (d->follow[d->fpos++]) {
+        case DF_A_LO: d->a_addr = (uint16_t)((d->a_addr & 0xFF00) | b); break;
+        case DF_A_HI: d->a_addr = (uint16_t)((d->a_addr & 0x00FF) | b << 8); break;
+        case DF_LEN_LO: d->len = (uint16_t)((d->len & 0xFF00) | b); break;
+        case DF_LEN_HI: d->len = (uint16_t)((d->len & 0x00FF) | b << 8); break;
+        case DF_B_LO: d->b_addr = (uint16_t)((d->b_addr & 0xFF00) | b); break;
+        case DF_B_HI: d->b_addr = (uint16_t)((d->b_addr & 0x00FF) | b << 8); break;
+        default: break;                                      /* 타이밍·마스크·일치 값은 쓰지 않음 */
+        }
+        return;
+    }
+    d->nfollow = d->fpos = 0;
+    if (!(b & 0x80)) {
+        if (b & 3) {                                         /* WR0: 방향·전송 방식, A 주소·길이 */
+            d->dir_a_to_b = (uint8_t)((b >> 2) & 1);
+            if (b & 0x08) d->follow[d->nfollow++] = DF_A_LO;
+            if (b & 0x10) d->follow[d->nfollow++] = DF_A_HI;
+            if (b & 0x20) d->follow[d->nfollow++] = DF_LEN_LO;
+            if (b & 0x40) d->follow[d->nfollow++] = DF_LEN_HI;
+        } else if ((b & 7) == 4) {                           /* WR1: 포트 A 설정 */
+            d->a_io = (uint8_t)((b >> 3) & 1); d->a_mode = (uint8_t)(((b >> 4) & 3) > 1 ? 2 : ((b >> 4) & 3));
+            if (b & 0x40) d->follow[d->nfollow++] = DF_TIMING_A;
+        } else if ((b & 7) == 0) {                           /* WR2: 포트 B 설정 */
+            d->b_io = (uint8_t)((b >> 3) & 1); d->b_mode = (uint8_t)(((b >> 4) & 3) > 1 ? 2 : ((b >> 4) & 3));
+            if (b & 0x40) d->follow[d->nfollow++] = DF_TIMING_B;
+        }
+        return;
+    }
+    if ((b & 3) == 0) {                                      /* WR3: 마스크·일치 */
+        if (b & 0x08) d->follow[d->nfollow++] = DF_MASK;
+        if (b & 0x10) d->follow[d->nfollow++] = DF_MATCH;
+    } else if ((b & 3) == 1) {                               /* WR4: 포트 B 주소 */
+        if (b & 0x04) d->follow[d->nfollow++] = DF_B_LO;
+        if (b & 0x08) d->follow[d->nfollow++] = DF_B_HI;
+    } else if ((b & 7) == 2) {                               /* WR5: 준비 신호·자동 재시작 (쓰지 않음) */
+    } else if ((b & 3) == 3) {                               /* WR6: 명령 */
+        switch (b) {
+        case 0x83: d->enabled = 0; break;                    /* DMA 끔 */
+        case 0x87: d->enabled = 1; break;                    /* DMA 켬 */
+        case 0xCF: d->a_cur = d->a_addr; d->b_cur = d->b_addr; d->cnt = d->len; break;   /* LOAD */
+        case 0xC3: d->enabled = 0; break;                    /* 리셋 */
+        case 0xD3: break;                                    /* 계속 */
+        default: break;
+        }
+    }
+}
+static int dma_ready(const X1 *x, const X1Dma *d)           /* RDY: FDC 데이터 레지스터와 오갈 때는 FDC 의 DRQ */
+{
+    uint16_t io_addr = d->a_io ? d->a_cur : (d->b_io ? d->b_cur : 0);
+    if ((io_addr & 0xFFF8) == 0x0FF8 && (io_addr & 7) == 3) {
+        if (x->cpu.cycles < x->fdc_ready) return 0;
+        return d->dir_a_to_b == (d->a_io ? 1 : 0) ? (x->fdc_mode == 1 || x->fdc_mode == 3) : (x->fdc_mode == 2);
+    }
+    return 1;
+}
+static void dma_run(X1 *x)
+{
+    X1Dma *d = &x->dma;
+    int n = 0;
+    while (d->enabled && n < 1024 && dma_ready(x, d)) {
+        uint8_t v;
+        if (d->dir_a_to_b) {
+            v = d->a_io ? io_read_normal(x, d->a_cur) : cb_mem_read(x, d->a_cur);
+            if (d->b_io) io_write_normal(x, d->b_cur, v); else cb_mem_write(x, d->b_cur, v);
+        } else {
+            v = d->b_io ? io_read_normal(x, d->b_cur) : cb_mem_read(x, d->b_cur);
+            if (d->a_io) io_write_normal(x, d->a_cur, v); else cb_mem_write(x, d->a_cur, v);
+        }
+        if (d->a_mode == 1) d->a_cur++; else if (d->a_mode == 0) d->a_cur--;
+        if (d->b_mode == 1) d->b_cur++; else if (d->b_mode == 0) d->b_cur--;
+        n++;
+        if (d->cnt-- == 0) { d->enabled = 0; break; }        /* 블록 길이 + 1 바이트를 옮기고 끝 */
+        x->cpu.extra += 4;                                   /* 버스를 쓰는 시간 (대략) */
+    }
+}
+
 /* ------------------------------------------------------------------ 메모리·I/O 콜백 */
 static uint8_t cb_mem_read(void *ctx, uint16_t a)
 {
@@ -472,23 +586,21 @@ static uint8_t io_read_normal(X1 *x, uint16_t port)
     case 0x1F:
         if ((port & 0xFC) == 0xA0 || (port & 0xFC) == 0xA8) return ctc_read(x, port & 3);
         if (x->model == X1_MODEL_TURBO && (port & 0xFF) == 0xF0) return 0xFF;        /* turbo DIP 스위치 */
+        if (x->model == X1_MODEL_TURBO && (port & 0xF0) == 0x80) return (uint8_t)(x->dma.enabled ? 0x38 : 0x3B);   /* DMA 상태 */
         return 0;
     default: return 0;
     }
 }
 static uint8_t cb_io_read(void *ctx, uint16_t port)
-{
+{   /* (읽기: 확장 쓰기 모드 해제 + 훅) */
     X1 *x = (X1 *)ctx;
     x->ex_io = 0;                                           /* 어떤 I/O 읽기든 확장 쓰기 모드 해제 */
     uint8_t v = io_read_normal(x, port);
     if (x->on_io) x->on_io(x->on_io_user, 0, port, v);
     return v;
 }
-static void cb_io_write(void *ctx, uint16_t port, uint8_t v)
+static void io_write_normal(X1 *x, uint16_t port, uint8_t v)
 {
-    X1 *x = (X1 *)ctx;
-    if (x->on_io) x->on_io(x->on_io_user, 1, port, v);
-    if (x->ex_io) { ex_gfx_write(x, port, v); return; }
     if ((port & 0xFFF8) == 0x0FF8) { fdc_write(x, port & 7, v); return; }
     if (port >= 0x2000) { vram_write(x, port, v); return; }
     switch (port >> 8) {
@@ -510,9 +622,17 @@ static void cb_io_write(void *ctx, uint16_t port, uint8_t v)
     case 0x1F:
         if ((port & 0xFC) == 0xA0 || (port & 0xFC) == 0xA8) ctc_write(x, port & 3, v);
         else if (x->model == X1_MODEL_TURBO && (port & 0xF0) == 0xD0) x->scrn = v;
+        else if (x->model == X1_MODEL_TURBO && (port & 0xF0) == 0x80) dma_write(x, v);     /* Z80 DMA */
         break;
     default: break;
     }
+}
+static void cb_io_write(void *ctx, uint16_t port, uint8_t v)
+{
+    X1 *x = (X1 *)ctx;
+    if (x->on_io) x->on_io(x->on_io_user, 1, port, v);
+    if (x->ex_io) { ex_gfx_write(x, port, v); return; }
+    io_write_normal(x, port, v);
 }
 
 /* ------------------------------------------------------------------ 카세트 재생 (.tap) */
@@ -681,9 +801,10 @@ void x1_reset(X1 *x)
     x->sub_cmd = 0; memset(x->sub_val, 0, sizeof x->sub_val); x->sub_len = x->sub_ptr = 0; x->sub_obf = 0x20; x->sub_ki = 0;
     x->key_vec = 0; x->key_code = 0; x->key_mod = 0; memset(x->gamekey, 0, sizeof x->gamekey);
     x->cmt_cmd = 0; x->cmt_test = 0; x->cmt_motor = 0; x->tape_in = 0; x->tape_acc = 0;
+    memset(&x->dma, 0, sizeof x->dma);
     memset(x->ctc, 0, sizeof x->ctc); x->ctc_vec = 0; x->irq_pend = 0; x->irq_cur = -1;
     x->fdc_trk = x->fdc_sec = x->fdc_cmd = x->fdc_data = x->fdc_stat = x->fdc_drv = x->fdc_side = x->fdc_motor = 0;
-    memset(x->fdc_cyl, 0, sizeof x->fdc_cyl); x->fdc_n = x->fdc_i = x->fdc_mode = x->fdc_multi = 0; x->fdc_idx = 0; x->fdc_dir = 1; x->fdc_last = 0;
+    memset(x->fdc_cyl, 0, sizeof x->fdc_cyl); x->fdc_n = x->fdc_i = x->fdc_mode = x->fdc_multi = 0; x->fdc_idx = 0; x->fdc_dir = 1; x->fdc_last = 0; x->fdc_busy_until = 0;
     x->frame_count = 0; x->frame_pos = 0;
     timing_update(x);
     z80_reset(&x->cpu);
@@ -699,6 +820,7 @@ int x1_step(X1 *x)
     x->frame_pos += (uint32_t)c;
     ctc_advance(x, c);
     tape_advance(x, c);
+    if (x->dma.enabled) dma_run(x);
     if (x->frame_pos >= x->frame_len) { x->frame_pos -= x->frame_len; x->frame_count++; }
     irq_update(x);
     return c;

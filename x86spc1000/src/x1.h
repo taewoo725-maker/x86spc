@@ -34,6 +34,16 @@ typedef struct X1Ctc {
     uint8_t run, wait_tc, wait_trg;
 } X1Ctc;
 
+/* Z80 DMA (turbo, I/O 1F80~1F8F). 포트 A→B(또는 B→A) 한 블록을 옮김: FDC 데이터(0FFB)와 메모리 사이가 주 용도, RDY = FDC DRQ */
+typedef struct X1Dma {
+    uint8_t follow[8], nfollow, fpos;          /* 다음 바이트들이 무엇인지 (레지스터 번호 순서) */
+    uint8_t dir_a_to_b;                        /* WR0 D2: 1 = A → B */
+    uint16_t a_addr, b_addr, len;              /* 프로그램한 값 */
+    uint16_t a_cur, b_cur, cnt;                /* 지금 값 (LOAD 로 올림) */
+    uint8_t a_io, b_io, a_mode, b_mode;        /* 포트 종류(1 = I/O), 주소 방식(0 감소 1 증가 2 고정) */
+    uint8_t enabled;
+} X1Dma;
+
 typedef struct X1 {
     Z80 cpu;
     uint8_t model;                             /* X1_MODEL_* */
@@ -69,6 +79,8 @@ typedef struct X1 {
     uint64_t tape_pos;                         /* 재생 위치 (샘플 번호) */
     uint64_t tape_acc;                         /* 시간 누적 (T-state x 샘플 속도 % CPU 클럭) */
 
+    X1Dma dma;
+
     /* Z80 CTC */
     X1Ctc ctc[4];
     uint8_t ctc_vec;
@@ -88,6 +100,9 @@ typedef struct X1 {
     uint32_t disk_len[4];
     uint8_t disk_wp[4], disk_dirty[4];
     uint64_t fdc_ready;                        /* 이 시각(T-state) 전에는 DRQ 없음 */
+    uint64_t fdc_busy_until;                   /* 타입 I 명령(복원·시크·스텝)이 끝나는 시각: 그 전에는 BUSY */
+    uint64_t fdc_slot;                         /* 지금 바이트의 DRQ 가 선 시각 (CPU 가 제때 안 읽으면 LOST DATA) */
+    uint8_t fdc_lost;                          /* 이번 명령에서 데이터를 놓침 (상태 bit2) */
     uint64_t fdc_last;                         /* FDC 를 마지막으로 만진 T-state (0 = 아직) */
 
     uint64_t frame_count;
