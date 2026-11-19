@@ -192,6 +192,7 @@ static void keys_to_x1(const SpcFront *m)
     for (unsigned i = 0; i < sizeof kPad / sizeof kPad[0] && !code; i++)
         if (pressed(m, kPad[i].row, kPad[i].bit)) code = (uint16_t)(0x100 | kPad[i].lo);
     for (int i = 0; i < 5 && !code; i++) if (pressed(m, 5 + i, 1)) code = (uint16_t)(0x171 + i + (shift ? 5 : 0));   /* F1~F5 (Shift = F6~F10) */
+    for (int i = 0; i < 5 && !code; i++) if (pressed(m, 12, i)) code = (uint16_t)(0x176 + i);                        /* F6~F10 전용 키 (키 편집기에서 PC 키를 정함) */
     if (mods != g_mods) { g_mods = mods; x1_set_mods(&g_x1, mods); }
     if (code != g_code) {
         if (g_code) x1_key(&g_x1, g_code, 0);

@@ -10,8 +10,9 @@
 #define KC(r, b) (1 + (r) * 8 + (b))
 /* 그림 칸 = 키 한 개 폭 8 칸. x, y(줄), w 는 칸 수. 실제 SPC-1000 키 배치: 맨 위 ESC·F1~F5·BREAK·IPL, 숫자 줄, QWERTY 줄, CTRL 줄, SHIFT 줄, 맨 아래 GRAPH·SPACE·방향키 */
 typedef struct { uint8_t code, y; uint16_t x, w; const char *cap; } KmKey;
-#define KM_COLS 132
-#define KM_ROWS 7
+static int km_cols = 132, km_rows = 7;               /* 키 그림 크기(칸): X1 은 숫자패드 때문에 더 넓음 */
+#define KM_COLS km_cols
+#define KM_ROWS km_rows
 static const KmKey km_tab1000[] = {
     { KC(5,1), 0, 0, 8, "F1" }, { KC(6,1), 0, 10, 8, "F2" }, { KC(7,1), 0, 20, 8, "F3" }, { KC(8,1), 0, 30, 8, "F4" }, { KC(9,1), 0, 40, 8, "F5" },
     { KC(9,0), 0, 70, 10, "IPL" },
@@ -55,6 +56,15 @@ static const KmKey km_tab1500[] = {
     { KC(2,0), 5, 0, 14, "Caps" }, { KC(0,6), 5, 16, 12, "Graph" }, { KC(1,2), 5, 30, 64, "Space" },
     { 0xFF, 6, 0, 36, "SPC 로 보내지 않음" },
 };
+/* X1: SPC-1500 배열 + X1 전용 키. 숫자패드는 가상 매트릭스 행 10·11, F6~F10 은 행 12 비트 0~4 (기본 PC 키 없음: PC F6~F12 는 프런트엔드 단축키라 직접 정함. Shift+F1~F5 는 그대로 F6~F10) */
+static const KmKey km_x1_extra[] = {
+    { KC(10,7), 1, 136, 8, "7" }, { KC(10,4), 1, 144, 8, "8" }, { KC(10,2), 1, 152, 8, "9" }, { KC(11,2), 1, 160, 8, "-" },
+    { KC(10,6), 2, 136, 8, "4" }, { KC(11,7), 2, 144, 8, "5" }, { KC(10,1), 2, 152, 8, "6" }, { KC(11,3), 2, 160, 8, "+" },
+    { KC(10,5), 3, 136, 8, "1" }, { KC(10,3), 3, 144, 8, "2" }, { KC(10,0), 3, 152, 8, "3" }, { KC(11,4), 3, 160, 8, "*" },
+    { KC(11,0), 4, 136, 16, "0" }, { KC(11,1), 4, 152, 8, "." }, { KC(11,5), 4, 160, 8, "/" },
+    { KC(12,0), 5, 98, 8, "F6" }, { KC(12,1), 5, 106, 8, "F7" }, { KC(12,2), 5, 114, 8, "F8" }, { KC(12,3), 5, 122, 8, "F9" }, { KC(12,4), 5, 130, 8, "F10" },
+};
+static KmKey km_buf_x1[sizeof km_tab1500 / sizeof km_tab1500[0] + sizeof km_x1_extra / sizeof km_x1_extra[0]];
 static const KmKey *km_k_tab = km_tab1000;
 static int km_n = (int)(sizeof km_tab1000 / sizeof km_tab1000[0]);
 #define KM_N km_n
@@ -62,7 +72,14 @@ static int km_sel, km_cap, km_ask_key = -1;
 static int km_is1500(void) { return M->spc_on >= 2; }     /* X1 도 SPC-1500 과 같은 가상 매트릭스라 같은 바꾼 키 표를 씀 */
 static void km_pick(void)                              /* 지금 기종의 키보드 그림 (열 때마다·그릴 때마다) */
 {
-    if (km_is1500()) { km_k_tab = km_tab1500; km_n = (int)(sizeof km_tab1500 / sizeof km_tab1500[0]); }
+    km_cols = 132; km_rows = 7;
+    if (M->spc_on == 3) {
+        int n1 = (int)(sizeof km_tab1500 / sizeof km_tab1500[0]), n2 = (int)(sizeof km_x1_extra / sizeof km_x1_extra[0]);
+        for (int i = 0; i < n1; i++) km_buf_x1[i] = km_tab1500[i];
+        for (int i = 0; i < n2; i++) km_buf_x1[n1 + i] = km_x1_extra[i];
+        km_k_tab = km_buf_x1; km_n = n1 + n2; km_cols = 170;
+    }
+    else if (km_is1500()) { km_k_tab = km_tab1500; km_n = (int)(sizeof km_tab1500 / sizeof km_tab1500[0]); }
     else { km_k_tab = km_tab1000; km_n = (int)(sizeof km_tab1000 / sizeof km_tab1000[0]); }
     if (km_sel >= km_n) km_sel = 0;
 }
@@ -125,7 +142,7 @@ static void km_parse(const char *v)
     for (int i = 0; i < len; i += 4) {
         int key = hexd(v[i]) << 4 | hexd(v[i + 1]), c = hexd(v[i + 2]) << 4 | hexd(v[i + 3]);
         if (key == 0x2A || key == 0x36) continue;
-        if (c == 0xFF || (c >= 1 && c <= 80)) keymap_remap_set(key, c);
+        if (c == 0xFF || (c >= 1 && c <= 104)) keymap_remap_set(key, c);
     }
 }
 static void km_machine(int which)                      /* 기종이 정해지거나 바뀜 */
@@ -160,7 +177,7 @@ static void draw_keyed(void)
     km_pick();
     for (int k = 0; k < 256; k++) if (keymap_remap_get(k)) n++;
     char chip[24] = ""; num_append(chip, sizeof chip, (uint32_t)n, 0, ' '); str_append(chip, sizeof chip, "개 바꿈");
-    UiRect b = M->spc_on == 3 ? ui_full_card(mach_id() == 3 ? "키 편집기 - X1 turbo" : "키 편집기 - X1", "X1 키보드(SPC-1500 배열로 보임)에서 키를 고르고 Enter, 그 다음 PC 키를 누릅니다", chip, &o)
+    UiRect b = M->spc_on == 3 ? ui_full_card(mach_id() == 3 ? "키 편집기 - X1 turbo" : "키 편집기 - X1", "X1 키보드(숫자패드·F6~F10 포함)에서 키를 고르고 Enter, 그 다음 PC 키를 누릅니다", chip, &o)
              : km_is1500() ? ui_full_card("키 편집기 - SPC-1500", "SPC-1500 키보드에서 키를 고르고 Enter, 그 다음 PC 키를 누릅니다", chip, &o)
                            : ui_full_card("키 편집기 - SPC-1000", "SPC-1000 키보드에서 키를 고르고 Enter, 그 다음 PC 키를 누릅니다", chip, &o);
     uint32_t pad = 18 * S, X = b.x + pad, W = b.w - 2 * pad;
