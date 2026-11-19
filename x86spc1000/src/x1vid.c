@@ -3,7 +3,7 @@
 /* x1vid.c - X1 화면 그리기. 설명은 x1vid.h 와 docs/10_X1코어.md
  *
  *   - 글자 RAM: 속성 avram[주소], 글자 코드 tvram[주소], 주소 = (R12:R13 시작 + 행*열수 + 열) & 0x7FF
- *   - 속성: bit0 파랑 bit1 빨강 bit2 초록(글자색), bit3 반전, bit4 깜박임(아직 항상 보임), bit5 PCG, bit7 가로 두 배 (bit6 세로 두 배는 아직 안 함)
+ *   - 속성: bit0 파랑 bit1 빨강 bit2 초록(글자색), bit3 반전, bit4 깜박임(아직 항상 보임), bit5 PCG, bit6 세로 두 배(짝수 행 윗반·홀수 행 아랫반), bit7 가로 두 배
  *   - ANK 글꼴: ank8.rom 256 x 8줄 (1 = 잉크). PCG: 3면(B,R,G)의 색 번호 = G<<2|R<<1|B, 0 이면 투명
  *   - 그래픽: 청 0x4000·적 0x8000·녹 0xC000 (각 16 KB), 한 칸(글자 위치) 주소 + (줄 & 7) * 0x800 의 한 바이트가 가로 8점
  *     색 번호 g = G<<2|R<<1|B → 팔레트 레지스터(B 1000, R 1100, G 1200)의 bit g 가 그 색의 B·R·G 켜짐
@@ -47,7 +47,9 @@ void x1_render_line(const X1 *x, int y, uint32_t *line)
         int use_pcg = (attr & 0x20) != 0;
         uint8_t pcgv[8] = { 0 };
         uint8_t glyph = 0;
-        int pi = (code * 8 + fl) & 0x7FF;
+        int dh = (attr >> 6) & 1;                                /* 세로 두 배: 짝수 행 = 글자 윗반, 그 아래 홀수 행 = 아랫반 (각 줄을 두 번) */
+        int cl = dh ? ((row & 1) * 4 + ra / 2) & 7 : fl;
+        int pi = (code * 8 + cl) & 0x7FF;
         if (use_pcg) {
             for (int i = 0; i < 8; i++) {
                 int m = 0x80 >> i;

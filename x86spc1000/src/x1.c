@@ -84,7 +84,15 @@ static uint8_t ctc_read(X1 *x, int ch) { return (uint8_t)x->ctc[ch].cnt; }
 /* ------------------------------------------------------------------ 보조 CPU (포트 1900) */
 static void cmt_command(X1 *x, uint8_t cmd)
 {
-    x->cmt_cmd = cmd;                                       /* 카세트 이미지는 아직 없음 (카세트 단계에서 붙임) */
+    x->cmt_cmd = cmd;
+    if (!x->tape) return;                                   /* 테이프가 없으면 명령 번호만 기억 (MAME) */
+    switch (cmd) {
+    case 0x01: x->cmt_motor = 0; x->cmt_test = 1; break;    /* 정지 (포트 B bit0 이 한 번 낮아짐) */
+    case 0x02: x->cmt_motor = 1; break;                     /* 재생 */
+    case 0x03: case 0x04: case 0x05: case 0x06: x->cmt_motor = 0; break;   /* 빨리감기·되감기 (APSS 는 일반 감기와 같게) */
+    case 0x0A: x->cmt_motor = 1; break;                     /* 녹음 (아직 기록은 안 함) */
+    default: break;
+    }
 }
 static void sub_write(X1 *x, uint8_t data)
 {
@@ -103,7 +111,7 @@ static void sub_write(X1 *x, uint8_t data)
     }
     case 0xE8: x->sub_val[0] = x->sub_cmd; x->sub_len = 1; x->sub_ptr = 0; break;
     case 0xEA: x->sub_val[0] = x->cmt_cmd; x->sub_len = 1; x->sub_ptr = 0; break;
-    case 0xEB: x->sub_val[0] = 0x05; x->sub_len = 1; x->sub_ptr = 0; break;        /* bit0 테이프 끝 아님, bit1 테이프 넣음(아직 없음), bit2 기록 가능 */
+    case 0xEB: x->sub_val[0] = (uint8_t)(0x05 | (x->tape ? 0x02 : 0)); x->sub_len = 1; x->sub_ptr = 0; break;   /* bit0 테이프 끝 아님, bit1 테이프 넣음, bit2 기록 가능 */
     case 0xED: x->sub_val[0] = x->rtc[0]; x->sub_val[1] = x->rtc[1]; x->sub_val[2] = x->rtc[2]; x->sub_len = 3; x->sub_ptr = 0; break;
     case 0xEF: x->sub_val[0] = x->rtc[3]; x->sub_val[1] = x->rtc[4]; x->sub_val[2] = x->rtc[5]; x->sub_len = 3; x->sub_ptr = 0; break;
     default: if ((data & 0xF0) == 0xD0) x->sub_ptr = 0; break;
@@ -386,6 +394,7 @@ static uint8_t ppi_portb(X1 *x)
     int vblank_line = x->crtc[6] * rows, vsync_line = x->crtc[7] * rows;
     uint8_t v = (uint8_t)(x->ram_bank | x->sub_obf | (vpos < vsync_line ? 0x00 : 0x04) | (vpos < vblank_line ? 0x80 : 0x00));
     v |= 0x01;
+    if (x->tape_in) v |= 0x02;                              /* 카세트 읽기 데이터 */
     if (x->cmt_test) { x->cmt_test = 0; v &= (uint8_t)~0x01; }
     return v;
 }
@@ -504,6 +513,47 @@ static void cb_io_write(void *ctx, uint16_t port, uint8_t v)
     }
 }
 
+/* ------------------------------------------------------------------ 카세트 재생 (.tap) */
+uint64_t x1_tape_bits(const X1 *x) { return x->tape && x->tape_len > x->tape_off ? (uint64_t)(x->tape_len - x->tape_off) * 8u : 0; }
+int x1_tape_insert(X1 *x, const uint8_t *data, uint32_t len)
+{
+    x->tape = 0; x->tape_len = x->tape_off = x->tape_rate = 0; x->tape_pos = x->tape_acc = 0; x->tape_in = 0;
+    x->cmt_motor = 0;
+    if (!data || len < 8) return data ? 0 : 1;
+    uint32_t rate, off;
+    if (len > 0x28 && !memcmp(data, "TAPE", 4)) { rate = le32(data + 0x1C); off = 0x28; }
+    else { rate = le32(data); off = 4; }
+    if (rate < 1000 || rate > 48000) return 0;
+    x->tape = data; x->tape_len = len; x->tape_off = off; x->tape_rate = rate;
+    return 1;
+}
+void x1_tape_set_pos(X1 *x, uint64_t s)
+{
+    uint64_t n = x1_tape_bits(x);
+    x->tape_pos = s < n ? s : n;
+    x->tape_acc = 0;
+}
+static void tape_advance(X1 *x, int cycles)
+{
+    if (!x->tape) { x->tape_in = 0; return; }
+    uint64_t n = x1_tape_bits(x);
+    int cmd = x->cmt_cmd;
+    if (x->cmt_motor) {                                     /* 재생: 샘플 속도로 */
+        x->tape_acc += (uint64_t)cycles * x->tape_rate;
+        x->tape_pos += x->tape_acc / X1_CPU_HZ; x->tape_acc %= X1_CPU_HZ;
+        if (x->tape_pos > n) x->tape_pos = n;
+    } else if (cmd >= 3 && cmd <= 6) {                      /* 감기: 16 배속 (MAME 는 16 Hz 마다 1 초) */
+        x->tape_acc += (uint64_t)cycles * x->tape_rate * 16u;
+        uint64_t s = x->tape_acc / X1_CPU_HZ; x->tape_acc %= X1_CPU_HZ;
+        if (cmd == 3 || cmd == 5) { x->tape_pos += s; if (x->tape_pos >= n) { x->tape_pos = n; x->cmt_cmd = 1; } }
+        else { if (x->tape_pos <= s) { x->tape_pos = 0; x->cmt_cmd = 1; } else x->tape_pos -= s; }
+    }
+    if (x->cmt_motor && x->tape_pos < n) {
+        uint64_t i = x->tape_pos;
+        x->tape_in = (x->tape[x->tape_off + (uint32_t)(i >> 3)] >> (7 - (int)(i & 7))) & 1;
+    } else x->tape_in = 0;
+}
+
 /* ------------------------------------------------------------------ 공개 */
 void x1_init(X1 *x, int model)
 {
@@ -542,7 +592,7 @@ void x1_reset(X1 *x)
     x->psg_sel = 0; memset(x->psg_reg, 0, sizeof x->psg_reg);
     x->sub_cmd = 0; memset(x->sub_val, 0, sizeof x->sub_val); x->sub_len = x->sub_ptr = 0; x->sub_obf = 0x20; x->sub_ki = 0;
     x->key_vec = 0; x->key_code = 0; x->key_mod = 0; memset(x->gamekey, 0, sizeof x->gamekey);
-    x->cmt_cmd = 0; x->cmt_test = 0; x->cmt_motor = 0;
+    x->cmt_cmd = 0; x->cmt_test = 0; x->cmt_motor = 0; x->tape_in = 0; x->tape_acc = 0;
     memset(x->ctc, 0, sizeof x->ctc); x->ctc_vec = 0; x->irq_pend = 0; x->irq_cur = -1;
     x->fdc_trk = x->fdc_sec = x->fdc_cmd = x->fdc_data = x->fdc_stat = x->fdc_drv = x->fdc_side = x->fdc_motor = 0;
     memset(x->fdc_cyl, 0, sizeof x->fdc_cyl); x->fdc_n = x->fdc_i = x->fdc_mode = x->fdc_multi = 0; x->fdc_idx = 0; x->fdc_dir = 1; x->fdc_last = 0;
@@ -560,6 +610,7 @@ int x1_step(X1 *x)
     int c = z80_step(&x->cpu);
     x->frame_pos += (uint32_t)c;
     ctc_advance(x, c);
+    tape_advance(x, c);
     if (x->frame_pos >= x->frame_len) { x->frame_pos -= x->frame_len; x->frame_count++; }
     irq_update(x);
     return c;

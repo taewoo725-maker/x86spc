@@ -5,6 +5,7 @@
  *   ipl.rom 을 올리고 D88 디스크를 꽂아 N 프레임 돌린 뒤 글자 화면(글자 RAM)과 장치 상태를 덤프한다.
  * 사용법: x1run --ipl ipl.rom [--ank8 ank8.rom] [--disk a.d88] [--diskb b.d88] [--frames N] [--turbo]
  *              [--io N] [--key CODE@FRAME[+HOLD]] [--ppm out.ppm] [--fdc]
+ *   --tape x.tap : 카세트 이미지 (메뉴에서 C 키 = 0x43)
  *   --io N  : 처음 N 개 I/O 접근 출력,  --fdc : FDC 접근(0FF8~0FFF)만 출력,  --key : X1 글자 코드(16진)를 그 프레임에 눌러 HOLD 프레임 유지
  */
 #include "../src/x1.h"
@@ -57,7 +58,7 @@ static void dump_text(const X1 *x)
 
 int main(int argc, char **argv)
 {
-    const char *ipl = 0, *ank8 = 0, *da = 0, *db = 0, *ppm = 0;
+    const char *ipl = 0, *ank8 = 0, *da = 0, *db = 0, *ppm = 0, *tape = 0;
     int frames = 300, turbo = 0; unsigned dump_a = 0, dump_n = 0;
     struct { int code, frame, hold; } keys[32]; int nkeys = 0;
     for (int i = 1; i < argc; i++) {
@@ -70,6 +71,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--fdc")) fdc_only = 1;
         else if (!strcmp(argv[i], "--iohi") && i + 1 < argc) { if (sscanf(argv[++i], "%x-%x", &io_hlo, &io_hhi) < 2) io_hhi = io_hlo; }
         else if (!strcmp(argv[i], "--turbo")) turbo = 1;
+        else if (!strcmp(argv[i], "--tape") && i + 1 < argc) tape = argv[++i];
         else if (!strcmp(argv[i], "--dump") && i + 1 < argc) sscanf(argv[++i], "%x:%x", &dump_a, &dump_n);
         else if (!strcmp(argv[i], "--ppm") && i + 1 < argc) ppm = argv[++i];
         else if (!strcmp(argv[i], "--key") && i + 1 < argc && nkeys < 32) {
@@ -86,6 +88,7 @@ int main(int argc, char **argv)
     if (ank8) { b = slurp(ank8, &n); if (!b || !x1_load_rom(&x, 1, b, n)) { fprintf(stderr, "ank8.rom 크기가 맞지 않음\n"); return 1; } }
     if (da) { b = slurp(da, &n); if (!b) return 1; x1_disk_insert(&x, 0, b, (uint32_t)n, 0); }
     if (db) { b = slurp(db, &n); if (!b) return 1; x1_disk_insert(&x, 1, b, (uint32_t)n, 0); }
+    if (tape) { b = slurp(tape, &n); if (!b || !x1_tape_insert(&x, b, (uint32_t)n)) { fprintf(stderr, "tape 형식 오류\n"); return 1; } }
     x.on_io = on_io; x.on_io_user = &x;
     x1_reset(&x);
     for (int f = 0; f < frames; f++) {

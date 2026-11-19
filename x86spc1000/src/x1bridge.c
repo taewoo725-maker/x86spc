@@ -68,7 +68,46 @@ int x1b_on(void) { return g_on; }
 int x1b_model(void) { return g_x1.model; }
 void x1b_off(void) { g_on = 0; }
 uint32_t x1b_frame_id(void) { return g_frame_id; }
-void x1b_tape_insert(SpcFront *m) { m->tape_pos = 0; }              /* 카세트(.tap)는 아직 없음 */
+static uint32_t g_tape_seen;                                        /* 마지막으로 프런트엔드에 알린 테이프 위치 (바이트). 다르면 프런트엔드가 감은 것 */
+void x1b_tape_insert(SpcFront *m)
+{
+    x1_tape_insert(&g_x1, m->tape, m->tape_size);
+    g_tape_seen = 0;
+    m->tape_pos = 0;
+}
+
+static uint32_t rd32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+uint32_t x1b_wav_to_tap(const uint8_t *d, uint32_t n, uint8_t *out, uint32_t max)
+{
+    if (n < 44 || memcmp(d, "RIFF", 4) || memcmp(d + 8, "WAVE", 4)) return 0;
+    uint32_t pos = 12, dlen = 0, doff = 0, rate = 0;
+    int ch = 0, bits = 0, fmt = 0;
+    while (pos + 8 <= n) {
+        uint32_t sz = rd32(d + pos + 4);
+        if (!memcmp(d + pos, "fmt ", 4) && pos + 24 <= n) { fmt = d[pos + 8] | d[pos + 9] << 8; ch = d[pos + 10] | d[pos + 11] << 8; rate = rd32(d + pos + 12); bits = d[pos + 22] | d[pos + 23] << 8; }
+        else if (!memcmp(d + pos, "data", 4)) { doff = pos + 8; dlen = sz; if (doff + dlen > n) dlen = n - doff; break; }
+        pos += 8 + sz + (sz & 1);
+    }
+    if (fmt != 1 || ch < 1 || rate < 1000 || (bits != 8 && bits != 16) || !doff) return 0;
+    uint32_t ba = (uint32_t)ch * (uint32_t)(bits / 8), frames = dlen / ba;
+    uint64_t nbits = (uint64_t)frames * 8000u / rate;
+    uint64_t nbytes = (nbits + 7) / 8;
+    if (0x28 + nbytes > max || nbits < 64) return 0;
+    memset(out, 0, 0x28 + (size_t)nbytes);
+    memcpy(out, "TAPE", 4);
+    out[0x1C] = 8000 & 255; out[0x1D] = 8000 >> 8;
+    out[0x20] = (uint8_t)nbits; out[0x21] = (uint8_t)(nbits >> 8); out[0x22] = (uint8_t)(nbits >> 16); out[0x23] = (uint8_t)(nbits >> 24);
+    int lvl = 0;
+    int thr = bits == 16 ? 1638 : 6;                                /* 0 기준 약 5 % 의 이력 폭 */
+    for (uint64_t k = 0; k < nbits; k++) {
+        uint32_t i = (uint32_t)(k * rate / 8000u);
+        const uint8_t *s = d + doff + (size_t)i * ba;
+        int v = bits == 16 ? (int16_t)(s[0] | s[1] << 8) : (int)s[0] - 128;
+        if (v > thr) lvl = 1; else if (v < -thr) lvl = 0;
+        if (lvl) out[0x28 + (size_t)(k >> 3)] |= (uint8_t)(0x80 >> (k & 7));
+    }
+    return (uint32_t)(0x28 + nbytes);
+}
 
 int x1b_setup(SpcFront *m, int model, const uint8_t *ipl, uint32_t ipl_n, const uint8_t *ank8, uint32_t a8_n, const uint8_t *ank16, uint32_t a16_n)
 {
@@ -181,6 +220,10 @@ void x1b_run_frame(SpcFront *m)
         if (j & 32) v |= 0x40;
         g_x1.joy = v;
     }
+    /* 카세트: 프런트엔드의 테이프 버퍼·위치(감기·위치 메뉴)와 맞춤 */
+    if (m->tape != g_x1.tape) { x1_tape_insert(&g_x1, m->tape, m->tape_size); g_tape_seen = 0; }
+    else if (m->tape) g_x1.tape_len = m->tape_size;
+    if (m->tape && m->tape_pos != g_tape_seen) x1_tape_set_pos(&g_x1, m->tape_pos > g_x1.tape_off ? (uint64_t)(m->tape_pos - g_x1.tape_off) * 8u : 0);
     g_x1.psg.vol_tone = (uint8_t)m->ch_vol[SPC_CH_PSG];
     g_x1.psg.buf_n = 0;
     x1_run_frame(&g_x1);
@@ -209,7 +252,8 @@ void x1b_run_frame(SpcFront *m)
         g_x1.psg.tone_seen = 0;
     }
     for (int l = 0; l < 11; l++) m->kbd_row_reads[l] = 0;
-    m->tape_motor = 0;
+    m->tape_motor = g_x1.cmt_motor;
+    if (m->tape) { m->tape_pos = g_x1.tape_off + (uint32_t)(g_x1.tape_pos >> 3); g_tape_seen = m->tape_pos; }
     m->frame++;
     m->vdp.frame++;
     g_frame_id++;

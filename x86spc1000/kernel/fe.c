@@ -3489,11 +3489,12 @@ static int zip_read_member(const char *zpath, const char *exts, uint8_t *out, ui
 /* 카세트: .cas 또는 zip 안의 .cas를 tape_buf로. name = 파일 이름(zip이면 안의 이름) */
 static int tape_load_file(const char *path, uint32_t *ts, char *name, int namemax, int quiet)
 {
-    if (is_zip(path)) { char nm[64]; int r = zip_read_member(path, "cas|tap", tape_buf, TAPE_MAX, ts, nm, sizeof nm, quiet); if (!r && name) copy_str(name, namemax, nm); return r; }
+    if (is_zip(path)) { char nm[64]; int r = zip_read_member(path, x1b_on() ? "tap" : "cas|tap", tape_buf, TAPE_MAX, ts, nm, sizeof nm, quiet); if (!r && name) copy_str(name, namemax, nm); return r; }
     if (ext_is(path, "wav", 0, 0)) {                    /* x86spc1000: WAV 녹음 → 비트열로 바꿔 tape_buf 에 (읽기 전용: tape_flush 가 쓰지 않음) */
         if (!P.read_file || !P.scratch || P.scratch_size < (4u << 20)) return 1;
         uint32_t wn = 0, cap = P.scratch_size > (24u << 20) ? (24u << 20) : (uint32_t)P.scratch_size;
         if (P.read_file(path, P.scratch, cap, &wn) || wn >= cap) return 1;
+        if (x1b_on()) { *ts = x1b_wav_to_tap(P.scratch, wn, tape_buf, TAPE_MAX); return *ts < 0x28 + 8; }   /* X1: 8000 Hz 1비트 .tap 꼴로 */
         if (!spcwav_is(P.scratch, wn)) return 1;
         *ts = spcwav_to_tap(P.scratch, wn, tape_buf, TAPE_MAX);
         return *ts < 64;                                /* 비트가 거의 없으면 SPC 카세트 신호가 아님 */

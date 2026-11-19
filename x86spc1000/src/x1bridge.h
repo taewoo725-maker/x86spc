@@ -17,6 +17,8 @@ int  x1b_on(void);
 int  x1b_model(void);
 void x1b_reset(SpcFront *m);
 void x1b_tape_insert(SpcFront *m);
+/* WAV(PCM 8·16비트, 아무 표본 속도) → X1 .tap('TAPE' 머리 + 8000 Hz 1비트 파형)을 out 에 만듦. 돌려줌: 바이트 수 (0 = 못 읽음) */
+uint32_t x1b_wav_to_tap(const uint8_t *wav, uint32_t n, uint8_t *out, uint32_t max);
 void x1b_run_frame(SpcFront *m);
 void x1b_row(int y, uint32_t *line640);
 uint32_t x1b_frame_id(void);

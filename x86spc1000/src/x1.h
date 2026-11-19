@@ -64,7 +64,10 @@ typedef struct X1 {
     uint16_t key_code;                         /* 지금 눌린 키의 X1 코드 (0 = 없음), bit 8 = 숫자패드·기능 키 */
     uint8_t gamekey[3];                        /* E3 게임 키 (눌림 = 1) */
     uint8_t rtc[6];                            /* 일, 월<<4|요일, 년, 시, 분, 초 (BCD) */
-    uint8_t cmt_cmd, cmt_test, cmt_motor;      /* E9 xx 카세트 명령 */
+    uint8_t cmt_cmd, cmt_test, cmt_motor;      /* E9 xx 카세트 명령 (01 정지 02 재생 03·05 빨리감기 04·06 되감기 0A 녹음) */
+    uint8_t tape_in;                           /* 지금 카세트 입력 레벨 (8255 포트 B bit1) */
+    uint64_t tape_pos;                         /* 재생 위치 (샘플 번호) */
+    uint64_t tape_acc;                         /* 시간 누적 (T-state x 샘플 속도 % CPU 클럭) */
 
     /* Z80 CTC */
     X1Ctc ctc[4];
@@ -96,6 +99,8 @@ typedef struct X1 {
     uint8_t ipl[0x8000];                       /* ipl.rom (4 KB 를 앞에, 나머지 0xFF) */
     uint8_t ank8[0x800], ank16[0x1000];        /* ank8.rom (256 x 8), ank16.rom (256 x 16) */
     int roms_loaded;                           /* 비트: 1 ipl, 2 ank8, 4 ank16 */
+    const uint8_t *tape;                       /* 카세트 이미지 (.tap: 8000 Hz 1비트 파형, 바이트 안은 MSB 먼저. 프런트엔드 버퍼, 0 = 없음) */
+    uint32_t tape_len, tape_off, tape_rate;    /* 길이·데이터 시작 위치·샘플 속도 */
     void (*on_io)(void *user, int is_write, uint16_t port, uint8_t v);
     void *on_io_user;
     void (*on_mem_write)(void *user, uint16_t addr, uint8_t v, uint16_t pc);
@@ -115,6 +120,10 @@ void x1_disk_insert(X1 *x, int d, uint8_t *data, uint32_t len, int wp);
 void x1_key(X1 *x, int code, int down);
 void x1_set_mods(X1 *x, int mods);
 void x1_gamekey(X1 *x, int port, int bit, int down);
+/* 카세트: .tap 을 꽂고(처음부터) 빼기 (data = 0). 형식: 새 'TAPE' 머리(속도 0x1C, 데이터 0x28~) 또는 옛 형식(앞 4바이트가 속도). 성공 1 */
+int  x1_tape_insert(X1 *x, const uint8_t *data, uint32_t len);
+uint64_t x1_tape_bits(const X1 *x);            /* 전체 샘플 수 */
+void x1_tape_set_pos(X1 *x, uint64_t sample);
 void x1_set_time(X1 *x, int year, int mon, int day, int wday, int hour, int min, int sec);
 
 #endif
