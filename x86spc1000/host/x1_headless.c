@@ -46,20 +46,25 @@ static uint8_t *load_disk(const char *path, size_t *n)
 {
     uint8_t *b = slurp(path, n);
     if (!b) return 0;
-    if (*n > 0x2B0 + 16 && ((uint32_t)b[0x1C] | (uint32_t)b[0x1D] << 8 | (uint32_t)b[0x1E] << 16 | (uint32_t)b[0x1F] << 24) == *n) return b;   /* D88 */
+    if (*n > 0x2B0 + 16) {                                          /* D88: 머리의 크기가 파일과 같거나(작으면 끝에 쓰레기가 붙은 이미지) 트랙 표가 말이 됨 */
+        uint32_t sz = (uint32_t)b[0x1C] | (uint32_t)b[0x1D] << 8 | (uint32_t)b[0x1E] << 16 | (uint32_t)b[0x1F] << 24;
+        uint32_t t0 = (uint32_t)b[0x20] | (uint32_t)b[0x21] << 8 | (uint32_t)b[0x22] << 16 | (uint32_t)b[0x23] << 24;
+        if (sz == *n || (sz < *n && sz >= 0x2B0 + 16 && t0 >= 0x2B0 && t0 + 16 <= sz)) return b;
+    }
     size_t m = 0; uint8_t *o = raw_to_d88(b, *n, &m);
     if (!o) { fprintf(stderr, "디스크 형식을 모름: %s\n", path); return 0; }
     free(b); *n = m;
     return o;
 }
 
-static int io_limit, io_count, fdc_only, io_hlo = -1, io_hhi = -1;
+static int io_limit, io_count, fdc_only, io_hlo = -1, io_hhi = -1, io_from;
 static void on_io(void *u, int w, uint16_t port, uint8_t v)
 {
     X1 *x = (X1 *)u;
     if (fdc_only && (port & 0xFFF8) != 0x0FF8) return;
     if (getenv("X1NZ") && w && v == 0) return;                  /* X1NZ=1: 0 쓰기는 건너뜀 */
     if (io_hlo >= 0 && ((int)(port >> 8) < io_hlo || (int)(port >> 8) > io_hhi)) return;
+    if ((int)x->frame_count < io_from) return;                  /* --iofrom F: 그 프레임부터만 */
     if (io_count < io_limit) {
         int line = (int)((uint64_t)x->frame_pos * 256u / x->cpl256);
         int col = (int)(((uint64_t)x->frame_pos * 256u % x->cpl256) * (uint64_t)((x->crtc[0] ? x->crtc[0] : 0x6F) + 1) / x->cpl256);
@@ -99,6 +104,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--diskb") && i + 1 < argc) db = argv[++i];
         else if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--io") && i + 1 < argc) io_limit = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--iofrom") && i + 1 < argc) io_from = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--fdc")) fdc_only = 1;
         else if (!strcmp(argv[i], "--iohi") && i + 1 < argc) { if (sscanf(argv[++i], "%x-%x", &io_hlo, &io_hhi) < 2) io_hhi = io_hlo; }
         else if (!strcmp(argv[i], "--turbo")) turbo = 1;
