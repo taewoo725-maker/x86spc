@@ -31,6 +31,10 @@ user-supplied content.
     Cisco Systems / OpenH264 contributors
                                    BSD-2      third_party/openh264/LICENSE
     (decoder only; no encoder, no assembly, single-thread, modified for freestanding use)
+  * LSX-Dodgers (X1 turbo hard disk test image, X86SPC 0.9.7~), (c) 1995 Gaku
+                                   MIT        assets/hdd/LICENSE-LSX-Dodgers.txt
+  * LD-hdd (HDD driver + HD boot code in that image), (c) 2022 ho-ogino; the X1 SASI driver in it is by SuperturboZ
+                                   MIT        assets/hdd/LICENSE-LD-hdd.txt
   * TimGM6mb SoundFont             GPL-2.0    third_party/timgm6mb/ (data)
   * Munt mt32emu (MT-32 / CM-32L, UEFI build, 5.0.180~)
                                    LGPL-2.1+  third_party/mt32emu/COPYING.LESSER.txt

@@ -148,6 +148,10 @@ def main():
                      'plain16.rom': 'TEST-Plain 16K.ROM', 'plain32.rom': 'TEST-Plain 32K.ROM'}
             for src, dst in names.items():
                 mt('mcopy', '-i', part, os.path.join(test_carts, src), '::/Storage Device/ROMS/' + dst)
+        hdd_dir = os.path.join(ROOT, 'assets', 'hdd')                           # X1 turbo 시험용 하드 이미지(LSX-Dodgers, MIT) + 사용 허락·설명
+        if os.path.isdir(hdd_dir):
+            for fn in sorted(os.listdir(hdd_dir)):
+                mt('mcopy', '-i', part, os.path.join(hdd_dir, fn), '::/Storage Device/HARDDISK/' + fn)
         mt('mmd', '-i', part, '::/fonts')                                       # 부드러운 글꼴 파일 (옵션 > 언어 > 글꼴 바꾸기)
         for fsrc, fdst in (('noto/NotoSansKR.x8f', 'NotoSansKR.x8f'), ('noto/LICENSE.txt', 'LICENSE-NotoSansCJK.txt'), ('gothic/GothicKR.x8f', 'GothicKR.x8f'), ('gothic/OFL.txt', 'LICENSE-GothicKR.txt'), ('happy/HappyKR.x8f', 'HappyKR.x8f'), ('happy/README.txt', 'LICENSE-HappyKR.txt')):
             fp = os.path.join(ROOT, 'third_party', fsrc)
