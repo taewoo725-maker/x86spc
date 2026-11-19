@@ -22,7 +22,7 @@
 
 #define X1_CPU_HZ 4000000u
 #define X1_LINES 262
-#define X1_FRAME_CYCLES 66667u                 /* 4 MHz / 60 Hz */
+#define X1_FRAME_CYCLES 66667u                 /* CRTC 가 아직 안 정해졌을 때의 기본 프레임 (4 MHz / 60 Hz) */
 
 #define X1_MODEL_X1 0
 #define X1_MODEL_TURBO 1
@@ -89,6 +89,8 @@ typedef struct X1 {
 
     uint64_t frame_count;
     uint32_t frame_pos;
+    uint32_t cpl256;                           /* 한 줄의 CPU T-state x 256 (CRTC R0·문자 클럭에서 계산) */
+    uint32_t frame_len;                        /* 한 프레임의 T-state (CRTC 전체 줄 수 x 한 줄) */
 
     /* ---- ROM·시험 훅 (상태 저장에 넣지 않음) ---- */
     uint8_t ipl[0x8000];                       /* ipl.rom (4 KB 를 앞에, 나머지 0xFF) */

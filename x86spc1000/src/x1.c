@@ -306,6 +306,19 @@ void x1_disk_insert(X1 *x, int d, uint8_t *data, uint32_t len, int wp)
     x->disk[d] = data; x->disk_len[d] = data ? len : 0; x->disk_wp[d] = (uint8_t)wp; x->disk_dirty[d] = 0;
 }
 
+/* ------------------------------------------------------------------ 화면 타이밍 (HD6845: 문자 클럭 = 42.954545 MHz / 24 (640점) 또는 / 48 (320점)) */
+static void timing_update(X1 *x)
+{
+    int r0 = x->crtc[0] ? x->crtc[0] : 0x6F;                                         /* 가로 전체 문자 수 - 1 */
+    int vt = x->crtc[0] ? (x->crtc[4] + 1) * (x->crtc[9] + 1) + x->crtc[5] : 258;     /* 세로 전체 줄 수 (아직 안 정해졌으면 기본) */
+    uint64_t clk_div = x->hres320 ? 48u : 24u;
+    uint64_t cpl = (uint64_t)(r0 + 1) * X1_CPU_HZ * 256u * clk_div / 42954545u;
+    if (cpl < 256u * 100u) cpl = 256u * 100u;
+    x->cpl256 = (uint32_t)cpl;
+    x->frame_len = (uint32_t)((uint64_t)vt * cpl / 256u);
+    if (x->frame_len < 1000u) x->frame_len = X1_FRAME_CYCLES;
+}
+
 /* ------------------------------------------------------------------ 화면 메모리·PCG */
 static int pcg_cell(const X1 *x)                            /* PCG 가 가리키는 칸: 속성 bit5 가 선 첫 칸 (0x7FF 0x3FF 0x5FF 0x1FF), 없으면 0x3FF */
 {
@@ -313,13 +326,12 @@ static int pcg_cell(const X1 *x)                            /* PCG 가 가리키
     for (int i = 0; i < 4; i++) if (x->avram[cand[i]] & 0x20) return cand[i];
     return 0x3FF;
 }
-static int vpos_now(const X1 *x) { return (int)((uint64_t)x->frame_pos * X1_LINES / X1_FRAME_CYCLES); }
+static int vpos_now(const X1 *x) { return (int)((uint64_t)x->frame_pos * 256u / x->cpl256); }
 /* 일반 모드의 PCG 접근은 빔이 훑는 칸·줄에 걸림 (MAME get_pcg_addr): 가로 칸 = 줄 안 위치 * (R0+1) / 줄 길이 */
 static int beam_cell(const X1 *x, int ysz)
 {
     int cols = x->crtc[1] ? x->crtc[1] : 80;
-    int lc = (int)((uint64_t)x->frame_pos * X1_LINES % X1_FRAME_CYCLES);        /* 줄 안 위치 (0 ~ FRAME_CYCLES-1) */
-    int hbeam = (int)((uint64_t)lc * (x->crtc[0] + 1) / X1_FRAME_CYCLES);
+    int hbeam = (int)(((uint64_t)x->frame_pos * 256u % x->cpl256) * (uint64_t)((x->crtc[0] ? x->crtc[0] : 0x6F) + 1) / x->cpl256);   /* 줄 안 위치 → 문자 번호 */
     int vbeam = vpos_now(x) / ysz;
     return (hbeam + vbeam * cols + (((x->crtc[12] << 8) & 0x3F00) | x->crtc[13])) & 0x7FF;
 }
@@ -377,7 +389,7 @@ static uint8_t ppi_portb(X1 *x)
 }
 static void ppi_portc(X1 *x, uint8_t v)
 {
-    x->hres320 = v & 0x40;
+    if ((v & 0x40) != x->hres320) { x->hres320 = v & 0x40; timing_update(x); }
     if (!(v & 0x20) && (x->io_switch & 0x20)) x->ex_io = 1;     /* PC5 1→0: 확장 그래픽 쓰기 모드 */
     x->io_switch = v & 0x20;
     x->io_sys = v;
@@ -472,7 +484,10 @@ static void cb_io_write(void *ctx, uint16_t port, uint8_t v)
     case 0x12: x->pal[2] = v; break;
     case 0x13: x->pri = v; break;
     case 0x14: case 0x15: case 0x16: case 0x17: pcg_write(x, port, v); break;
-    case 0x18: if (port == 0x1800) x->crtc_idx = v & 31; else if (port == 0x1801) x->crtc[x->crtc_idx & 31] = v; break;
+    case 0x18:
+        if (port == 0x1800) x->crtc_idx = v & 31;
+        else if (port == 0x1801) { x->crtc[x->crtc_idx & 31] = v; if (x->crtc_idx == 0 || x->crtc_idx == 4 || x->crtc_idx == 5 || x->crtc_idx == 9) timing_update(x); }
+        break;
     case 0x19: sub_write(x, v); break;
     case 0x1A: ppi_write(x, port & 3, v); break;
     case 0x1B: psg_data_write(x, v); break;
@@ -530,6 +545,7 @@ void x1_reset(X1 *x)
     x->fdc_trk = x->fdc_sec = x->fdc_cmd = x->fdc_data = x->fdc_stat = x->fdc_drv = x->fdc_side = x->fdc_motor = 0;
     memset(x->fdc_cyl, 0, sizeof x->fdc_cyl); x->fdc_n = x->fdc_i = x->fdc_mode = x->fdc_multi = 0; x->fdc_idx = 0; x->fdc_dir = 1; x->fdc_last = 0;
     x->frame_count = 0; x->frame_pos = 0;
+    timing_update(x);
     z80_reset(&x->cpu);
     x->cpu.int_hold = 1;
     x->cpu.int_vec = 0xFF;
@@ -542,7 +558,7 @@ int x1_step(X1 *x)
     int c = z80_step(&x->cpu);
     x->frame_pos += (uint32_t)c;
     ctc_advance(x, c);
-    if (x->frame_pos >= X1_FRAME_CYCLES) { x->frame_pos -= X1_FRAME_CYCLES; x->frame_count++; }
+    if (x->frame_pos >= x->frame_len) { x->frame_pos -= x->frame_len; x->frame_count++; }
     irq_update(x);
     return c;
 }

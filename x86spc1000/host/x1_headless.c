@@ -22,11 +22,13 @@ static uint8_t *slurp(const char *p, size_t *n)
     return b;
 }
 
-static int io_limit, io_count, fdc_only;
+static int io_limit, io_count, fdc_only, io_hlo = -1, io_hhi = -1;
 static void on_io(void *u, int w, uint16_t port, uint8_t v)
 {
     X1 *x = (X1 *)u;
     if (fdc_only && (port & 0xFFF8) != 0x0FF8) return;
+    if (getenv("X1NZ") && w && v == 0) return;                  /* X1NZ=1: 0 쓰기는 건너뜀 */
+    if (io_hlo >= 0 && ((int)(port >> 8) < io_hlo || (int)(port >> 8) > io_hhi)) return;
     if (io_count < io_limit) { printf("  io %s %04X %02X pc=%04X f=%llu\n", w ? "W" : "R", port, v, x->cpu.pc, (unsigned long long)x->frame_count); io_count++; }
 }
 
@@ -61,6 +63,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--io") && i + 1 < argc) io_limit = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--fdc")) fdc_only = 1;
+        else if (!strcmp(argv[i], "--iohi") && i + 1 < argc) { if (sscanf(argv[++i], "%x-%x", &io_hlo, &io_hhi) < 2) io_hhi = io_hlo; }
         else if (!strcmp(argv[i], "--turbo")) turbo = 1;
         else if (!strcmp(argv[i], "--dump") && i + 1 < argc) sscanf(argv[++i], "%x:%x", &dump_a, &dump_n);
         else if (!strcmp(argv[i], "--ppm") && i + 1 < argc) ppm = argv[++i];
