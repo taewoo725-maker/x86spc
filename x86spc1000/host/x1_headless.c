@@ -89,7 +89,7 @@ static void dump_text(const X1 *x)
 int main(int argc, char **argv)
 {
     const char *ipl = 0, *ank8 = 0, *da = 0, *db = 0, *ppm = 0, *tape = 0;
-    int frames = 300, turbo = 0, tapeinv = 0, pcwatch = -1, romentry = 0, trace_n = 0, pcsample = 0; unsigned dump_a = 0, dump_n = 0;
+    int frames = 300, turbo = 0, tapeinv = 0, pcwatch = -1, romentry = 0, trace_n = 0, pcsample = 0, shots[16], nshots = 0; unsigned dump_a = 0, dump_n = 0;
     struct { int code, frame, hold; } keys[32]; int nkeys = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--ipl") && i + 1 < argc) ipl = argv[++i];
@@ -104,6 +104,10 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--tape") && i + 1 < argc) tape = argv[++i];
         else if (!strcmp(argv[i], "--tapeinv")) tapeinv = 1;
         else if (!strcmp(argv[i], "--romentry")) romentry = 1;
+        else if (!strcmp(argv[i], "--shots") && i + 1 < argc) {   /* --shots F1,F2,... : 그 프레임마다 화면을 <ppm>.<프레임>.ppm 으로 */
+            char *t = argv[++i];
+            while (*t && nshots < 16) { shots[nshots++] = atoi(t); while (*t && *t != ',') t++; if (*t == ',') t++; }
+        }
         else if (!strcmp(argv[i], "--pcsample") && i + 1 < argc) pcsample = atoi(argv[++i]);   /* N 프레임마다 PC 출력 */
         else if (!strcmp(argv[i], "--trace") && i + 1 < argc) trace_n = atoi(argv[++i]);   /* --pcwatch 와 함께: 처음 닿은 뒤 N 개 명령의 PC 를 출력 */
         else if (!strcmp(argv[i], "--pcwatch") && i + 1 < argc) pcwatch = (int)strtol(argv[++i], 0, 16);
@@ -130,6 +134,13 @@ int main(int argc, char **argv)
     x.on_io = on_io; x.on_io_user = &x;
     x1_reset(&x);
     for (int f = 0; f < frames; f++) {
+        for (int q = 0; q < nshots && ppm; q++) if (f == shots[q]) {
+            static uint32_t sfb[X1_FB_W * X1_FB_H]; char nm[600];
+            snprintf(nm, sizeof nm, "%s.%d.ppm", ppm, f);
+            x1_render(&x, sfb);
+            FILE *sf = fopen(nm, "wb");
+            if (sf) { fprintf(sf, "P6\n%d %d\n255\n", X1_FB_W, X1_FB_H); for (int i = 0; i < X1_FB_W * X1_FB_H; i++) { fputc((sfb[i] >> 16) & 255, sf); fputc((sfb[i] >> 8) & 255, sf); fputc(sfb[i] & 255, sf); } fclose(sf); }
+        }
         if (pcsample && f % pcsample == 0) printf("PC@%d %04X ram_bank=%02X iff1=%d\n", f, x.cpu.pc, x.ram_bank, x.cpu.iff1);
         for (int k = 0; k < nkeys; k++) {
             if (f == keys[k].frame) x1_key(&x, keys[k].code, 1);
@@ -150,8 +161,16 @@ int main(int argc, char **argv)
     printf("frames=%d pc=%04X sp=%04X ram_bank=%02X iff1=%d im=%d key_vec=%02X ctc_vec=%02X pend=%02X\n", frames, x.cpu.pc, x.cpu.sp.w, x.ram_bank, x.cpu.iff1, x.cpu.im, x.key_vec, x.ctc_vec, x.irq_pend);
     if (x.ipl_miss) printf("주의: 4 KB IPL 인데 ROM 0x1000 이상을 읽음 → 이 게임은 turbo IPL ROM(32 KB ipl.rom)이 필요합니다\n");
     printf("timing: hres320=%d io_sys=%02X cpl=%.2f frame_len=%u scrn=%02X\n", x.hres320 != 0, x.io_sys, x.cpl256 / 256.0, x.frame_len, x.scrn);
+    if (x.model == X1_MODEL_TURBO) printf("dma: en=%d dir=%s A=%04X(%s,m%d) B=%04X(%s,m%d) cnt=%04X len=%04X  fdc mode=%d i=%d n=%d\n", x.dma.enabled, x.dma.dir_a_to_b ? "A>B" : "B>A", x.dma.a_cur, x.dma.a_io ? "io" : "mem", x.dma.a_mode, x.dma.b_cur, x.dma.b_io ? "io" : "mem", x.dma.b_mode, x.dma.cnt, x.dma.len, x.fdc_mode, x.fdc_i, x.fdc_n);
     printf("crtc:"); for (int i = 0; i < 16; i++) printf(" %02X", x.crtc[i]); printf("\n");
     printf("pal B/R/G=%02X/%02X/%02X pri=%02X fdc: cmd=%02X trk=%02X sec=%02X stat=%02X cyl0=%d\n", x.pal[0], x.pal[1], x.pal[2], x.pri, x.fdc_cmd, x.fdc_trk, x.fdc_sec, x.fdc_stat, x.fdc_cyl[0]);
+    {   /* VRAM 사용량 요약: 0 이 아닌 바이트 수 */
+        int na = 0, nt = 0, nk = 0, ng[2][3] = { { 0 } }, np = 0;
+        for (int i = 0; i < 0x800; i++) { na += x.avram[i] != 0; nt += x.tvram[i] != 0; nk += x.kvram[i] != 0; }
+        for (int b = 0; b < 2; b++) for (int pl = 0; pl < 3; pl++) for (int i = 0; i < 0x4000; i++) ng[b][pl] += x.gram[b][pl][i] != 0;
+        for (int pl = 0; pl < 3; pl++) for (int i = 0; i < 0x800; i++) np += x.pcg[pl][i] != 0;
+        printf("vram nonzero: attr=%d text=%d kanji=%d pcg=%d gram0 B/R/G=%d/%d/%d gram1 B/R/G=%d/%d/%d scrn=%02X pri=%02X\n", na, nt, nk, np, ng[0][0], ng[0][1], ng[0][2], ng[1][0], ng[1][1], ng[1][2], x.scrn, x.pri);
+    }
     dump_text(&x);
     if (dump_n) {
         for (unsigned a = 0; a < dump_n; a++) {

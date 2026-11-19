@@ -42,6 +42,7 @@ typedef struct X1Dma {
     uint16_t a_cur, b_cur, cnt;                /* 지금 값 (LOAD 로 올림) */
     uint8_t a_io, b_io, a_mode, b_mode;        /* 포트 종류(1 = I/O), 주소 방식(0 감소 1 증가 2 고정) */
     uint8_t enabled;
+    uint8_t int_en, int_end, int_sav, vec;     /* 인터럽트: WR3 D5 허용, 제어 바이트 D1 블록 끝 / D5 상태가 벡터를 바꿈, 벡터 바이트 */
 } X1Dma;
 
 typedef struct X1 {
@@ -85,7 +86,7 @@ typedef struct X1 {
     /* Z80 CTC */
     X1Ctc ctc[4];
     uint8_t ctc_vec;
-    uint8_t irq_pend;                          /* 대기 중 인터럽트 원: bit0 키보드, bit1~4 CTC 0~3 */
+    uint8_t irq_pend;                          /* 대기 중 인터럽트 원: bit0 키보드, bit1~4 CTC 0~3, bit5 DMA (turbo) */
     int irq_cur;                               /* 지금 /INT 를 올린 원 번호 (-1 = 없음) */
 
     /* MB8877 */

@@ -8,7 +8,7 @@
 #include <string.h>
 
 /* ------------------------------------------------------------------ 인터럽트 (보조 CPU 키보드 > CTC 0~3) */
-static const uint8_t irq_bit[5] = { 0x01, 0x02, 0x04, 0x08, 0x10 };
+static const uint8_t irq_bit[6] = { 0x01, 0x02, 0x04, 0x08, 0x10, 0x20 };
 
 static void irq_update(X1 *x)
 {
@@ -17,9 +17,11 @@ static void irq_update(X1 *x)
         x->irq_cur = -1;
     }
     if (x->cpu.int_line) return;                            /* 아직 수락 전 (벡터를 바꾸지 않음) */
-    for (int s = 0; s < 5; s++) {
+    for (int s = 0; s < 6; s++) {
         if (!(x->irq_pend & irq_bit[s])) continue;
-        x->cpu.int_vec = s == 0 ? x->key_vec : (uint8_t)((x->ctc_vec & 0xF8) | ((s - 1) << 1));
+        if (s == 0) x->cpu.int_vec = x->key_vec;
+        else if (s <= 4) x->cpu.int_vec = (uint8_t)((x->ctc_vec & 0xF8) | ((s - 1) << 1));
+        else x->cpu.int_vec = x->dma.int_sav ? (uint8_t)((x->dma.vec & 0xF9) | 0x04) : x->dma.vec;     /* 상태가 벡터를 바꿈: 블록 끝 = bit2:1 = 10 */
         x->irq_cur = s;
         z80_set_int(&x->cpu, 1);
         return;
@@ -480,7 +482,7 @@ static void psg_data_write(X1 *x, uint8_t v)
 /* ------------------------------------------------------------------ Z80 DMA (turbo) */
 static uint8_t cb_mem_read(void *ctx, uint16_t a);
 static void cb_mem_write(void *ctx, uint16_t a, uint8_t v);
-enum { DF_A_LO = 1, DF_A_HI, DF_LEN_LO, DF_LEN_HI, DF_B_LO, DF_B_HI, DF_TIMING_A, DF_TIMING_B, DF_MASK, DF_MATCH };
+enum { DF_A_LO = 1, DF_A_HI, DF_LEN_LO, DF_LEN_HI, DF_B_LO, DF_B_HI, DF_TIMING_A, DF_TIMING_B, DF_MASK, DF_MATCH, DF_INTCTL, DF_PULSE, DF_VECTOR };
 static uint8_t io_read_normal(X1 *x, uint16_t port);
 static void io_write_normal(X1 *x, uint16_t port, uint8_t v);
 static void dma_write(X1 *x, uint8_t b)
@@ -494,6 +496,12 @@ static void dma_write(X1 *x, uint8_t b)
         case DF_LEN_HI: d->len = (uint16_t)((d->len & 0x00FF) | b << 8); break;
         case DF_B_LO: d->b_addr = (uint16_t)((d->b_addr & 0xFF00) | b); break;
         case DF_B_HI: d->b_addr = (uint16_t)((d->b_addr & 0x00FF) | b << 8); break;
+        case DF_VECTOR: d->vec = b; break;
+        case DF_INTCTL:                                      /* 인터럽트 제어: D1 블록 끝, D5 상태가 벡터를 바꿈, D3 펄스 제어 바이트, D4 벡터 바이트가 따라옴 */
+            d->int_end = (uint8_t)((b >> 1) & 1); d->int_sav = (uint8_t)((b >> 5) & 1);
+            if (b & 0x08) d->follow[d->nfollow++] = DF_PULSE;
+            if (b & 0x10) d->follow[d->nfollow++] = DF_VECTOR;
+            break;
         default: break;                                      /* 타이밍·마스크·일치 값은 쓰지 않음 */
         }
         return;
@@ -516,11 +524,13 @@ static void dma_write(X1 *x, uint8_t b)
         return;
     }
     if ((b & 3) == 0) {                                      /* WR3: 마스크·일치 */
+        d->int_en = (uint8_t)((b >> 5) & 1);                 /* D5 = 인터럽트 허용 */
         if (b & 0x08) d->follow[d->nfollow++] = DF_MASK;
         if (b & 0x10) d->follow[d->nfollow++] = DF_MATCH;
     } else if ((b & 3) == 1) {                               /* WR4: 포트 B 주소 */
         if (b & 0x04) d->follow[d->nfollow++] = DF_B_LO;
         if (b & 0x08) d->follow[d->nfollow++] = DF_B_HI;
+        if (b & 0x10) d->follow[d->nfollow++] = DF_INTCTL;
     } else if ((b & 7) == 2) {                               /* WR5: 준비 신호·자동 재시작 (쓰지 않음) */
     } else if ((b & 3) == 3) {                               /* WR6: 명령 */
         switch (b) {
@@ -558,7 +568,7 @@ static void dma_run(X1 *x)
         if (d->a_mode == 1) d->a_cur++; else if (d->a_mode == 0) d->a_cur--;
         if (d->b_mode == 1) d->b_cur++; else if (d->b_mode == 0) d->b_cur--;
         n++;
-        if (d->cnt-- == 0) { d->enabled = 0; break; }        /* 블록 길이 + 1 바이트를 옮기고 끝 */
+        if (d->cnt-- == 0) { d->enabled = 0; if (d->int_en && d->int_end) x->irq_pend |= irq_bit[5]; break; }        /* 블록 길이 + 1 바이트를 옮기고 끝 (+ 블록 끝 인터럽트) */
         x->cpu.extra += 4;                                   /* 버스를 쓰는 시간 (대략) */
     }
 }
