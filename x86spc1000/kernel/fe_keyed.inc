@@ -103,7 +103,7 @@ static void km_apply(void) { input_init(&in); settings_changed(); menu_dirty = 1
 
 /* 바꾼 키는 기종마다 따로 (SPC-1000 / SPC-1500 은 매트릭스가 달라 코드가 안 맞음): km_str[0] = KeyRemap, km_str[1] = KeyRemap15.
  * 지금 기종의 것만 keymap 에 올라가 있고, 기종이 바뀌면(km_machine) 올라간 것을 문자열로 돌려놓고 새 기종 것을 올림. */
-static char km_str[2][256 * 4 + 1];
+static char km_str[4][256 * 4 + 1];            /* 0 SPC-1000 (KeyRemap), 1 SPC-1500 (KeyRemap15), 2 X1 (KeyRemapX1), 3 X1 turbo (KeyRemapX1t) */
 static int km_cur = -1;
 static void km_ser(char *t)
 {
@@ -141,10 +141,12 @@ static void km_save(char *b)
     if (km_cur >= 0) km_ser(km_str[km_cur]);
     ini_put(b, "KeyRemap", km_str[0]);
     ini_put(b, "KeyRemap15", km_str[1]);
+    ini_put(b, "KeyRemapX1", km_str[2]);
+    ini_put(b, "KeyRemapX1t", km_str[3]);
 }
 static void km_load(const char *k, const char *v)      /* k = "KeyRemap" 또는 "KeyRemap15" */
 {
-    int w = k[8] ? 1 : 0;
+    int w = !k[8] ? 0 : k[8] == 'X' ? (k[10] == 't' ? 3 : 2) : 1;     /* KeyRemap / KeyRemap15 / KeyRemapX1 / KeyRemapX1t */
     int len = (int)strlen(v);
     if (len > 256 * 4) len = 0;
     memcpy(km_str[w], v, (size_t)len); km_str[w][len] = 0;
@@ -158,7 +160,8 @@ static void draw_keyed(void)
     km_pick();
     for (int k = 0; k < 256; k++) if (keymap_remap_get(k)) n++;
     char chip[24] = ""; num_append(chip, sizeof chip, (uint32_t)n, 0, ' '); str_append(chip, sizeof chip, "개 바꿈");
-    UiRect b = km_is1500() ? ui_full_card("키 편집기 - SPC-1500", "SPC-1500 키보드에서 키를 고르고 Enter, 그 다음 PC 키를 누릅니다", chip, &o)
+    UiRect b = M->spc_on == 3 ? ui_full_card(mach_id() == 3 ? "키 편집기 - X1 turbo" : "키 편집기 - X1", "X1 키보드(SPC-1500 배열로 보임)에서 키를 고르고 Enter, 그 다음 PC 키를 누릅니다", chip, &o)
+             : km_is1500() ? ui_full_card("키 편집기 - SPC-1500", "SPC-1500 키보드에서 키를 고르고 Enter, 그 다음 PC 키를 누릅니다", chip, &o)
                            : ui_full_card("키 편집기 - SPC-1000", "SPC-1000 키보드에서 키를 고르고 Enter, 그 다음 PC 키를 누릅니다", chip, &o);
     uint32_t pad = 18 * S, X = b.x + pad, W = b.w - 2 * pad;
     uint32_t top = b.y + 14 * S, bot = dlg_cmd_y() - 10 * S;
