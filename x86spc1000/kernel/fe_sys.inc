@@ -377,15 +377,6 @@ static void dg_tp_poll(void)
     if (t - dg_tp_t >= 150) { dg_tp_t = t; menu_dirty = 1; }
 }
 
-static int dg_has(const char *s, const char *w)
-{
-    for (; *s; s++) {
-        int i = 0;
-        while (w[i] && lower_c(s[i]) == w[i]) i++;
-        if (!w[i]) return 1;
-    }
-    return 0;
-}
 /* 플랫폼 정보 줄을 탭으로 나눔 */
 static int dg_col_page;                           /* Color 탭 0 = 개요, 1~ = 화면 가득 한 색 */
 static int dg_vs_off;                             /* 4.0.34: Video 탭 줄 스크롤 */

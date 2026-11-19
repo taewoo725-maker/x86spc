@@ -1957,8 +1957,6 @@ static void present_impl(void)
     /* 3.2.10 VID-05: V9938 R#18 화면 위치 (openMSX와 같이 니블 ^ 7 − 7: 가로 −7~+8점, 세로 −7~+8줄, + = 오른쪽·아래) */
     int adj_on = M->vdp.v9938 && run_state != RUN_STOPPED, adj_v = 0;
     if (adj_on) adj_v = ((M->vdp.line_adj[0] >> 4) ^ 7) - 7;   /* 4.0.31: 가로는 줄마다 (Psycho World: 위쪽 필드는 R#18로 미세 스크롤, HUD 줄에서 0), 세로는 첫 줄 값 */
-    uint32_t *line32 = pres_line32;
-    uint8_t *line8 = (uint8_t *)line32;
     if (M->vdp.pal_dirty) {                          /* 프로그램이 팔레트를 바꿈 */
         M->vdp.pal_dirty = 0;
         recompute_palette();
@@ -2113,14 +2111,8 @@ static int resume_any(void) { return resume_on || resume2_on; }
 static int resume_full(void) { return resume_on; }                 /* 실행 중인 MSX 상태까지 저장하는 쪽 */
 
 /* 3.0 PC 마우스 설정 */
-static int mouse_port;                              /* MSX 마우스 포트: 0 없음, 1 포트 1, 2 포트 2 */
-static int mouse_sens = 100;                        /* 감도 % (25~400) */
-static int mouse_menu = 1;                          /* 메뉴·창에서 마우스 */
 /* 3.4.3 MOUSE-05 */
-static int mouse_on = 1, mouse_invx, mouse_invy, mouse_lock, mouse_ptr, mouse_wheel = 1;   /* 잠금 0 자동 1 수동, 포인터 0 자동 1 메뉴만 2 항상 3 숨김, 휠 1~5줄 */
 static int mouse_own;                                /* 3.0.4: 1 = USB 마우스를 x86spc가 직접 (0 = 펌웨어 드라이버 먼저) */
-static int mouse_offmask, mouse_ndev = -1, touchpad_pref = -1;   /* touchpad_pref: -1 처음(다른 마우스가 있으면 끔), 0 끔, 1 켬 */
-static int mouse_is_ps2(const char *n) { return (n[0] == 'P' && n[1] == 'S' && n[2] == '/') || (n[0] == 'F' && n[1] == 'i' && n[2] == 'r') || (n[0] == 'I' && n[1] == '2' && n[2] == 'C'); }   /* PS/2 · 펌웨어 터치패드: 처음엔 다른 마우스가 있을 때만 끔 */
 static int mouse_count;                             /* 연결된 마우스 수 */
 static char mouse_name[40];
 
@@ -2477,9 +2469,6 @@ MENU(m_tape, { S_INSERT, A_TAPE_INSERT, 0, "LCtrl+F11" }, { S_RECENT, 0, &m_rc6,
 MENU(m_speed, { S_SPEED_NORMAL, A_SPEED_NORMAL, 0, 0 }, { S_OV_X2, A_SPEED_2X, 0, 0 }, { S_OV_X4, A_SPEED_4X, 0, 0 },
      { S_SPEED_MAX_ON, A_SPEED_MAX, 0, "LCtrl+LShift+M" }, SEP,
      { S_SPEED_UP, A_SPEED_UP, 0, "LShift+F12" }, { S_SPEED_DOWN, A_SPEED_DOWN, 0, "LShift+F11" });
-MENU(m_save, { S_QUICK_SAVE, A_QUICK_SAVE, 0, "F8" }, { S_CPU_SAVE, A_STATE_SAVE, 0, "LAlt+F8" });       /* 도구 막대 저장 단추 */
-MENU(m_load, { S_QUICK_LOAD, A_QUICK_LOAD, 0, "F7" }, { S_CPU_LOAD, A_STATE_LOAD, 0, "LAlt+F7" });       /* 도구 막대 불러오기 단추 */
-MENU(m_power, { S_FULL_RESET, A_FULL_RESET, 0, 0 }, { S_SOFT_RESET, A_SOFT_RESET, 0, 0 }, SEP, { S_REBOOT_PC, A_REBOOT, 0, "RCtrl+Pause" }, { S_EXIT, A_EXIT, 0, "LCtrl+Pause" });   /* 전원 단추 */
 MENU(m_media_spc, { S_DISK_A, 0, &m_diska, 0 }, { S_DISK_B, 0, &m_diskb, 0 }, SEP, { S_CASSETTE, 0, &m_tape, 0 }, SEP, { S_EJECT_ALL, A_EJECT_ALL, 0, 0 });
 MENU(m_file_spc,
      { S_OV_MEDIA, 0, &m_media_spc, "RCtrl+RShift+D" }, SEP,

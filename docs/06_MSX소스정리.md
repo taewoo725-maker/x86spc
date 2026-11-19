@@ -45,6 +45,8 @@ SPC-1000 에 쓰지 않는 x86MSX 소스를 단계별로 걷어낸다. **원칙*
 - **4차 (2026-11-17)**: **ROM 고르기 창 흔적 제거**(F4/F5 ROMtype 키·LCtrl+←/→ 매퍼 바꾸기·ROMtype 풀다운 `rt_dd_open`·목록의 ROM 종류 칸 계산), **슬롯 확장** 전부(`slot_expand`·`set_expand`·옵션 창의 확장 단추·선택표 8번·ini `SlotExpand`·상태 저장 필드), **`A_CART*` 처리부**(꽂기·꺼내기·상태·단축키 표·미디어 막대 표·도구 목록), **SRAM 보관 틀**(`sram_* fw_sram_*`)과 플래시 자동 인식 설정(`FlashAuto`·옵션 173/174). `FeDirEntry.type/guess` 는 `MapperType` 대신 `int`(디스크·테이프 종류 표시용으로만 남음). **`cart.c`/`cart.h`/`flash.h`/`scc.h`/`devcat.h`·`kernel/medit.c·medit.h`·쓰이지 않던 `src/*.h` 14개**(`device fdc fdc765 fw ide irqline mb89352 opl4(_tab) sched spcat wd33c93 ym64(_tab)`)·`mp4play_*.inc`·`mvflac.c` 를 `removed_stage6/` 로 옮김, `msx.h` 의 `cart.h` 포함 제거. `tests/fehost.c` 의 가짜 네트워크 호스트 제거. 결과: UEFI 이미지 **2.82 MB**, `make test`·fehost(디스크 부팅 · 빠른 저장·불러오기 + "상태를 불러왔습니다" 알림) 정상.
 - **그래도 남은 일(5차)**: `Env`/`StHeader` 의 카트 필드(상태·기종 환경 파일 형식이라 건드리면 옛 파일 호환이 깨짐 — 지금은 0 으로 저장됨), `A_CART*`·`A_INFO_CART*` 열거값(단축키 번호 안정성 때문에 둠), `MSX_CART_SLOTS` 등 `msx.h`/`media.h` 상수, `MD_SLOT*` 미디어 칸, `profile.h`(기종 프로필 타입 `MachineProfile` 은 아직 쓰임), 안 쓰는 언어 문자열(`S_CART*` 등).
 
+- **5차 일부 (2026-11-19)**: `fe.c`·`fe_sys.inc` 의 쓰이지 않는 마우스 변수·`mouse_is_ps2`·`dg_has`·도구 막대 메뉴 정의(`m_save m_load m_power`)·`line8/line32` 를 손으로 지움(gcc `fe.c` 쓰이지 않는 정의 경고 0개). `tools/unused_loop.py` 는 메뉴 매크로(`m_file_spc` 등)를 지워 빌드가 깨져 되돌렸으니 쓰지 말 것. **그대로 둔 것**: `Env`/`StHeader` 카트 필드·`A_CART*` 열거값·`MD_SLOT*` (상태·환경 파일 호환·단축키 번호 안정성).
+
 ## 남은 후보와 얽힘 정도 (줄 수 = 해당 낱말이 나오는 곳)
 | 덩어리 | 소스 | 얽힘 | 비고 |
 |---|---|---|---|
