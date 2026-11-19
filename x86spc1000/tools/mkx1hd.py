@@ -2,7 +2,8 @@
 # 만든이: KimTaeWoo
 # x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE)
 """X1 turbo 시험용 부팅 하드디스크 이미지 만들기 (LSX-Dodgers HDD 부팅, ld-hddboot/ldhdd_boot.asm 과 같은 구조).
-   사용법: mkx1hd.py MKLDHD.d88 out.hdf [MB]
+   사용법: mkx1hd.py MKLDHD.d88 out.hdf [MB | base.img]
+   base.img(MBR 파티션 + FAT 가 이미 있는 평면 이미지)를 주면 그 내용은 그대로 두고 앞부분의 IPL·LD 만 덮어씀(파티션 표 0x1BE~0x1FF 는 base 것을 유지).
    MKLDHD.d88 (LSX-Dodgers 디스크, FAT12 512바이트 섹터) 안의 LD.BIN 을 꺼내 IPL 머리 + 이동 코드 뒤에 붙인 평면 이미지(256바이트 섹터).
    LSX-Dodgers·LD-hdd 는 사용자가 따로 받은 자료이며 이 도구가 저장소에 넣지는 않는다."""
 import struct
@@ -93,15 +94,23 @@ def main():
     if len(sys.argv) < 3:
         raise SystemExit(__doc__)
     ld = read_fat12_file(sys.argv[1], 'LD.BIN')
-    mb = int(sys.argv[3]) if len(sys.argv) > 3 else 10
     ipl = ipl_sector(ld)
-    total = mb * 1024 * 1024
-    if len(ipl) > total:
-        raise SystemExit('이미지가 너무 작음')
-    img = bytearray(total)
-    img[:len(ipl)] = ipl
+    arg = sys.argv[3] if len(sys.argv) > 3 else '10'
+    if arg.isdigit():
+        total = int(arg) * 1024 * 1024
+        if len(ipl) > total:
+            raise SystemExit('이미지가 너무 작음')
+        img = bytearray(total)
+        img[:len(ipl)] = ipl
+    else:
+        img = bytearray(open(arg, 'rb').read())
+        if len(ipl) > 0x1BE and len(ipl) > 64 * 512:
+            raise SystemExit('IPL 이 너무 큼')
+        pt = bytes(img[0x1BE:0x200])
+        img[:len(ipl)] = ipl
+        img[0x1BE:0x200] = pt                                # 파티션 표는 base 것
     open(sys.argv[2], 'wb').write(img)
-    print('LD.BIN %d 바이트, 이미지 %d MB → %s' % (len(ld), mb, sys.argv[2]))
+    print('LD.BIN %d 바이트, 이미지 %d 바이트 → %s' % (len(ld), len(img), sys.argv[2]))
 
 
 if __name__ == '__main__':

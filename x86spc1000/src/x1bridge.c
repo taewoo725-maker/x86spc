@@ -293,7 +293,7 @@ void x1b_run_frame(SpcFront *m)
         m->chip_act = g_x1.psg.tone_seen ? 1 : 0;
         g_x1.psg.tone_seen = 0;
     }
-    for (int l = 0; l < 11; l++) m->kbd_row_reads[l] = 0;
+    for (int l = 0; l < 13; l++) m->kbd_row_reads[l]++;          /* X1 은 키를 서브 CPU 가 읽으므로 "그 행을 읽었다" 를 프레임마다 센다 → 최소 눌림 프레임이 지나면 바로 뗌 (전에는 읽음이 0 이라 20프레임 동안 눌려 글자가 반복됐음) */
     m->tape_motor = g_x1.cmt_motor;
     if (m->tape && g_x1.tape_dirty) {        /* 녹음된 만큼 프런트엔드 테이프에 반영 (길이·샘플 수 머리) */
         g_x1.tape_dirty = 0;
