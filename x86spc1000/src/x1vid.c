@@ -3,7 +3,7 @@
 /* x1vid.c - X1 화면 그리기. 설명은 x1vid.h 와 docs/10_X1코어.md
  *
  *   - 글자 RAM: 속성 avram[주소], 글자 코드 tvram[주소], 주소 = (R12:R13 시작 + 행*열수 + 열) & 0x7FF
- *   - 속성: bit0 파랑 bit1 빨강 bit2 초록(글자색), bit3 반전, bit4 깜박임(아직 항상 보임), bit5 PCG, bit6 세로 두 배(짝수 행 윗반·홀수 행 아랫반), bit7 가로 두 배
+ *   - 속성: bit0 파랑 bit1 빨강 bit2 초록(글자색), bit3 반전, bit4 깜박임(frame_count bit4 가 서면 글자만 사라짐), bit5 PCG, bit6 세로 두 배(짝수 행 윗반·홀수 행 아랫반), bit7 가로 두 배
  *   - ANK 글꼴: ank8.rom 256 x 8줄 (1 = 잉크). PCG: 3면(B,R,G)의 색 번호 = G<<2|R<<1|B, 0 이면 투명
  *   - 그래픽: 청 0x4000·적 0x8000·녹 0xC000 (각 16 KB), 한 칸(글자 위치) 주소 + (줄 & 7) * 0x800 의 한 바이트가 가로 8점
  *     색 번호 g = G<<2|R<<1|B → 팔레트 레지스터(B 1000, R 1100, G 1200)의 bit g 가 그 색의 B·R·G 켜짐
@@ -36,44 +36,48 @@ void x1_render_line(const X1 *x, int y, uint32_t *line)
     int row = sy / ch, ra = sy % ch;
     int fl = ra < 8 ? ra : 7;                                    /* 글꼴 줄 (8줄 글꼴) */
     int px = 0;
-    int skip = 0;                                                /* 가로 두 배 글자의 둘째 칸 */
+    int use16 = ch > 8 && (x->roms_loaded & 4);                  /* 400줄(문자 16줄)은 8x16 글꼴 ROM, 없으면 8줄 글꼴을 두 배로 */
+    int blink_off = (x->frame_count >> 4) & 1;                   /* 깜박임(속성 bit4): 이 값이 1 인 동안 글자가 사라짐 */
     const uint8_t *gb = x->gram[(x->scrn >> 3) & 1][0], *gr = x->gram[(x->scrn >> 3) & 1][1], *gg = x->gram[(x->scrn >> 3) & 1][2];
+    uint8_t pattr = 0, pcode = 0;                                /* 앞 칸(가로 두 배 글자의 둘째 칸이 이어받음) */
+    int second = 0;
     for (int col = 0; col < cols; col++) {
         int pos = (start + row * cols + col) & 0x7FF;
         uint8_t attr = x->avram[pos], code = x->tvram[pos];
+        if (second) { attr = pattr; code = pcode; }              /* 둘째 칸: 글자·속성은 첫 칸 것, 그래픽만 이 칸 것 */
         int fg = attr & 7, inv = (attr >> 3) & 1, wide = (attr >> 7) & 1;
-        int goff = (pos + (ra & 7) * 0x800) & 0x3FFF;
+        int goff = (pos + (ra & 7) * 0x800) & 0x3FFF;            /* 그래픽은 칸마다 따로 (가로 두 배 아님) */
         uint8_t bb = gb[goff], rr = gr[goff], gn = gg[goff];
         int use_pcg = (attr & 0x20) != 0;
-        uint8_t pcgv[8] = { 0 };
-        uint8_t glyph = 0;
+        int hide = (attr & 0x10) && blink_off;
         int dh = (attr >> 6) & 1;                                /* 세로 두 배: 짝수 행 = 글자 윗반, 그 아래 홀수 행 = 아랫반 (각 줄을 두 번) */
         int cl = dh ? ((row & 1) * 4 + ra / 2) & 7 : fl;
         int pi = (code * 8 + cl) & 0x7FF;
-        if (use_pcg) {
-            for (int i = 0; i < 8; i++) {
-                int m = 0x80 >> i;
-                pcgv[i] = (uint8_t)(((x->pcg[2][pi] & m) ? 4 : 0) | ((x->pcg[1][pi] & m) ? 2 : 0) | ((x->pcg[0][pi] & m) ? 1 : 0));
-            }
-        } else glyph = x->ank8[pi];
-        if (skip) { skip = 0; continue; }                        /* 가로 두 배 글자가 이 칸까지 차지함 */
+        uint8_t glyph = 0;
+        if (!use_pcg) {
+            if (use16 && !dh) glyph = x->ank16[(code * 16 + (ra & 15)) & 0xFFF];
+            else if (use16) glyph = x->ank16[(code * 16 + ((row & 1) * 8 + ra / 2) % 16) & 0xFFF];
+            else if (ch > 8) glyph = x->ank8[(code * 8 + (dh ? cl : (ra / 2) & 7)) & 0x7FF];
+            else glyph = x->ank8[pi];
+        }
         for (int i = 0; i < 8; i++) {
             int m = 0x80 >> i;
             int g = ((gn & m) ? 4 : 0) | ((rr & m) ? 2 : 0) | ((bb & m) ? 1 : 0);
+            int gi = wide ? (second ? 4 : 0) + i / 2 : i;        /* 글자 쪽 가로 위치: 가로 두 배면 두 칸에 걸쳐 절반씩 */
+            int tm = 0x80 >> gi;
             int tlit, tcol = fg;
-            if (use_pcg) { tlit = pcgv[i] != 0; tcol = pcgv[i]; }
-            else { tlit = (glyph & m) != 0; if (inv) tlit = !tlit; }
-            if (inv && use_pcg) tlit = 1;
+            if (use_pcg) {
+                int pv = ((x->pcg[2][pi] & tm) ? 4 : 0) | ((x->pcg[1][pi] & tm) ? 2 : 0) | ((x->pcg[0][pi] & tm) ? 1 : 0);
+                tlit = pv != 0; tcol = pv;
+                if (inv) tlit = 1;
+            } else { tlit = (glyph & tm) != 0; if (inv) tlit = !tlit; }
+            if (hide) tlit = 0;
             int pen = (tlit && !((x->pri >> g) & 1)) ? tcol : pt[g];
             uint32_t rgb = kPen[pen & 7];
-            int rep = xscale * (wide ? 2 : 1);
-            for (int k = 0; k < rep; k++) if (px < X1_FB_W) line[px++] = rgb;
+            for (int k = 0; k < xscale; k++) if (px < X1_FB_W) line[px++] = rgb;
         }
-        if (wide && col + 1 < cols) {                            /* 둘째 칸의 그래픽은 따로 그림 (글자 쪽은 첫 칸의 확대) */
-            int pos2 = (pos + 1) & 0x7FF, goff2 = (pos2 + (ra & 7) * 0x800) & 0x3FFF;
-            (void)goff2;
-            skip = 1;
-        }
+        if (second) { second = 0; }
+        else if (wide && col + 1 < cols) { second = 1; pattr = attr; pcode = code; }
     }
     for (; px < X1_FB_W; px++) line[px] = 0;
 }

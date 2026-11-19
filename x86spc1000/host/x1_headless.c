@@ -88,12 +88,13 @@ static void dump_text(const X1 *x)
 
 int main(int argc, char **argv)
 {
-    const char *ipl = 0, *ank8 = 0, *da = 0, *db = 0, *ppm = 0, *tape = 0;
+    const char *ipl = 0, *ank8 = 0, *ank16 = 0, *da = 0, *db = 0, *ppm = 0, *tape = 0;
     int frames = 300, turbo = 0, tapeinv = 0, pcwatch = -1, romentry = 0, trace_n = 0, pcsample = 0, nopcatch = 0, shots[16], nshots = 0; unsigned dump_a = 0, dump_n = 0;
     struct { int code, frame, hold; } keys[32]; int nkeys = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--ipl") && i + 1 < argc) ipl = argv[++i];
         else if (!strcmp(argv[i], "--ank8") && i + 1 < argc) ank8 = argv[++i];
+        else if (!strcmp(argv[i], "--ank16") && i + 1 < argc) ank16 = argv[++i];
         else if (!strcmp(argv[i], "--disk") && i + 1 < argc) da = argv[++i];
         else if (!strcmp(argv[i], "--diskb") && i + 1 < argc) db = argv[++i];
         else if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = atoi(argv[++i]);
@@ -126,6 +127,7 @@ int main(int argc, char **argv)
     uint8_t *b = slurp(ipl, &n);
     if (!b || !x1_load_rom(&x, 0, b, n)) { fprintf(stderr, "ipl.rom 크기가 맞지 않음 (%zu)\n", n); return 1; }
     if (ank8) { b = slurp(ank8, &n); if (!b || !x1_load_rom(&x, 1, b, n)) { fprintf(stderr, "ank8.rom 크기가 맞지 않음\n"); return 1; } }
+    if (ank16) { b = slurp(ank16, &n); if (!b || !x1_load_rom(&x, 2, b, n)) { fprintf(stderr, "ank16.rom 크기가 맞지 않음\n"); return 1; } }
     if (da) { b = load_disk(da, &n); if (!b) return 1; x1_disk_insert(&x, 0, b, (uint32_t)n, 0); }
     if (db) { b = load_disk(db, &n); if (!b) return 1; x1_disk_insert(&x, 1, b, (uint32_t)n, 0); }
     if (tape) { b = slurp(tape, &n); if (b && tapeinv) for (size_t k = 0x28; k < n; k++) b[k] = (uint8_t)~b[k];   /* 파형 극성 반전 (시험용) */
