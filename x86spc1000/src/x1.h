@@ -59,6 +59,14 @@ typedef struct X1 {
     uint8_t ram_bank;                          /* 0 = IPL ROM 이 0x0000~7FFF 에 보임, 0x10 = RAM (1D00 쓰기 → 0, 1E00 쓰기 → 0x10) */
     uint8_t kanji[0x20000];                    /* 한자 ROM 4096자 x 32바이트 (앞 16 = 왼쪽 8열 16줄, 뒤 16 = 오른쪽). kanji4+kanji2 = 앞 2048자(왼·오른쪽), kanji3+kanji1 = 뒤 2048자 */
     uint16_t kanji_latch, kanji_addr; uint8_t kanji_eksel;   /* 포트 0E80~0E83 (turbo): 주소 래치·확정 주소·선택 */
+    /* turbo 하드디스크 (SASI, I/O 0FD0~0FD3). 드라이브 0~3 = ID0 LUN0·1, ID1 LUN0·1. 이미지는 프런트엔드 버퍼(256바이트 섹터, 평면) */
+    uint32_t hd_secs[4]; uint8_t hd_dirty, dip;   /* hd_secs = 256바이트 섹터 수 (0 = 없음) */
+    uint8_t *hd_mem[4];                        /* 메모리 이미지(헤드리스·시험용). 프런트엔드는 hd_io 콜백으로 파일에 바로 읽고 씀 */
+    int (*hd_io)(void *user, int drive, uint32_t lba, uint8_t *buf256, int write); void *hd_user;   /* 섹터 한 개 읽기/쓰기, 성공 0 */
+    uint8_t sasi_buf[256]; uint16_t sasi_bi;   /* 데이터 단계의 섹터 버퍼·위치 */
+    uint8_t sasi_phase, sasi_id, sasi_cmd[16], sasi_cmd_n, sasi_sense, sasi_stat, sasi_lun;
+    uint32_t sasi_pos, sasi_left;              /* 데이터 단계: 이미지 안 바이트 위치·남은 바이트 */
+    uint8_t sasi_tmp[16]; uint8_t sasi_tmp_n, sasi_tmp_i;   /* 짧은 응답(요청 센스 4바이트)·SPECIFY 쓰기 자리 */
     uint8_t ex_io;                             /* 1 = 확장 그래픽 쓰기 모드 (8255 포트 C bit5 가 1→0 일 때 켜지고, 아무 I/O 읽기로 꺼짐) */
 
     uint8_t crtc_idx, crtc[32];
@@ -145,6 +153,8 @@ void x1_set_mods(X1 *x, int mods);
 void x1_gamekey(X1 *x, int port, int bit, int down);
 /* 카세트: .tap 을 꽂고(처음부터) 빼기 (data = 0). 형식: 새 'TAPE' 머리(속도 0x1C, 데이터 0x28~) 또는 옛 형식(앞 4바이트가 속도). 성공 1 */
 int  x1_tape_insert(X1 *x, const uint8_t *data, uint32_t len);
+int  x1_hd_insert(X1 *x, int drive, uint8_t *data, uint32_t len);   /* 메모리 하드디스크 이미지 (평면 또는 끝에 VHD 꼬리 512바이트). len = 0 이면 뺌. 성공 1 */
+void x1_hd_attach(X1 *x, int drive, uint32_t secs256, int (*io)(void *, int, uint32_t, uint8_t *, int), void *user);   /* 콜백 방식(파일) 하드디스크. secs256 = 0 이면 뺌 */
 /* 아날로그 녹음을 1비트로 바꾼 .tap(속도 8000 Hz 보다 높음)은 펄스 폭이 ±25~50 µs 흔들려 IPL 이 체크섬을 못 맞춤. 펄스(한 주기 = 높음+낮음)를
  * 다시 세어 0(≈250 µs)·1(≈500 µs)로 가르고 이상적인 8000 Hz 파형으로 제자리에서 다시 만든다. 새 길이를 돌려줌 (8000 Hz 이하·형식 오류는 그대로 len) */
 uint32_t x1_tape_regen(uint8_t *data, uint32_t len);

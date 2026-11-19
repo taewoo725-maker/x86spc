@@ -125,6 +125,29 @@ uint32_t x1b_wav_to_tap(const uint8_t *d, uint32_t n, uint8_t *out, uint32_t max
     return (uint32_t)(0x28 + nbytes);
 }
 
+/* ---- turbo 하드디스크: 플랫폼(512바이트 섹터)을 코어(256바이트 섹터)에 이어 줌 */
+static int (*g_hd_rd)(int, uint32_t, uint8_t *), (*g_hd_wr)(int, uint32_t, const uint8_t *);
+static uint8_t g_hd_c[512]; static int g_hd_cu = -1; static uint32_t g_hd_cl;
+static int hd_io(void *u, int d, uint32_t lba, uint8_t *buf, int write)
+{
+    (void)u;
+    uint32_t l2 = lba >> 1; int off = (int)(lba & 1) * 256;
+    if (!g_hd_rd || !g_hd_wr) return -1;
+    if (g_hd_cu != d || g_hd_cl != l2) { if (g_hd_rd(d, l2, g_hd_c)) { g_hd_cu = -1; return -1; } g_hd_cu = d; g_hd_cl = l2; }
+    if (!write) { memcpy(buf, g_hd_c + off, 256); return 0; }
+    memcpy(g_hd_c + off, buf, 256);
+    return g_hd_wr(d, l2, g_hd_c);
+}
+int x1b_hd_attach(int unit, uint32_t secs512, int (*rd)(int, uint32_t, uint8_t *), int (*wr)(int, uint32_t, const uint8_t *))
+{
+    if (!g_on || g_x1.model != X1_MODEL_TURBO || unit < 0 || unit > 3 || !secs512) return 0;
+    g_hd_rd = rd; g_hd_wr = wr; g_hd_cu = -1;
+    x1_hd_attach(&g_x1, unit, secs512 * 2u, hd_io, 0);
+    return 1;
+}
+void x1b_hd_eject(int unit) { if (g_on) x1_hd_attach(&g_x1, unit, 0, hd_io, 0); g_hd_cu = -1; }
+void x1b_hd_dip(int hd_boot) { if (g_on) g_x1.dip = hd_boot ? 0x0F : 0x01; }
+int x1b_is_turbo(void) { return g_on && g_x1.model == X1_MODEL_TURBO; }
 /* turbo 한자 ROM (kanji1~4.rom = which 3~6) 읽기 */
 int x1b_kanji(int which, const uint8_t *d, uint32_t n) { return x1_load_rom(&g_x1, which, d, n); }
 int x1b_setup(SpcFront *m, int model, const uint8_t *ipl, uint32_t ipl_n, const uint8_t *ank8, uint32_t a8_n, const uint8_t *ank16, uint32_t a16_n)

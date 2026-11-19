@@ -552,6 +552,7 @@ static void dma_write(X1 *x, uint8_t b)
 static int dma_ready(const X1 *x, const X1Dma *d)           /* RDY: FDC 데이터 레지스터와 오갈 때는 FDC 의 DRQ */
 {
     uint16_t io_addr = d->a_io ? d->a_cur : (d->b_io ? d->b_cur : 0);
+    if (io_addr == 0x0FD0) return x->sasi_phase >= 2;                              /* SASI: REQ 가 서 있는 단계(명령·데이터·상태·메시지)에서 준비 — turbo IPL 은 명령 바이트도 DMA 로 보냄 */
     if ((io_addr & 0xFFF8) == 0x0FF8 && (io_addr & 7) == 3) {
         if (x->cpu.cycles < x->fdc_ready) return 0;
         return d->dir_a_to_b == (d->a_io ? 1 : 0) ? (x->fdc_mode == 1 || x->fdc_mode == 3) : (x->fdc_mode == 2);
@@ -619,8 +620,113 @@ static void kanji_write(X1 *x, int off, uint8_t v)
     else if (off == 1) x->kanji_latch = (uint16_t)((x->kanji_latch & 0x00FF) | (v << 8));
     else if (off == 2) { if (!(x->kanji_eksel & 1) && (v & 1)) x->kanji_addr = x->kanji_latch; x->kanji_eksel = v & 1; }
 }
+/* ---- SASI 하드디스크 (turbo): 폴링 드라이버(LD-hdd sasi_poll.asm)와 eX1 sasi.cpp 의 규칙.
+ * 0FD0 데이터, 0FD1 쓰기=선택 해제·읽기=상태(bit0 REQ 1 BSY 2 I/O 3 C/D 4 MSG), 0FD2 버스 리셋, 0FD3 쓰기=선택(ID 비트마스크, 선택 시작) */
+enum { SP_FREE = 0, SP_SELWAIT, SP_CMD, SP_DIN, SP_DOUT, SP_STATUS, SP_MSG };
+static uint8_t sasi_status(const X1 *x)
+{
+    switch (x->sasi_phase) {
+    case SP_SELWAIT: return 0x02;                          /* BSY (선택 응답) */
+    case SP_CMD:     return 0x0B;                          /* C/D BSY REQ */
+    case SP_DIN:     return 0x07;                          /* I/O BSY REQ */
+    case SP_DOUT:    return 0x03;                          /* BSY REQ */
+    case SP_STATUS:  return 0x0F;
+    case SP_MSG:     return 0x1F;
+    default:         return 0x00;
+    }
+}
+static int sasi_drive(const X1 *x) { return (x->sasi_id * 2 + ((x->sasi_cmd[1] >> 5) & 1)) & 3; }
+static int hd_xfer(X1 *x, int d, uint32_t lba, uint8_t *buf, int write)      /* 섹터(256바이트) 한 개: 메모리 이미지 또는 콜백 */
+{
+    if (d < 0 || d > 3 || lba >= x->hd_secs[d]) return -1;
+    if (x->hd_mem[d]) { if (write) { memcpy(x->hd_mem[d] + (size_t)lba * 256, buf, 256); x->hd_dirty = 1; } else memcpy(buf, x->hd_mem[d] + (size_t)lba * 256, 256); return 0; }
+    if (!x->hd_io) return -1;
+    if (write) x->hd_dirty = 1;
+    return x->hd_io(x->hd_user, d, lba, buf, write);
+}
+static void sasi_finish(X1 *x, uint8_t status, uint8_t sense) { x->sasi_stat = status; x->sasi_sense = sense; x->sasi_phase = SP_STATUS; }
+static void sasi_exec(X1 *x)                               /* 명령 6바이트가 모임 */
+{
+    int d = sasi_drive(x);
+    uint32_t lba = ((uint32_t)(x->sasi_cmd[1] & 0x1F) << 16) | ((uint32_t)x->sasi_cmd[2] << 8) | x->sasi_cmd[3];
+    uint32_t nb = x->sasi_cmd[4] ? x->sasi_cmd[4] : 256;   /* 길이 0 = 256 섹터 */
+    uint32_t cap = x->hd_secs[d];
+    int op = x->sasi_cmd[0];
+    x->sasi_lun = (uint8_t)((x->sasi_cmd[1] >> 5) & 7);
+    if (op == 0x03) {                                      /* 요청 센스: 4바이트, 읽고 나면 센스 코드 지움 */
+        x->sasi_tmp[0] = x->sasi_sense; x->sasi_tmp[1] = (uint8_t)((x->sasi_lun << 5) | ((cap ? (cap - 1) >> 16 : 0) & 0x1F));
+        x->sasi_tmp[2] = (uint8_t)(cap ? (cap - 1) >> 8 : 0); x->sasi_tmp[3] = (uint8_t)(cap ? cap - 1 : 0);
+        x->sasi_tmp_n = 4; x->sasi_tmp_i = 0; x->sasi_left = 4; x->sasi_pos = 0xFFFFFFFFu; x->sasi_sense = 0; x->sasi_phase = SP_DIN; return;
+    }
+    if (!cap) { sasi_finish(x, 0x02, 0x04); return; }      /* 드라이브 없음: 확인 필요(준비 안 됨) */
+    if (op == 0x08 || op == 0x0A) {
+        if (lba + nb > cap) { sasi_finish(x, 0x02, 0x21); return; }   /* 잘못된 블록 주소 */
+        x->sasi_pos = lba; x->sasi_left = nb * 256u; x->sasi_bi = op == 0x08 ? 256 : 0; x->sasi_phase = op == 0x08 ? SP_DIN : SP_DOUT; return;
+    }
+    if (op == 0x0C) { x->sasi_tmp_n = 10; x->sasi_tmp_i = 0; x->sasi_left = 10; x->sasi_pos = 0xFFFFFFFEu; x->sasi_phase = SP_DOUT; return; }   /* 드라이브 파라미터: 10바이트 받음 */
+    sasi_finish(x, 0x00, 0x00);                            /* 00 TUR·01 되감기·04 포맷·0B 탐색·그 밖: 성공 */
+}
+static uint8_t sasi_read(X1 *x, int reg)
+{
+    if (reg == 1) return sasi_status(x);
+    if (reg != 0) return 0xFF;
+    if (x->sasi_phase == SP_DIN) {
+        uint8_t v;
+        if (x->sasi_pos == 0xFFFFFFFFu) v = x->sasi_tmp[x->sasi_tmp_i++];
+        else {
+            if (x->sasi_bi >= 256) { if (hd_xfer(x, sasi_drive(x), x->sasi_pos, x->sasi_buf, 0)) memset(x->sasi_buf, 0, 256); x->sasi_pos++; x->sasi_bi = 0; }
+            v = x->sasi_buf[x->sasi_bi++];
+        }
+        if (--x->sasi_left == 0) x->sasi_phase = SP_STATUS;
+        return v;
+    }
+    if (x->sasi_phase == SP_STATUS) { x->sasi_phase = SP_MSG; return x->sasi_stat; }
+    if (x->sasi_phase == SP_MSG) { x->sasi_phase = SP_FREE; return 0x00; }
+    return 0xFF;
+}
+static void sasi_write(X1 *x, int reg, uint8_t v)
+{
+    if (reg == 2) { x->sasi_phase = SP_FREE; return; }       /* 버스 리셋 */
+    if (reg == 1) {                                         /* 선택 해제: 응답했으면 명령 단계로 */
+        if (x->sasi_phase == SP_SELWAIT) { x->sasi_phase = SP_CMD; x->sasi_cmd_n = 0; }
+        return;
+    }
+    if (reg == 3 || (reg == 0 && x->sasi_phase == SP_FREE)) {   /* 선택 시작: v = 대상 ID 비트마스크 */
+        if (x->sasi_phase != SP_FREE) return;
+        for (int id = 0; id < 2; id++)
+            if ((v & (1u << id)) && (x->hd_secs[id * 2] || x->hd_secs[id * 2 + 1])) { x->sasi_id = (uint8_t)id; x->sasi_stat = 0; x->sasi_phase = SP_SELWAIT; return; }
+        return;                                             /* 아무도 응답 안 함 → BSY 안 섬(시간 초과) */
+    }
+    if (reg != 0) return;
+    if (x->sasi_phase == SP_CMD) {
+        x->sasi_cmd[x->sasi_cmd_n++ & 15] = v;
+        if (x->sasi_cmd_n >= 6) sasi_exec(x);
+    } else if (x->sasi_phase == SP_DOUT) {
+        if (x->sasi_pos == 0xFFFFFFFEu) { x->sasi_tmp[x->sasi_tmp_i++ & 15] = v; }      /* SPECIFY 파라미터는 버림 */
+        else {
+            x->sasi_buf[x->sasi_bi++] = v;
+            if (x->sasi_bi >= 256) { hd_xfer(x, sasi_drive(x), x->sasi_pos, x->sasi_buf, 1); x->sasi_pos++; x->sasi_bi = 0; }
+        }
+        if (--x->sasi_left == 0) sasi_finish(x, 0x00, 0x00);
+    }
+}
+int x1_hd_insert(X1 *x, int drive, uint8_t *data, uint32_t len)
+{
+    if (drive < 0 || drive > 3) return 0;
+    if (len >= 512 && !memcmp(data + len - 512, "conectix", 8)) len -= 512;      /* 고정 VHD: 꼬리 512바이트 */
+    x->hd_mem[drive] = len >= 256 ? data : 0; x->hd_secs[drive] = len >= 256 ? len / 256u : 0;
+    x->sasi_phase = SP_FREE;
+    return len >= 256 || !data;
+}
+void x1_hd_attach(X1 *x, int drive, uint32_t secs256, int (*io)(void *, int, uint32_t, uint8_t *, int), void *user)
+{
+    if (drive < 0 || drive > 3) return;
+    x->hd_mem[drive] = 0; x->hd_secs[drive] = secs256; x->hd_io = io; x->hd_user = user;
+    x->sasi_phase = SP_FREE;
+}
 static uint8_t io_read_normal(X1 *x, uint16_t port)
 {
+    if (x->model == X1_MODEL_TURBO && (port & 0xFFFC) == 0x0FD0) return sasi_read(x, port & 3);
     if ((port & 0xFFF8) == 0x0FF8) return fdc_read(x, port & 7);
     if (port >= 0x2000) return vram_read(x, port);
     switch (port >> 8) {
@@ -631,7 +737,7 @@ static uint8_t io_read_normal(X1 *x, uint16_t port)
     case 0x1B: return psg_data_read(x);
     case 0x1F:
         if ((port & 0xFC) == 0xA0 || (port & 0xFC) == 0xA8) return ctc_read(x, port & 3);
-        if (x->model == X1_MODEL_TURBO && (port & 0xFF) == 0xF0) return 0xFF;        /* turbo DIP 스위치 */
+        if (x->model == X1_MODEL_TURBO && (port & 0xFF) == 0xF0) return x->dip;        /* turbo DIP 스위치: bit0 인터레이스, bit1~3 자동 부팅 장치(0 5" 2D … 7 SASI 하드, MAME 와 같음) */
         if (x->model == X1_MODEL_TURBO && (port & 0xF0) == 0x80) return (uint8_t)(x->dma.enabled ? 0x38 : 0x3B);   /* DMA 상태 */
         return 0;
     default: return 0;
@@ -647,6 +753,7 @@ static uint8_t cb_io_read(void *ctx, uint16_t port)
 }
 static void io_write_normal(X1 *x, uint16_t port, uint8_t v)
 {
+    if (x->model == X1_MODEL_TURBO && (port & 0xFFFC) == 0x0FD0) { sasi_write(x, port & 3, v); return; }
     if ((port & 0xFFF8) == 0x0FF8) { fdc_write(x, port & 7, v); return; }
     if (port >= 0x2000) { vram_write(x, port, v); return; }
     switch (port >> 8) {
@@ -831,6 +938,7 @@ static void tape_advance(X1 *x, int cycles)
 void x1_init(X1 *x, int model)
 {
     memset(x, 0, sizeof *x);
+    x->dip = 0x01;                                          /* DIP: 인터레이스 켬, 자동 부팅 장치 = 5" 2D */
     x->model = (uint8_t)model;
     memset(x->ipl, 0xFF, sizeof x->ipl);
     z80_init(&x->cpu);

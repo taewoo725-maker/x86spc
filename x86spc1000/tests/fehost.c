@@ -469,6 +469,7 @@ int main(void)
         if (getenv("FEVDP_F") && f == atoi(getenv("FEVDP_F"))) { extern void spcbridge_card_demo(void); spcbridge_card_demo(); }   /* x86spc VDP-UNIT 화면 시험 */
         if (getenv("FESAVE_F") && f == atoi(getenv("FESAVE_F"))) fe_test_quick(1);     /* x86spc: 상태 저장·불러오기 시험 (프레임 번호) */
         if (getenv("FELOAD_F") && f == atoi(getenv("FELOAD_F"))) fe_test_quick(0);
+        if (getenv("FEHD") && f == (getenv("FEHD_F") ? atoi(getenv("FEHD_F")) : 30)) fe_insert_hd(getenv("FEHD"));   /* X1 turbo 하드디스크 꽂기 시험 */
         if (getenv("FEDISK") && f == (getenv("FEDISK_F") ? atoi(getenv("FEDISK_F")) : 2)) fe_insert_disk(0, getenv("FEDISK"));   /* 3.5.5: 프런트엔드로 넣기 (저장까지 시험) */
         if (f == 1 && getenv("DISKA")) {                /* 3.4.2: 시험용 A 드라이브 디스크 (호스트 경로, 첫 프레임 뒤) */
             static uint8_t db[2u << 20];

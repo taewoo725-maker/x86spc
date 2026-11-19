@@ -93,13 +93,17 @@ static void dump_text(const X1 *x)
 
 int main(int argc, char **argv)
 {
-    const char *ipl = 0, *ank8 = 0, *ank16 = 0, *kdir = 0, *da = 0, *db = 0, *ppm = 0, *tape = 0;
+    int dipv = -1;
+    const char *ipl = 0, *ank8 = 0, *ank16 = 0, *kdir = 0, *hdp[2] = { 0, 0 }, *da = 0, *db = 0, *ppm = 0, *tape = 0;
     int frames = 300, turbo = 0, tapeinv = 0, pcwatch = -1, romentry = 0, trace_n = 0, pcsample = 0, nopcatch = 0, shots[16], nshots = 0; unsigned dump_a = 0, dump_n = 0;
     struct { int code, frame, hold; } keys[32]; int nkeys = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--ipl") && i + 1 < argc) ipl = argv[++i];
         else if (!strcmp(argv[i], "--ank8") && i + 1 < argc) ank8 = argv[++i];
         else if (!strcmp(argv[i], "--ank16") && i + 1 < argc) ank16 = argv[++i];
+        else if (!strcmp(argv[i], "--dip") && i + 1 < argc) dipv = (int)strtol(argv[++i], 0, 16);   /* turbo DIP 스위치 값(16진, 1FF0): 0F = 자동 부팅 SASI 하드 */
+        else if (!strcmp(argv[i], "--hd0") && i + 1 < argc) hdp[0] = argv[++i];                 /* 하드디스크 이미지 (turbo, SASI) */
+        else if (!strcmp(argv[i], "--hd1") && i + 1 < argc) hdp[1] = argv[++i];
         else if (!strcmp(argv[i], "--kanji") && i + 1 < argc) kdir = argv[++i];                 /* 폴더 안의 kanji1~4.rom */
         else if (!strcmp(argv[i], "--disk") && i + 1 < argc) da = argv[++i];
         else if (!strcmp(argv[i], "--diskb") && i + 1 < argc) db = argv[++i];
@@ -136,6 +140,8 @@ int main(int argc, char **argv)
     if (ank8) { b = slurp(ank8, &n); if (!b || !x1_load_rom(&x, 1, b, n)) { fprintf(stderr, "ank8.rom 크기가 맞지 않음\n"); return 1; } }
     if (ank16) { b = slurp(ank16, &n); if (!b || !x1_load_rom(&x, 2, b, n)) { fprintf(stderr, "ank16.rom 크기가 맞지 않음\n"); return 1; } }
     if (kdir) for (int k = 1; k <= 4; k++) { char kp[512]; snprintf(kp, sizeof kp, "%s/kanji%d.rom", kdir, k); b = slurp(kp, &n); if (!b || !x1_load_rom(&x, 2 + k, b, n)) { fprintf(stderr, "kanji%d.rom 을 못 읽음\n", k); return 1; } }
+    if (dipv >= 0) x.dip = (uint8_t)dipv;
+    for (int h = 0; h < 2; h++) if (hdp[h]) { b = slurp(hdp[h], &n); if (!b || !x1_hd_insert(&x, h, b, (uint32_t)n)) { fprintf(stderr, "hd image error: %s\n", hdp[h]); return 1; } }
     if (da) { b = load_disk(da, &n); if (!b) return 1; x1_disk_insert(&x, 0, b, (uint32_t)n, 0); }
     if (db) { b = load_disk(db, &n); if (!b) return 1; x1_disk_insert(&x, 1, b, (uint32_t)n, 0); }
     if (tape) { b = slurp(tape, &n); if (b && tapeinv) for (size_t k = 0x28; k < n; k++) b[k] = (uint8_t)~b[k];   /* 파형 극성 반전 (시험용) */

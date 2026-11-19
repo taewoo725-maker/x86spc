@@ -177,6 +177,7 @@ extern int fe_list_skip, fe_list_next;
 void fe_push_key(uint8_t c);                            /* 인터럽트에서 불러도 됨 */
 void fe_frame(void);
 void fe_insert_disk(int d, const char *path);
+void fe_insert_hd(const char *path);                 /* 시험 틀용: X1 turbo 하드디스크 이미지 꽂기 */
 void fe_test_quick(int save);                           /* 시험 틀용: 빠른 저장(1)·불러오기(0) */
 const char *fe_test_disk_path(int d);
 void fe_test_action(const char *name);
