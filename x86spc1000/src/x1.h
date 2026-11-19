@@ -98,7 +98,8 @@ typedef struct X1 {
     /* ---- ROM·시험 훅 (상태 저장에 넣지 않음) ---- */
     uint8_t ipl[0x8000];                       /* ipl.rom (4 KB 를 앞에, 나머지 0xFF) */
     uint8_t ank8[0x800], ank16[0x1000];        /* ank8.rom (256 x 8), ank16.rom (256 x 16) */
-    int roms_loaded;                           /* 비트: 1 ipl, 2 ank8, 4 ank16 */
+    int roms_loaded;                           /* 비트: 1 ipl, 2 ank8, 4 ank16, 8 = IPL 이 32 KB (turbo) */
+    uint8_t ipl_miss;                          /* 1 = 4 KB IPL 인데 ROM 0x1000~7FFF 를 읽음 (turbo IPL ROM 의 루틴을 부르는 turbo 전용 게임: 32 KB ipl.rom 필요) */
     const uint8_t *tape;                       /* 카세트 이미지 (.tap: 8000 Hz 1비트 파형, 바이트 안은 MSB 먼저. 프런트엔드 버퍼, 0 = 없음) */
     uint32_t tape_len, tape_off, tape_rate;    /* 길이·데이터 시작 위치·샘플 속도 */
     void (*on_io)(void *user, int is_write, uint16_t port, uint8_t v);

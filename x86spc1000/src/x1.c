@@ -451,7 +451,7 @@ static void psg_data_write(X1 *x, uint8_t v)
 static uint8_t cb_mem_read(void *ctx, uint16_t a)
 {
     X1 *x = (X1 *)ctx;
-    if (a < 0x8000 && x->ram_bank == 0) return x->ipl[a];
+    if (a < 0x8000 && x->ram_bank == 0) { if (a >= 0x1000 && !(x->roms_loaded & 8)) x->ipl_miss = 1; return x->ipl[a]; }
     return x->ram[a];
 }
 static void cb_mem_write(void *ctx, uint16_t a, uint8_t v)
@@ -662,7 +662,7 @@ void x1_init(X1 *x, int model)
 
 int x1_load_rom(X1 *x, int which, const uint8_t *data, size_t size)
 {
-    if (which == 0 && (size == 0x1000 || size == 0x8000)) { memset(x->ipl, 0xFF, sizeof x->ipl); memcpy(x->ipl, data, size); x->roms_loaded |= 1; return 1; }
+    if (which == 0 && (size == 0x1000 || size == 0x8000)) { memset(x->ipl, 0xFF, sizeof x->ipl); memcpy(x->ipl, data, size); x->roms_loaded = (x->roms_loaded & ~8) | 1 | (size == 0x8000 ? 8 : 0); return 1; }
     if (which == 1 && size == sizeof x->ank8) { memcpy(x->ank8, data, size); x->roms_loaded |= 2; return 1; }
     if (which == 2 && size == sizeof x->ank16) { memcpy(x->ank16, data, size); x->roms_loaded |= 4; return 1; }
     return 0;

@@ -89,7 +89,7 @@ static void dump_text(const X1 *x)
 int main(int argc, char **argv)
 {
     const char *ipl = 0, *ank8 = 0, *da = 0, *db = 0, *ppm = 0, *tape = 0;
-    int frames = 300, turbo = 0, tapeinv = 0, pcwatch = -1; unsigned dump_a = 0, dump_n = 0;
+    int frames = 300, turbo = 0, tapeinv = 0, pcwatch = -1, romentry = 0, trace_n = 0; unsigned dump_a = 0, dump_n = 0;
     struct { int code, frame, hold; } keys[32]; int nkeys = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--ipl") && i + 1 < argc) ipl = argv[++i];
@@ -103,6 +103,8 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--turbo")) turbo = 1;
         else if (!strcmp(argv[i], "--tape") && i + 1 < argc) tape = argv[++i];
         else if (!strcmp(argv[i], "--tapeinv")) tapeinv = 1;
+        else if (!strcmp(argv[i], "--romentry")) romentry = 1;
+        else if (!strcmp(argv[i], "--trace") && i + 1 < argc) trace_n = atoi(argv[++i]);   /* --pcwatch 와 함께: 처음 닿은 뒤 N 개 명령의 PC 를 출력 */
         else if (!strcmp(argv[i], "--pcwatch") && i + 1 < argc) pcwatch = (int)strtol(argv[++i], 0, 16);
         else if (!strcmp(argv[i], "--dump") && i + 1 < argc) sscanf(argv[++i], "%x:%x", &dump_a, &dump_n);
         else if (!strcmp(argv[i], "--ppm") && i + 1 < argc) ppm = argv[++i];
@@ -131,16 +133,20 @@ int main(int argc, char **argv)
             if (f == keys[k].frame) x1_key(&x, keys[k].code, 1);
             if (f == keys[k].frame + keys[k].hold) x1_key(&x, keys[k].code, 0);
         }
-        if (pcwatch < 0) x1_run_frame(&x);
+        if (pcwatch < 0 && !romentry && !trace_n) x1_run_frame(&x);
         else {                                                  /* --pcwatch ADDR: PC 가 처음 그 주소에 닿을 때 레지스터 출력 */
-            static int hit; uint64_t t = x.frame_count + 1;
+            static int hit, rhit; static uint16_t prev; uint64_t t = x.frame_count + 1;
             while (x.frame_count < t) {
-                if (!hit && x.cpu.pc == (uint16_t)pcwatch) { hit = 1; printf("PCWATCH %04X hit: frame=%d AF=%04X BC=%04X DE=%04X HL=%04X SP=%04X ram_bank=%02X\n", pcwatch, f, x.cpu.af.w, x.cpu.bc.w, x.cpu.de.w, x.cpu.hl.w, x.cpu.sp.w, x.ram_bank); }
+                if (romentry && rhit < 6 && x.ram_bank == 0 && x.cpu.pc < 0x1000 && prev >= 0x8000) { rhit++; printf("ROMENTRY pc=%04X hit#%d: frame=%d from=%04X AF=%04X BC=%04X DE=%04X HL=%04X SP=%04X\n", x.cpu.pc, rhit, f, prev, x.cpu.af.w, x.cpu.bc.w, x.cpu.de.w, x.cpu.hl.w, x.cpu.sp.w); }
+                if (pcwatch >= 0 && hit < 4 && x.cpu.pc == (uint16_t)pcwatch && prev != (uint16_t)pcwatch) { hit++; printf("PCWATCH %04X hit#%d: frame=%d from=%04X AF=%04X BC=%04X DE=%04X HL=%04X SP=%04X ram_bank=%02X\n", pcwatch, hit, f, prev, x.cpu.af.w, x.cpu.bc.w, x.cpu.de.w, x.cpu.hl.w, x.cpu.sp.w, x.ram_bank); }
+                if (trace_n && hit >= 1 && trace_n > 0) { static int tn; if (tn < trace_n) { tn++; printf("T %04X AF=%04X BC=%04X DE=%04X HL=%04X SP=%04X rb=%02X op=%02X\n", x.cpu.pc, x.cpu.af.w, x.cpu.bc.w, x.cpu.de.w, x.cpu.hl.w, x.cpu.sp.w, x.ram_bank, x.ram[x.cpu.pc]); } }
+                prev = x.cpu.pc;
                 x1_step(&x);
             }
         }
     }
     printf("frames=%d pc=%04X sp=%04X ram_bank=%02X iff1=%d im=%d key_vec=%02X ctc_vec=%02X pend=%02X\n", frames, x.cpu.pc, x.cpu.sp.w, x.ram_bank, x.cpu.iff1, x.cpu.im, x.key_vec, x.ctc_vec, x.irq_pend);
+    if (x.ipl_miss) printf("주의: 4 KB IPL 인데 ROM 0x1000 이상을 읽음 → 이 게임은 turbo IPL ROM(32 KB ipl.rom)이 필요합니다\n");
     printf("timing: hres320=%d io_sys=%02X cpl=%.2f frame_len=%u scrn=%02X\n", x.hres320 != 0, x.io_sys, x.cpl256 / 256.0, x.frame_len, x.scrn);
     printf("crtc:"); for (int i = 0; i < 16; i++) printf(" %02X", x.crtc[i]); printf("\n");
     printf("pal B/R/G=%02X/%02X/%02X pri=%02X fdc: cmd=%02X trk=%02X sec=%02X stat=%02X cyl0=%d\n", x.pal[0], x.pal[1], x.pal[2], x.pri, x.fdc_cmd, x.fdc_trk, x.fdc_sec, x.fdc_stat, x.fdc_cyl[0]);
