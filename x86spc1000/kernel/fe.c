@@ -153,10 +153,20 @@ static void pf_window(uint32_t now)
     pf_t0 = pf_now(); pf_ms0 = now;
 }
 /* 최근 파일 (2.12): 0 롬, 1 디스크, 2 테이프 */
-static char rc_path[3][8][FE_PATH_MAX], rc_name[3][8][64];
+/* 기종마다 디스크·카세트 자리가 따로: 0 SPC-1000, 1 SPC-1500, 2 X1, 3 X1 turbo. 폴더(DISK/기종·CAS/기종)·마지막 고른 항목·최근 파일·꽂아 둔 미디어를 기종마다 따로 둔다 */
+#define MACH_N 4
+static const char *const mach_sub[MACH_N] = { "SPC-1000", "SPC-1500", "X1", "X1turbo" };
+static char machine_name[128] = FALLBACK_MACHINE;
+static int mach_id_of(const char *n)
+{
+    if (!strncmp(n, "SPC-1500", 8)) return 1;
+    if (!strncmp(n, "X1", 2)) return (n[2] == 't' || n[2] == 'T') ? 3 : 2;       /* X1 turbo 는 X1 과 따로 (전용 소프트웨어가 있음) */
+    return 0;
+}
+static int mach_id(void) { return mach_id_of(machine_name); }
+static char rc_path[MACH_N][3][8][FE_PATH_MAX], rc_name[MACH_N][3][8][64];
 static int recent_kind_of(int k) { return k < 4 || k == 7 ? 0 : k < 6 ? 1 : 2; }   /* 메뉴 번호(0~7, 3.6.7: 7 = 카트리지 5) → 목록 종류 */
 static void recent_add(int kind, const char *path, const char *name);
-static char machine_name[128] = FALLBACK_MACHINE;
 static int joy_mode[2];
 static uint8_t joy_keys[2][6] = { { 0xC8, 0xD0, 0xCB, 0xCD, 0x39, 0x32 }, { 0x11, 0x1F, 0x1E, 0x20, 0x22, 0x23 } };   /* 2.9: 포트별 키 */
 static int joy_cap;                         /* 키 잡는 중인 항목 id (0 = 아님) */                     /* 조이스틱 포트 1·2: 0 없음, 1 키보드 */
@@ -199,7 +209,12 @@ static char tape_fname[16][8];
 static void tape_scan(void);
 static void tape_new(void);
 static uint32_t tape_due;
-static char tape_dir[FE_PATH_MAX] = FE_CAS, tape_dir_disp[FE_PATH_MAX] = FE_DISP_STORE " > CAS", tape_sel[FE_KEY_MAX];
+static char tape_dirs[MACH_N][FE_PATH_MAX] = { FE_CAS "\\SPC-1000", FE_CAS "\\SPC-1500", FE_CAS "\\X1", FE_CAS "\\X1turbo" };
+static char tape_dir_disps[MACH_N][FE_PATH_MAX] = { FE_DISP_STORE " > CAS > SPC-1000", FE_DISP_STORE " > CAS > SPC-1500", FE_DISP_STORE " > CAS > X1", FE_DISP_STORE " > CAS > X1turbo" };
+static char tape_sels[MACH_N][FE_KEY_MAX];
+#define tape_dir tape_dirs[mach_id()]
+#define tape_dir_disp tape_dir_disps[mach_id()]
+#define tape_sel tape_sels[mach_id()]
 static int tape_top = -1;
 static char bas_dir[FE_PATH_MAX] = FE_BAS, bas_dir_disp[FE_PATH_MAX] = FE_DISP_STORE " > BASIC", bas_sel[FE_KEY_MAX];   /* 3.2.7 BASIC 텍스트 */
 static int bas_top = -1;
@@ -2551,7 +2566,7 @@ static const char *item_text(const MenuItem *it, char *buf, int max)
     }
     if (it->action >= A_RECENT && it->action < A_RECENT + 8 * 8) {   /* 최근 파일: 이름 */
         int k = (it->action - A_RECENT) / 8, i = (it->action - A_RECENT) % 8;
-        copy_str(buf, max, rc_name[recent_kind_of(k)][i]);
+        copy_str(buf, max, rc_name[mach_id()][recent_kind_of(k)][i]);
         return buf;
     }
     if (it->action != A_INFO_CART1 && it->action != A_INFO_CART2 &&
@@ -2616,11 +2631,11 @@ static int item_state(const MenuItem *it)
     if (it->action >= A_TAPE_POS && it->action < A_TAPE_POS + TAPE_POS_N) return it->action - A_TAPE_POS < tape_nfile ? 1 : -1;
     if (it->label == S_RECENT && it->sub) {             /* 최근 파일 ▶: 목록이 비면 흐리게 */
         int k = (it->sub->items[0].action - A_RECENT) / 8;
-        return rc_path[recent_kind_of(k)][0][0] ? 1 : 0;
+        return rc_path[mach_id()][recent_kind_of(k)][0][0] ? 1 : 0;
     }
     if (it->action >= A_RECENT && it->action < A_RECENT + 8 * 8) {
         int k = (it->action - A_RECENT) / 8, i = (it->action - A_RECENT) % 8;
-        if (!rc_path[recent_kind_of(k)][i][0] || i >= recent_max) return -1;   /* 빈 줄·정한 수 넘는 줄은 숨김 */
+        if (!rc_path[mach_id()][recent_kind_of(k)][i][0] || i >= recent_max) return -1;   /* 빈 줄·정한 수 넘는 줄은 숨김 */
         if (k >= 4 && k < 6 && disk_drives() < k - 3) return 0;
         return 1;
     }
@@ -3066,7 +3081,10 @@ static char dir_newname[64];
 static char cur_path[PATH_MAX_FE], cur_disp[PATH_MAX_FE];
 static char rom_path[PATH_MAX_FE], rom_disp[PATH_MAX_FE];
 static int browse_opened;
-static char disk_dir[PATH_MAX_FE] = FE_DISK, disk_dir_disp[PATH_MAX_FE] = FE_DISP_STORE " > DISK";
+static char disk_dirs[MACH_N][PATH_MAX_FE] = { FE_DISK "\\SPC-1000", FE_DISK "\\SPC-1500", FE_DISK "\\X1", FE_DISK "\\X1turbo" };
+static char disk_dir_disps[MACH_N][PATH_MAX_FE] = { FE_DISP_STORE " > DISK > SPC-1000", FE_DISP_STORE " > DISK > SPC-1500", FE_DISP_STORE " > DISK > X1", FE_DISP_STORE " > DISK > X1turbo" };
+#define disk_dir disk_dirs[mach_id()]
+#define disk_dir_disp disk_dir_disps[mach_id()]
 static uint8_t probe_buf[32768];
 
 
@@ -3163,7 +3181,8 @@ static char key_char(int key, int shift);
 static void bas_save_to(void);
 static void ed_open(const char *path, const char *name);
 static void ed_open_zip(const uint8_t *zip, uint32_t zlen, const char *zpath, const char *name);       /* 4.0.29 텍스트 편집기 (fe_edit.inc) */
-static char rom_sel[FE_KEY_MAX], disk_sel[FE_KEY_MAX];        /* 마지막으로 고른 항목 */
+static char rom_sel[FE_KEY_MAX], disk_sels[MACH_N][FE_KEY_MAX];
+#define disk_sel disk_sels[mach_id()]        /* 마지막으로 고른 항목 */
 static int rom_top = -1, disk_top = -1;         /* 마지막 스크롤 위치 */
 /* 3.8.1: 디렉토리 삽입·가상 하드도 디스크와 따로 마지막 폴더·고른 항목·스크롤 위치를 기억. 처음 폴더: 디렉토리 삽입 = DISK\DirFolder, 가상 하드 = VMFolder */
 #define DIR_DEF FE_DISK "\\DirFolder"
@@ -3177,9 +3196,11 @@ static const char *browse_root(void)
     return FE_STORE;
 }
 /* 4.0.13: 기준 폴더 = 각 창이 처음 열리는 곳 (뿌리와 다름). 기억한 폴더가 뿌리 밖이거나 없어졌을 때도 여기로 */
+static const char *tape_home(void) { static char b[64]; copy_str(b, sizeof b, FE_CAS "\\"); str_append(b, sizeof b, mach_sub[mach_id()]); return b; }
+static const char *disk_home(void) { static char b[64]; copy_str(b, sizeof b, FE_DISK "\\"); str_append(b, sizeof b, mach_sub[mach_id()]); return b; }
 static void browse_home(char *path, int pm, char *disp, int dm)
 {
-    const char *p = browse_vhd() ? FE_VMF : browse_tape() ? FE_CAS : browse_hd() ? FE_HDD : browse_bas() ? FE_BAS : browse_dir() ? DIR_DEF : (browse_imgdir() || browse_disk()) ? FE_DISK : FE_ROMS;
+    const char *p = browse_vhd() ? FE_VMF : browse_tape() ? tape_home() : browse_hd() ? FE_HDD : browse_bas() ? FE_BAS : browse_dir() ? DIR_DEF : browse_imgdir() ? FE_DISK : browse_disk() ? disk_home() : FE_ROMS;
     copy_str(path, pm, p);
     copy_str(disp, dm, "Drive 1 (boot)");
     const char *q = p + 3;                              /* "0:\" 다음부터 폴더마다 " > 이름" */
@@ -4838,6 +4859,7 @@ static void update_has_fw(void)
 static int switch_machine(const char *name, char *err, int errlen)
 {
     if (strcmp(name, machine_name)) resume_save();     /* 4.0.34: 떠나는 기종의 상태를 그 기종 이름으로 저장 */
+    if (mach_id_of(name) != mach_id()) { tape_eject(); disk_eject(0); disk_eject(1); }   /* 기종이 달라지면 꽂아 둔 테이프·디스크는 뺀다 (다른 기종 미디어는 못 읽음) */
     static MachineProfile prof;
     uint32_t tape_keep = M->tape_size;                  /* 4.0.34: 기종을 바꾸면 M을 새로 만들어 테이프 길이가 0이 되던 것 (RUN"CAS:" 장치 오류) */
     if (machine_load(M, P.read_file, name, &prof, err, errlen)) return -1;
@@ -6621,7 +6643,8 @@ static void tape_scan(void)
 static void tape_new(void)
 {
     if (!P.create || !P.write_file) { toast(T(S_LOAD_ERROR), "CAS"); return; }
-    char p[160] = FE_CAS "\\NEWTAPE", nm[64];
+    char p[160], nm[64];
+    copy_str(p, sizeof p, tape_home()); str_append(p, sizeof p, "\\NEWTAPE");
     int t[6];
     if (P.now && !P.now(t)) {
         str_append(p, sizeof p, "_"); num_append(p, sizeof p, (uint32_t)t[0], 4, '0'); num_append(p, sizeof p, (uint32_t)t[1], 2, '0'); num_append(p, sizeof p, (uint32_t)t[2], 2, '0');
@@ -6629,7 +6652,7 @@ static void tape_new(void)
     }
     str_append(p, sizeof p, ".cas");
     tape_flush();
-    if (P.create(FE_CAS, 1) || P.create(p, 0)) { toast(T(S_LOAD_ERROR), p); return; }
+    if (P.create(FE_CAS, 1) || P.create(tape_home(), 1) || P.create(p, 0)) { toast(T(S_LOAD_ERROR), p); return; }
     copy_str(tape_path, sizeof tape_path, p);
     copy_str(nm, sizeof nm, path_base(p));
     copy_str(tape_name, sizeof tape_name, nm);
@@ -6711,6 +6734,42 @@ static void ini_num(char *b, const char *key, int v)
     if (v < 0) { str_append(t, sizeof t, "-"); v = -v; }
     num_append(t, sizeof t, (uint32_t)v, 0, ' ');
     ini_put(b, key, t);
+}
+
+/* 기종별 카세트·디스크 폴더와 마지막 고른 항목: 키 뒤에 기종 번호(0 SPC-1000, 1 SPC-1500, 2 X1)를 붙여 저장 */
+static void mach_ini_save(char *b)
+{
+    for (int m = 0; m < MACH_N; m++) {
+        char k[24];
+        const char sfx[2] = { (char)('0' + m), 0 };
+        copy_str(k, sizeof k, "TapeDir"); str_append(k, sizeof k, sfx); ini_put(b, k, tape_dirs[m]);
+        copy_str(k, sizeof k, "TapeDirName"); str_append(k, sizeof k, sfx); ini_put(b, k, tape_dir_disps[m]);
+        copy_str(k, sizeof k, "TapeSel"); str_append(k, sizeof k, sfx); ini_put(b, k, tape_sels[m]);
+        copy_str(k, sizeof k, "DiskDir"); str_append(k, sizeof k, sfx); ini_put(b, k, disk_dirs[m]);
+        copy_str(k, sizeof k, "DiskDirName"); str_append(k, sizeof k, sfx); ini_put(b, k, disk_dir_disps[m]);
+        copy_str(k, sizeof k, "DiskSel"); str_append(k, sizeof k, sfx); ini_put(b, k, disk_sels[m]);
+    }
+}
+static int mach_ini_load(const char *k, const char *v)       /* 이 키를 처리했으면 1. 기종 번호 없는 옛 키(TapeDir 등)는 무시 (옛 폴더는 모든 기종이 섞어 쓰던 것) */
+{
+    static const char *const nm[6] = { "TapeDirName", "TapeDir", "TapeSel", "DiskDirName", "DiskDir", "DiskSel" };   /* 긴 이름이 앞 */
+    for (int i = 0; i < 6; i++) {
+        size_t n = strlen(nm[i]);
+        if (strncmp(k, nm[i], n)) continue;
+        if (k[n] == 0) return 1;                                   /* 옛 키 */
+        int m = k[n] - '0';
+        if (k[n + 1] || m < 0 || m >= MACH_N) continue;
+        switch (i) {
+        case 0: if (v[0]) copy_str(tape_dir_disps[m], sizeof tape_dir_disps[m], v); break;
+        case 1: if (v[0]) copy_str(tape_dirs[m], sizeof tape_dirs[m], v); break;
+        case 2: copy_str(tape_sels[m], sizeof tape_sels[m], v); break;
+        case 3: if (v[0]) copy_str(disk_dir_disps[m], sizeof disk_dir_disps[m], v); break;
+        case 4: if (v[0]) copy_str(disk_dirs[m], sizeof disk_dirs[m], v); break;
+        default: copy_str(disk_sels[m], sizeof disk_sels[m], v); break;
+        }
+        return 1;
+    }
+    return 0;
 }
 
 /* 설정 표 — 숫자 하나로 된 설정은 이 표 한 줄 (ini 키·변수·읽을 때 검사·기종별 저장 여부).
@@ -6903,8 +6962,7 @@ static void settings_flush(void)
     
     
     ini_put(b, "BasDir", bas_dir); ini_put(b, "BasDirName", bas_dir_disp); ini_put(b, "BasSel", bas_sel); ini_put(b, "BasSaveName", bas_fname); 
-    ini_put(b, "TapeDir", tape_dir); ini_put(b, "TapeDirName", tape_dir_disp); ini_put(b, "TapeSel", tape_sel); 
-    ini_put(b, "DiskSel", disk_sel);
+    mach_ini_save(b);
     ini_num(b, "KeyLayout", key_layout);
     
     
@@ -6929,8 +6987,6 @@ static void settings_flush(void)
     ini_put(b, "ImgDir", img_dir); ini_put(b, "ImgDirName", img_dir_disp);   /* 3.8.1 이미지 만들기 저장 폴더 */
     ini_put(b, "DirInsDir", dir_dir); ini_put(b, "DirInsDirName", dir_dir_disp); ini_put(b, "DirInsSel", dir_sel); ini_num(b, "DirInsTop", dir_top);   /* 3.8.1 */
     ini_put(b, "VhdDirPos", vbr_dir); ini_put(b, "VhdDirPosName", vbr_dir_disp); ini_put(b, "VhdSel", vbr_sel); ini_num(b, "VhdTop", vbr_top);
-    ini_put(b, "DiskDir", disk_dir);
-    ini_put(b, "DiskDirName", disk_dir_disp);
     ini_put(b, "RomDir", rom_path);
     ini_put(b, "RomDirName", rom_disp);
     recent_save(b);                                     /* 2.12: 최근 파일 (맨 뒤: 넘쳐도 앞 설정은 남게) */
@@ -7020,8 +7076,6 @@ static void ini_parse_lines(char *line)                /* 4.0.34: ini 본문(또
             else if (!strcmp(k, "VhdDirPosName") && v[0]) copy_str(vbr_dir_disp, sizeof vbr_dir_disp, v);
             else if (!strcmp(k, "VhdSel")) copy_str(vbr_sel, sizeof vbr_sel, v);
             else if (!strcmp(k, "VhdTop")) vbr_top = (int)ini_long(v);
-            else if (!strcmp(k, "DiskDir") && v[0]) copy_str(disk_dir, sizeof disk_dir, v);
-            else if (!strcmp(k, "DiskDirName") && v[0]) copy_str(disk_dir_disp, sizeof disk_dir_disp, v);
             else if (!strcmp(k, "AudioOut")) audio_out = 0;
             else if (!strncmp(k, "VsyncLinesPC", 12)) { long i = ini_long(k + 12), x = ini_long(v); if (i >= 0 && i < VS_PC_N && x >= -400 && x <= 400) vs_pc_lines[i] = (int)x; }   /* 8.0.22 */
             else if (!strcmp(k, "Scanlines")) { long x = ini_long(v); scanlines = x == 1 ? 100 : x < 0 ? 0 : x > 100 ? 100 : (int)x; if (scanlines) scan_last = scanlines; }   /* 3.2.9까지 1 = 켬(검정) */
@@ -7030,14 +7084,11 @@ static void ini_parse_lines(char *line)                /* 4.0.34: ini 본문(또
             else if (!strcmp(k, "DiagPC")) { long x = ini_long(v); diag_pc_sel = x < 1 || x > 200 ? -1 : (int)x - 1; }   /* 진단 시험 PC (0 자동) */
             else if (!strcmp(k, "VideoSource")) { long x = ini_long(v); vsrc_pref = x < 1 || x > VSRC_N + 2 ? -1 : (int)x - 1; }   /* 0 자동, 1 VDP, 2 V9990 */
             else if (!strcmp(k, "RomSel")) copy_str(rom_sel, sizeof rom_sel, v);
-            else if (!strcmp(k, "TapeDir") && v[0]) copy_str(tape_dir, sizeof tape_dir, v);
+            else if (mach_ini_load(k, v)) {}
             else if (!strcmp(k, "BasDir") && v[0]) copy_str(bas_dir, sizeof bas_dir, v);
             else if (!strcmp(k, "BasDirName") && v[0]) copy_str(bas_dir_disp, sizeof bas_dir_disp, v);
             else if (!strcmp(k, "BasSel")) copy_str(bas_sel, sizeof bas_sel, v);
             else if (!strcmp(k, "BasSaveName") && v[0]) copy_str(bas_fname, sizeof bas_fname, v);
-            else if (!strcmp(k, "TapeDirName") && v[0]) copy_str(tape_dir_disp, sizeof tape_dir_disp, v);
-            else if (!strcmp(k, "TapeSel")) copy_str(tape_sel, sizeof tape_sel, v);
-            else if (!strcmp(k, "DiskSel")) copy_str(disk_sel, sizeof disk_sel, v);
             else if (!strcmp(k, "KeyLayout")) { key_layout = (int)ini_long(v); if (key_layout < 0 || key_layout >= KL_COUNT) key_layout = 0; keymap_layout(key_layout); input_init(&in); }
             else if (!strcmp(k, "Joy1Keys")) joy_load(0, v);
             else if (!strncmp(k, "Recent", 6)) recent_load(k + 6, v);

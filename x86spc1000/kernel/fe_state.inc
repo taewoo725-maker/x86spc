@@ -715,36 +715,39 @@ static void disk_next(int d)
 static void recent_add(int kind, const char *path, const char *name)
 {
     if (kind < 0 || kind > 2 || !path[0]) return;
-    int at = RECENT_N - 1;
-    for (int i = 0; i < RECENT_N; i++) if (!strcmp(rc_path[kind][i], path)) { at = i; break; }
-    for (int i = at; i > 0; i--) { memcpy(rc_path[kind][i], rc_path[kind][i - 1], sizeof rc_path[0][0]); memcpy(rc_name[kind][i], rc_name[kind][i - 1], sizeof rc_name[0][0]); }
-    copy_str(rc_path[kind][0], sizeof rc_path[0][0], path);
-    copy_str(rc_name[kind][0], sizeof rc_name[0][0], name && name[0] ? name : path_base(path));
+    int at = RECENT_N - 1, m = mach_id();                  /* 최근 파일은 기종마다 따로 */
+    for (int i = 0; i < RECENT_N; i++) if (!strcmp(rc_path[m][kind][i], path)) { at = i; break; }
+    for (int i = at; i > 0; i--) { memcpy(rc_path[m][kind][i], rc_path[m][kind][i - 1], sizeof rc_path[0][0][0]); memcpy(rc_name[m][kind][i], rc_name[m][kind][i - 1], sizeof rc_name[0][0][0]); }
+    copy_str(rc_path[m][kind][0], sizeof rc_path[0][0][0], path);
+    copy_str(rc_name[m][kind][0], sizeof rc_name[0][0][0], name && name[0] ? name : path_base(path));
     settings_changed();
 }
 
 static void recent_save(char *b)
 {
     static const char kc[3] = { 'R', 'D', 'T' };
-    for (int k = 0; k < 3; k++)
-        for (int i = 0; i < RECENT_N; i++) {
-            if (!rc_path[k][i][0]) continue;
-            char key[12] = "RecentR0", v[FE_PATH_MAX + 80];
-            key[6] = kc[k]; key[7] = (char)('0' + i);
-            copy_str(v, sizeof v, rc_path[k][i]); str_append(v, sizeof v, "|"); str_append(v, sizeof v, rc_name[k][i]);
-            ini_put(b, key, v);
-        }
+    for (int m = 0; m < MACH_N; m++)
+        for (int k = 0; k < 3; k++)
+            for (int i = 0; i < RECENT_N; i++) {
+                if (!rc_path[m][k][i][0]) continue;
+                char key[12] = "RecentR0", v[FE_PATH_MAX + 80];
+                key[6] = kc[k]; key[7] = (char)('0' + i);
+                if (m) { key[8] = (char)('0' + m); key[9] = 0; }       /* 기종 번호는 뒤에 (SPC-1000 은 옛 키 그대로) */
+                copy_str(v, sizeof v, rc_path[m][k][i]); str_append(v, sizeof v, "|"); str_append(v, sizeof v, rc_name[m][k][i]);
+                ini_put(b, key, v);
+            }
 }
 
 static void recent_load(const char *k, const char *v)       /* k = "R0" 등 ("Recent" 뒤) */
 {
     int kind = k[0] == 'R' ? 0 : k[0] == 'D' ? 1 : k[0] == 'T' ? 2 : -1, i = k[1] - '0';
-    if (kind < 0 || i < 0 || i >= RECENT_N || k[2]) return;
+    int m = k[2] ? k[2] - '0' : 0;                          /* 뒤에 기종 번호가 있으면 그 기종 (없으면 SPC-1000) */
+    if (kind < 0 || i < 0 || i >= RECENT_N || (k[2] && k[3]) || m < 0 || m >= MACH_N) return;
     const char *bar = strchr(v, '|');
     int pl = bar ? (int)(bar - v) : (int)strlen(v);
-    if (pl >= (int)sizeof rc_path[0][0]) return;
-    memcpy(rc_path[kind][i], v, (size_t)pl); rc_path[kind][i][pl] = 0;
-    copy_str(rc_name[kind][i], sizeof rc_name[0][0], bar ? bar + 1 : path_base(rc_path[kind][i]));
+    if (pl >= (int)sizeof rc_path[0][0][0]) return;
+    memcpy(rc_path[m][kind][i], v, (size_t)pl); rc_path[m][kind][i][pl] = 0;
+    copy_str(rc_name[m][kind][i], sizeof rc_name[0][0][0], bar ? bar + 1 : path_base(rc_path[m][kind][i]));
 }
 
 /* 메뉴 번호 k(0~3 카트리지 슬롯, 4·5 디스크 A·B, 6 테이프)의 i번째 최근 파일 열기 */
@@ -752,8 +755,8 @@ static void recent_open(int k, int i)
 {
     int kind = recent_kind_of(k);
     char path[FE_PATH_MAX], name[64];
-    copy_str(path, sizeof path, rc_path[kind][i]);
-    copy_str(name, sizeof name, rc_name[kind][i]);
+    copy_str(path, sizeof path, rc_path[mach_id()][kind][i]);
+    copy_str(name, sizeof name, rc_name[mach_id()][kind][i]);
     if (!path[0]) return;
     if (kind == 1) {
         int d = k - 4;
