@@ -502,6 +502,7 @@ int main(void)
             static uint8_t *pf; static long pn, pp;
             if (!pf) { FILE *q = fopen(getenv("PRNFILE"), "rb"); if (q) { pf = malloc(1 << 20); pn = (long)fread(pf, 1, 1 << 20, q); fclose(q); } }
         }
+        if (getenv("FESPEEDF")) { int sf = atoi(getenv("FESPEEDF")); if (f >= sf && f < sf + 3) printf("speed_pct@%d = %d (0 = 제한 없음)\n", f, fe_speed_pct()); }   /* 프레임 sf 부터 3번: 지금 목표 속도 (카세트 모터가 돌면 0 이어야 함) */
         if (getenv("FETAPE") && f == 2) {   /* 4.0.34: 테이프 넣기 시험 */
             static uint8_t tb[1u << 20]; FILE *q = fopen(getenv("FETAPE"), "rb");
             if (q) { size_t n = fread(tb, 1, sizeof tb, q); fclose(q); spc_tape_insert(&m, tb, (uint32_t)n, sizeof tb); }

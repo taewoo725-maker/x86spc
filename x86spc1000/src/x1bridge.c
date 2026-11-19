@@ -226,7 +226,7 @@ void x1b_run_frame(SpcFront *m)
     if (m->tape && m->tape_pos != g_tape_seen) x1_tape_set_pos(&g_x1, m->tape_pos > g_x1.tape_off ? (uint64_t)(m->tape_pos - g_x1.tape_off) * 8u : 0);
     g_x1.psg.vol_tone = (uint8_t)m->ch_vol[SPC_CH_PSG];
     g_x1.psg.buf_n = 0;
-    x1_run_frame(&g_x1);
+    x1_run_cycles(&g_x1, X1_FRAME_CYCLES);          /* 프런트엔드 박자(약 60 Hz)에 맞춰 일정한 T-state — CRTC 한 바퀴(약 62 Hz)와는 따로 (소리 샘플 수·속도가 맞게) */
     psg_sync(&g_x1.psg, g_x1.cpu.cycles);
     {   /* 소리 → 프런트엔드 믹서 (SPC-1500 다리와 같은 규칙) */
         int n = g_x1.psg.buf_n < PSG_FRAME_MAX ? g_x1.psg.buf_n : PSG_FRAME_MAX;

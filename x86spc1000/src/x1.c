@@ -616,6 +616,12 @@ int x1_step(X1 *x)
     return c;
 }
 
+void x1_run_cycles(X1 *x, uint32_t cycles)
+{
+    uint64_t end = x->cpu.cycles + cycles;
+    while (x->cpu.cycles < end) x1_step(x);
+}
+
 void x1_run_frame(X1 *x)
 {
     uint64_t target = x->frame_count + 1;

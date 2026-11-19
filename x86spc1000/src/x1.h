@@ -113,7 +113,8 @@ void x1_reset(X1 *x);
 /* which: 0 ipl.rom (4096 또는 32768 바이트), 1 ank8.rom (2048), 2 ank16.rom (4096). 성공 1 */
 int  x1_load_rom(X1 *x, int which, const uint8_t *data, size_t size);
 int  x1_step(X1 *x);                           /* 명령 1개 + 장치 진행. 소요 T-state */
-void x1_run_frame(X1 *x);
+void x1_run_frame(X1 *x);                     /* CRTC 한 프레임(수직 한 바퀴)만큼 */
+void x1_run_cycles(X1 *x, uint32_t cycles);    /* T-state 만큼 (프런트엔드 박자: 한 프레임 = 66,667 → 소리 800 샘플) */
 /* 디스크: D88 이미지를 드라이브 d(0~3)에 꽂기 (data 는 호출한 쪽 버퍼를 그대로 씀, 쓰면 같은 버퍼가 바뀜) / 빼기 (data = 0) */
 void x1_disk_insert(X1 *x, int d, uint8_t *data, uint32_t len, int wp);
 /* 키보드: code = X1 글자 코드(0x20~0x7E, 0x0D 등), mods = 보조키 눌림 비트. 눌렀다 뗌 */
