@@ -37,3 +37,6 @@ __pycache__/
 *.pyc
 x86spc1000/tools/bin/
 x86spc1000/tools/x1conv_log.txt
+
+# 집으로 가져갈 자료(ROM 포함) — 저장소에 넣지 않음
+집으로_가져갈것/
