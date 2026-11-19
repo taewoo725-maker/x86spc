@@ -6678,7 +6678,7 @@ static void tape_new(void)
         str_append(p, sizeof p, "_"); num_append(p, sizeof p, (uint32_t)t[0], 4, '0'); num_append(p, sizeof p, (uint32_t)t[1], 2, '0'); num_append(p, sizeof p, (uint32_t)t[2], 2, '0');
         str_append(p, sizeof p, "_"); num_append(p, sizeof p, (uint32_t)t[3], 2, '0'); num_append(p, sizeof p, (uint32_t)t[4], 2, '0'); num_append(p, sizeof p, (uint32_t)t[5], 2, '0');
     }
-    str_append(p, sizeof p, ".cas");
+    str_append(p, sizeof p, x1b_on() ? ".tap" : ".cas");
     tape_flush();
     if (P.create(FE_CAS, 1) || P.create(tape_home(), 1) || P.create(p, 0)) { toast(T(S_LOAD_ERROR), p); return; }
     copy_str(tape_path, sizeof tape_path, p);

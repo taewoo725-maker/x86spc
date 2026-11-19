@@ -94,7 +94,7 @@ static void cmt_command(X1 *x, uint8_t cmd)
     case 0x01: x->cmt_motor = 0; x->cmt_test = 1; break;    /* 정지 (포트 B bit0 이 한 번 낮아짐) */
     case 0x02: x->cmt_motor = 1; break;                     /* 재생 */
     case 0x03: case 0x04: case 0x05: case 0x06: x->cmt_motor = 0; break;   /* 빨리감기·되감기 (APSS 는 일반 감기와 같게) */
-    case 0x0A: x->cmt_motor = 1; break;                     /* 녹음 (아직 기록은 안 함) */
+    case 0x0A: x->cmt_motor = 1; break;                     /* 녹음: 포트 C bit0 을 샘플 속도로 테이프에 기록 */
     default: break;
     }
 }
@@ -654,13 +654,15 @@ static void cb_io_write(void *ctx, uint16_t port, uint8_t v)
 
 /* ------------------------------------------------------------------ 카세트 재생 (.tap) */
 uint64_t x1_tape_bits(const X1 *x) { return x->tape && x->tape_len > x->tape_off ? (uint64_t)(x->tape_len - x->tape_off) * 8u : 0; }
+void x1_tape_set_cap(X1 *x, uint32_t cap) { x->tape_cap = x->tape ? cap : 0; }
 int x1_tape_insert(X1 *x, const uint8_t *data, uint32_t len)
 {
+    x->tape_cap = x->tape_dirty = 0;
     x->tape = 0; x->tape_len = x->tape_off = x->tape_rate = 0; x->tape_pos = x->tape_acc = 0; x->tape_in = 0;
     x->cmt_motor = 0;
     if (!data || len < 8) return data ? 0 : 1;
     uint32_t rate, off;
-    if (len > 0x28 && !memcmp(data, "TAPE", 4)) { rate = le32(data + 0x1C); off = 0x28; }
+    if (len >= 0x28 && !memcmp(data, "TAPE", 4)) { rate = le32(data + 0x1C); off = 0x28; }
     else { rate = le32(data); off = 4; }
     if (rate < 1000 || rate > 48000) return 0;
     x->tape = data; x->tape_len = len; x->tape_off = off; x->tape_rate = rate;
@@ -706,7 +708,7 @@ static int rr_clean(RunRd *r, int *bit, double *us)       /* 40 µs 보다 짧�
 uint32_t x1_tape_regen(uint8_t *data, uint32_t len)
 {
     uint32_t rate, off;
-    if (len > 0x28 && !memcmp(data, "TAPE", 4)) { rate = le32(data + 0x1C); off = 0x28; }
+    if (len >= 0x28 && !memcmp(data, "TAPE", 4)) { rate = le32(data + 0x1C); off = 0x28; }
     else if (len > 8) { rate = le32(data); off = 4; }
     else return len;
     if (rate <= 8000 || rate > 48000) return len;
@@ -763,6 +765,22 @@ static void tape_advance(X1 *x, int cycles)
     if (!x->tape) { x->tape_in = 0; return; }
     uint64_t n = x1_tape_bits(x);
     int cmd = x->cmt_cmd;
+    if (x->cmt_motor && cmd == 0x0A) {                      /* 녹음: 샘플 속도마다 포트 C bit0 을 기록 */
+        x->tape_acc += (uint64_t)cycles * x->tape_rate;
+        uint64_t s = x->tape_acc / X1_CPU_HZ; x->tape_acc %= X1_CPU_HZ;
+        while (s--) {
+            uint32_t bi = x->tape_off + (uint32_t)(x->tape_pos >> 3);
+            if (bi >= x->tape_cap) { x->tape_in = 0; return; }              /* 가득 참: 버림 */
+            uint8_t *d = (uint8_t *)x->tape;
+            while (x->tape_len <= bi) d[x->tape_len++] = 0;
+            uint8_t m = (uint8_t)(0x80u >> (x->tape_pos & 7));
+            if (x->io_sys & 1) d[bi] |= m; else d[bi] &= (uint8_t)~m;
+            x->tape_dirty = 1;
+            x->tape_pos++;
+        }
+        x->tape_in = 0;
+        return;
+    }
     if (x->cmt_motor) {                                     /* 재생: 샘플 속도로 */
         x->tape_acc += (uint64_t)cycles * x->tape_rate;
         x->tape_pos += x->tape_acc / X1_CPU_HZ; x->tape_acc %= X1_CPU_HZ;

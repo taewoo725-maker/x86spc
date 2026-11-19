@@ -118,6 +118,7 @@ typedef struct X1 {
     int roms_loaded;                           /* 비트: 1 ipl, 2 ank8, 4 ank16, 8 = IPL 이 32 KB (turbo) */
     uint8_t ipl_miss;                          /* 1 = 4 KB IPL 인데 ROM 0x1000~7FFF 를 읽음 (turbo IPL ROM 의 루틴을 부르는 turbo 전용 게임: 32 KB ipl.rom 필요) */
     const uint8_t *tape;                       /* 카세트 이미지 (.tap: 8000 Hz 1비트 파형, 바이트 안은 MSB 먼저. 프런트엔드 버퍼, 0 = 없음) */
+    uint32_t tape_cap, tape_dirty;             /* 녹음: 버퍼 용량(바이트, 0 = 쓸 수 없음)·기록해서 바뀜 */
     uint32_t tape_len, tape_off, tape_rate;    /* 길이·데이터 시작 위치·샘플 속도 */
     void (*on_io)(void *user, int is_write, uint16_t port, uint8_t v);
     void *on_io_user;
@@ -145,6 +146,7 @@ int  x1_tape_insert(X1 *x, const uint8_t *data, uint32_t len);
  * 다시 세어 0(≈250 µs)·1(≈500 µs)로 가르고 이상적인 8000 Hz 파형으로 제자리에서 다시 만든다. 새 길이를 돌려줌 (8000 Hz 이하·형식 오류는 그대로 len) */
 uint32_t x1_tape_regen(uint8_t *data, uint32_t len);
 uint64_t x1_tape_bits(const X1 *x);            /* 전체 샘플 수 */
+void x1_tape_set_cap(X1 *x, uint32_t cap);     /* 녹음할 수 있는 버퍼 용량 (insert 뒤에 부름) */
 void x1_tape_set_pos(X1 *x, uint64_t sample);
 void x1_set_time(X1 *x, int year, int mon, int day, int wday, int hour, int min, int sec);
 

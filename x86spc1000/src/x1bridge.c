@@ -69,10 +69,22 @@ int x1b_model(void) { return g_x1.model; }
 void x1b_off(void) { g_on = 0; }
 uint32_t x1b_frame_id(void) { return g_frame_id; }
 static uint32_t g_tape_seen;                                        /* 마지막으로 프런트엔드에 알린 테이프 위치 (바이트). 다르면 프런트엔드가 감은 것 */
+/* 빈 테이프(새로 만든 것)면 머리(TAPE, 8000 Hz)를 써 넣어 녹음할 수 있게 함 */
+static void tape_prepare(SpcFront *m)
+{
+    if (m->tape && m->tape_size == 0 && m->tape_cap > 0x28) {
+        memset(m->tape, 0, 0x28);
+        memcpy(m->tape, "TAPE", 4);
+        m->tape[0x1C] = 8000 & 255; m->tape[0x1D] = 8000 >> 8;
+        m->tape[0x20] = 0; m->tape_size = 0x28;
+    }
+}
 void x1b_tape_insert(SpcFront *m)
 {
-    if (m->tape) m->tape_size = x1_tape_regen(m->tape, m->tape_size);   /* 아날로그 녹음 파형 정규화 (8000 Hz 는 그대로) */
+    tape_prepare(m);
+    if (m->tape && m->tape_size > 0x28) m->tape_size = x1_tape_regen(m->tape, m->tape_size);   /* 아날로그 녹음 파형 정규화 (8000 Hz 는 그대로) */
     x1_tape_insert(&g_x1, m->tape, m->tape_size);
+    x1_tape_set_cap(&g_x1, m->tape_cap);
     g_tape_seen = 0;
     m->tape_pos = 0;
 }
@@ -222,7 +234,7 @@ void x1b_run_frame(SpcFront *m)
         g_x1.joy = v;
     }
     /* 카세트: 프런트엔드의 테이프 버퍼·위치(감기·위치 메뉴)와 맞춤 */
-    if (m->tape != g_x1.tape) { if (m->tape) m->tape_size = x1_tape_regen(m->tape, m->tape_size); x1_tape_insert(&g_x1, m->tape, m->tape_size); g_tape_seen = 0; }
+    if (m->tape != g_x1.tape) { tape_prepare(m); if (m->tape && m->tape_size > 0x28) m->tape_size = x1_tape_regen(m->tape, m->tape_size); x1_tape_insert(&g_x1, m->tape, m->tape_size); x1_tape_set_cap(&g_x1, m->tape_cap); g_tape_seen = 0; }
     else if (m->tape) g_x1.tape_len = m->tape_size;
     if (m->tape && m->tape_pos != g_tape_seen) x1_tape_set_pos(&g_x1, m->tape_pos > g_x1.tape_off ? (uint64_t)(m->tape_pos - g_x1.tape_off) * 8u : 0);
     g_x1.psg.vol_tone = (uint8_t)m->ch_vol[SPC_CH_PSG];
@@ -254,6 +266,15 @@ void x1b_run_frame(SpcFront *m)
     }
     for (int l = 0; l < 11; l++) m->kbd_row_reads[l] = 0;
     m->tape_motor = g_x1.cmt_motor;
+    if (m->tape && g_x1.tape_dirty) {        /* 녹음된 만큼 프런트엔드 테이프에 반영 (길이·샘플 수 머리) */
+        g_x1.tape_dirty = 0;
+        m->tape_size = g_x1.tape_len;
+        m->tape_dirty = 1;
+        if (m->tape_size >= 0x28 && !memcmp(m->tape, "TAPE", 4)) {
+            uint32_t bits = (m->tape_size - 0x28) * 8u;
+            m->tape[0x20] = (uint8_t)bits; m->tape[0x21] = (uint8_t)(bits >> 8); m->tape[0x22] = (uint8_t)(bits >> 16); m->tape[0x23] = (uint8_t)(bits >> 24);
+        }
+    }
     if (m->tape) { m->tape_pos = g_x1.tape_off + (uint32_t)(g_x1.tape_pos >> 3); g_tape_seen = m->tape_pos; }
     m->frame++;
     m->vdp.frame++;
