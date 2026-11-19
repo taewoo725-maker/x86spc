@@ -89,7 +89,7 @@ static void dump_text(const X1 *x)
 int main(int argc, char **argv)
 {
     const char *ipl = 0, *ank8 = 0, *da = 0, *db = 0, *ppm = 0, *tape = 0;
-    int frames = 300, turbo = 0, tapeinv = 0, pcwatch = -1, romentry = 0, trace_n = 0, pcsample = 0, shots[16], nshots = 0; unsigned dump_a = 0, dump_n = 0;
+    int frames = 300, turbo = 0, tapeinv = 0, pcwatch = -1, romentry = 0, trace_n = 0, pcsample = 0, nopcatch = 0, shots[16], nshots = 0; unsigned dump_a = 0, dump_n = 0;
     struct { int code, frame, hold; } keys[32]; int nkeys = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--ipl") && i + 1 < argc) ipl = argv[++i];
@@ -104,6 +104,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--tape") && i + 1 < argc) tape = argv[++i];
         else if (!strcmp(argv[i], "--tapeinv")) tapeinv = 1;
         else if (!strcmp(argv[i], "--romentry")) romentry = 1;
+        else if (!strcmp(argv[i], "--nopcatch")) nopcatch = 1;   /* RAM 에서 NOP(00)을 연속 8번 실행하면 그 직전 40개 명령 이력을 출력하고 끝 */
         else if (!strcmp(argv[i], "--shots") && i + 1 < argc) {   /* --shots F1,F2,... : 그 프레임마다 화면을 <ppm>.<프레임>.ppm 으로 */
             char *t = argv[++i];
             while (*t && nshots < 16) { shots[nshots++] = atoi(t); while (*t && *t != ',') t++; if (*t == ',') t++; }
@@ -146,10 +147,20 @@ int main(int argc, char **argv)
             if (f == keys[k].frame) x1_key(&x, keys[k].code, 1);
             if (f == keys[k].frame + keys[k].hold) x1_key(&x, keys[k].code, 0);
         }
-        if (pcwatch < 0 && !romentry && !trace_n) x1_run_frame(&x);
+        if (pcwatch < 0 && !romentry && !trace_n && !nopcatch) x1_run_frame(&x);
         else {                                                  /* --pcwatch ADDR: PC 가 처음 그 주소에 닿을 때 레지스터 출력 */
             static int hit, rhit; static uint16_t prev; uint64_t t = x.frame_count + 1;
+            static struct { uint16_t pc, af, bc, de, hl, sp; uint8_t op, rb; } ring[40]; static unsigned rn; static int nops;
             while (x.frame_count < t) {
+                if (nopcatch) {
+                    unsigned k = rn++ % 40; ring[k].pc = x.cpu.pc; ring[k].af = x.cpu.af.w; ring[k].bc = x.cpu.bc.w; ring[k].de = x.cpu.de.w; ring[k].hl = x.cpu.hl.w; ring[k].sp = x.cpu.sp.w; ring[k].op = (x.ram_bank == 0 && x.cpu.pc < 0x8000) ? x.ipl[x.cpu.pc] : x.ram[x.cpu.pc]; ring[k].rb = x.ram_bank;
+                    nops = (x.ram_bank && ring[k].op == 0 && x.cpu.pc >= 0x1000) ? nops + 1 : 0;
+                    if (nops >= 8) {
+                        printf("NOPCATCH frame=%d: 연속 NOP 직전 이력\n", f);
+                        for (unsigned j = 0; j < 40; j++) { unsigned q = (rn + j) % 40; printf("  %04X %s op=%02X AF=%04X BC=%04X DE=%04X HL=%04X SP=%04X\n", ring[q].pc, ring[q].rb ? "RAM" : "ROM", ring[q].op, ring[q].af, ring[q].bc, ring[q].de, ring[q].hl, ring[q].sp); }
+                        return 0;
+                    }
+                }
                 if (romentry && rhit < 6 && x.ram_bank == 0 && x.cpu.pc < 0x1000 && prev >= 0x8000) { rhit++; printf("ROMENTRY pc=%04X hit#%d: frame=%d from=%04X AF=%04X BC=%04X DE=%04X HL=%04X SP=%04X\n", x.cpu.pc, rhit, f, prev, x.cpu.af.w, x.cpu.bc.w, x.cpu.de.w, x.cpu.hl.w, x.cpu.sp.w); }
                 if (pcwatch >= 0 && hit < 4 && x.cpu.pc == (uint16_t)pcwatch && prev != (uint16_t)pcwatch) { hit++; printf("PCWATCH %04X hit#%d: frame=%d from=%04X AF=%04X BC=%04X DE=%04X HL=%04X SP=%04X ram_bank=%02X\n", pcwatch, hit, f, prev, x.cpu.af.w, x.cpu.bc.w, x.cpu.de.w, x.cpu.hl.w, x.cpu.sp.w, x.ram_bank); }
                 if (trace_n && hit >= 1 && trace_n > 0) { static int tn; if (tn < trace_n) { tn++; printf("T %04X AF=%04X BC=%04X DE=%04X HL=%04X SP=%04X rb=%02X op=%02X\n", x.cpu.pc, x.cpu.af.w, x.cpu.bc.w, x.cpu.de.w, x.cpu.hl.w, x.cpu.sp.w, x.ram_bank, x.ram[x.cpu.pc]); } }
