@@ -236,7 +236,7 @@ static void fdc_command(X1 *x, uint8_t c)
         fdc_type1_status(x);
         {   /* 실제 칩은 명령 뒤 한동안 BUSY (로더가 "BUSY 가 서길" 기다리기도 함): 기본 1 ms + 이동한 트랙마다 3 ms */
             int moved = x->fdc_cyl[d] > cyl0 ? x->fdc_cyl[d] - cyl0 : cyl0 - x->fdc_cyl[d];
-            x->fdc_busy_until = getenv("X1NOBUSY") ? 0 : x->cpu.cycles + 600u + (uint64_t)moved * 60u;   /* (시험용 환경변수) */
+            x->fdc_busy_until = x->cpu.cycles + 600u + (uint64_t)moved * 60u;
         }
         return;
     }
@@ -268,7 +268,6 @@ static void fdc_finish_sector(X1 *x);
 static void fdc_catchup(X1 *x)
 {
     if ((x->fdc_mode != 1 && x->fdc_mode != 3) || x->cpu.cycles < x->fdc_ready) return;
-    if (getenv("X1NOLOST")) return;   /* 시험용 */
     while ((x->fdc_mode == 1 || x->fdc_mode == 3) && x->cpu.cycles - x->fdc_slot > FDC_LOST) {
         x->fdc_lost = 1; x->fdc_i++; x->fdc_slot += FDC_BYTE;
         if (x->fdc_i >= x->fdc_n) {
