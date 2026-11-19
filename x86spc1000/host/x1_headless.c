@@ -23,6 +23,36 @@ static uint8_t *slurp(const char *p, size_t *n)
     return b;
 }
 
+/* 원시 2D(256 B x 16 섹터 x 트랙) → D88 (시험용: 프런트엔드 다리와 같은 변환). 새 버퍼를 돌려줌 */
+static uint8_t *raw_to_d88(const uint8_t *d, size_t size, size_t *outn)
+{
+    if (size == 0 || size % 4096 || size / 4096 > 160) return 0;
+    size_t tracks = size / 4096, cap = 0x2B0 + tracks * 16 * 272;
+    uint8_t *o = calloc(1, cap);
+    size_t p = 0x2B0;
+    for (size_t t = 0; t < tracks; t++) {
+        o[0x20 + 4 * t] = (uint8_t)p; o[0x21 + 4 * t] = (uint8_t)(p >> 8); o[0x22 + 4 * t] = (uint8_t)(p >> 16); o[0x23 + 4 * t] = (uint8_t)(p >> 24);
+        for (size_t s = 0; s < 16; s++) {
+            o[p] = (uint8_t)(t >> 1); o[p + 1] = (uint8_t)(t & 1); o[p + 2] = (uint8_t)(s + 1); o[p + 3] = 1; o[p + 4] = 16; o[p + 14] = 0; o[p + 15] = 1;
+            memcpy(o + p + 16, d + (t * 16 + s) * 256, 256);
+            p += 272;
+        }
+    }
+    o[0x1C] = (uint8_t)p; o[0x1D] = (uint8_t)(p >> 8); o[0x1E] = (uint8_t)(p >> 16); o[0x1F] = (uint8_t)(p >> 24);
+    *outn = p;
+    return o;
+}
+static uint8_t *load_disk(const char *path, size_t *n)
+{
+    uint8_t *b = slurp(path, n);
+    if (!b) return 0;
+    if (*n > 0x2B0 + 16 && ((uint32_t)b[0x1C] | (uint32_t)b[0x1D] << 8 | (uint32_t)b[0x1E] << 16 | (uint32_t)b[0x1F] << 24) == *n) return b;   /* D88 */
+    size_t m = 0; uint8_t *o = raw_to_d88(b, *n, &m);
+    if (!o) { fprintf(stderr, "디스크 형식을 모름: %s\n", path); return 0; }
+    free(b); *n = m;
+    return o;
+}
+
 static int io_limit, io_count, fdc_only, io_hlo = -1, io_hhi = -1;
 static void on_io(void *u, int w, uint16_t port, uint8_t v)
 {
@@ -59,7 +89,7 @@ static void dump_text(const X1 *x)
 int main(int argc, char **argv)
 {
     const char *ipl = 0, *ank8 = 0, *da = 0, *db = 0, *ppm = 0, *tape = 0;
-    int frames = 300, turbo = 0, tapeinv = 0; unsigned dump_a = 0, dump_n = 0;
+    int frames = 300, turbo = 0, tapeinv = 0, pcwatch = -1; unsigned dump_a = 0, dump_n = 0;
     struct { int code, frame, hold; } keys[32]; int nkeys = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--ipl") && i + 1 < argc) ipl = argv[++i];
@@ -73,6 +103,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--turbo")) turbo = 1;
         else if (!strcmp(argv[i], "--tape") && i + 1 < argc) tape = argv[++i];
         else if (!strcmp(argv[i], "--tapeinv")) tapeinv = 1;
+        else if (!strcmp(argv[i], "--pcwatch") && i + 1 < argc) pcwatch = (int)strtol(argv[++i], 0, 16);
         else if (!strcmp(argv[i], "--dump") && i + 1 < argc) sscanf(argv[++i], "%x:%x", &dump_a, &dump_n);
         else if (!strcmp(argv[i], "--ppm") && i + 1 < argc) ppm = argv[++i];
         else if (!strcmp(argv[i], "--key") && i + 1 < argc && nkeys < 32) {
@@ -87,8 +118,8 @@ int main(int argc, char **argv)
     uint8_t *b = slurp(ipl, &n);
     if (!b || !x1_load_rom(&x, 0, b, n)) { fprintf(stderr, "ipl.rom 크기가 맞지 않음 (%zu)\n", n); return 1; }
     if (ank8) { b = slurp(ank8, &n); if (!b || !x1_load_rom(&x, 1, b, n)) { fprintf(stderr, "ank8.rom 크기가 맞지 않음\n"); return 1; } }
-    if (da) { b = slurp(da, &n); if (!b) return 1; x1_disk_insert(&x, 0, b, (uint32_t)n, 0); }
-    if (db) { b = slurp(db, &n); if (!b) return 1; x1_disk_insert(&x, 1, b, (uint32_t)n, 0); }
+    if (da) { b = load_disk(da, &n); if (!b) return 1; x1_disk_insert(&x, 0, b, (uint32_t)n, 0); }
+    if (db) { b = load_disk(db, &n); if (!b) return 1; x1_disk_insert(&x, 1, b, (uint32_t)n, 0); }
     if (tape) { b = slurp(tape, &n); if (b && tapeinv) for (size_t k = 0x28; k < n; k++) b[k] = (uint8_t)~b[k];   /* 파형 극성 반전 (시험용) */
         if (b && !getenv("X1NOREGEN")) n = x1_tape_regen(b, (uint32_t)n);
        if (b && getenv("X1DUMPTAPE")) { FILE *df = fopen(getenv("X1DUMPTAPE"), "wb"); if (df) { fwrite(b, 1, n, df); fclose(df); } }   /* 정규화된 테이프 저장 (시험용) */
@@ -100,7 +131,14 @@ int main(int argc, char **argv)
             if (f == keys[k].frame) x1_key(&x, keys[k].code, 1);
             if (f == keys[k].frame + keys[k].hold) x1_key(&x, keys[k].code, 0);
         }
-        x1_run_frame(&x);
+        if (pcwatch < 0) x1_run_frame(&x);
+        else {                                                  /* --pcwatch ADDR: PC 가 처음 그 주소에 닿을 때 레지스터 출력 */
+            static int hit; uint64_t t = x.frame_count + 1;
+            while (x.frame_count < t) {
+                if (!hit && x.cpu.pc == (uint16_t)pcwatch) { hit = 1; printf("PCWATCH %04X hit: frame=%d AF=%04X BC=%04X DE=%04X HL=%04X SP=%04X ram_bank=%02X\n", pcwatch, f, x.cpu.af.w, x.cpu.bc.w, x.cpu.de.w, x.cpu.hl.w, x.cpu.sp.w, x.ram_bank); }
+                x1_step(&x);
+            }
+        }
     }
     printf("frames=%d pc=%04X sp=%04X ram_bank=%02X iff1=%d im=%d key_vec=%02X ctc_vec=%02X pend=%02X\n", frames, x.cpu.pc, x.cpu.sp.w, x.ram_bank, x.cpu.iff1, x.cpu.im, x.key_vec, x.ctc_vec, x.irq_pend);
     printf("timing: hres320=%d io_sys=%02X cpl=%.2f frame_len=%u scrn=%02X\n", x.hres320 != 0, x.io_sys, x.cpl256 / 256.0, x.frame_len, x.scrn);
