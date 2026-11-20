@@ -39,6 +39,7 @@ void x1_render_line(const X1 *x, int y, uint32_t *line)
     int use16 = ch > 8 && (x->roms_loaded & 4);                  /* 400줄(문자 16줄)은 8x16 글꼴 ROM, 없으면 8줄 글꼴을 두 배로 */
     int blink_off = (x->frame_count >> 4) & 1;                   /* 깜박임(속성 bit4): 이 값이 1 인 동안 글자가 사라짐 */
     const uint8_t *gb = x->gram[(x->scrn >> 3) & 1][0], *gr = x->gram[(x->scrn >> 3) & 1][1], *gg = x->gram[(x->scrn >> 3) & 1][2];
+    int gl = (ra * 8 / ch) & 7;                                  /* 그래픽은 200줄: 문자 높이가 16줄이면 그래픽 한 줄을 두 줄에 걸쳐 (전에는 0~7 을 두 번 반복해 빗살무늬가 됐음) */
     uint8_t pattr = 0, pcode = 0;                                /* 앞 칸(가로 두 배 글자의 둘째 칸이 이어받음) */
     int second = 0;
     for (int col = 0; col < cols; col++) {
@@ -46,7 +47,7 @@ void x1_render_line(const X1 *x, int y, uint32_t *line)
         uint8_t attr = x->avram[pos], code = x->tvram[pos];
         if (second) { attr = pattr; code = pcode; }              /* 둘째 칸: 글자·속성은 첫 칸 것, 그래픽만 이 칸 것 */
         int fg = attr & 7, inv = (attr >> 3) & 1, wide = (attr >> 7) & 1;
-        int goff = (pos + (ra & 7) * 0x800) & 0x3FFF;            /* 그래픽은 칸마다 따로 (가로 두 배 아님) */
+        int goff = (pos + gl * 0x800) & 0x3FFF;                  /* 그래픽은 칸마다 따로 (가로 두 배 아님) */
         uint8_t bb = gb[goff], rr = gr[goff], gn = gg[goff];
         int use_pcg = (attr & 0x20) != 0;
         int hide = (attr & 0x10) && blink_off;

@@ -2,14 +2,14 @@
 # 사용: gamechk.sh 게임1 게임2 ...  (WSL) — turbo 로 부팅 디스크(A)+다른 디스크(B) 를 넣고 FR(기본 9000) 프레임 뒤 화면을 Temp\x1o\chk_<게임>.png 로 저장하고 한 장 몽타주(chk_all.png)도 만듦
 # 환경변수: FR 프레임, MODEL=X1 이면 일반 X1(turbo IPL 없이)
 cd /mnt/h/SPC-1000/x86spc1000 || exit 1
-O=/mnt/c/Users/user/AppData/Local/Temp/x1o; mkdir -p $O
+O=/mnt/c/Users/user/AppData/Local/Temp/x1o; mkdir -p $O; [ -n "$OUT" ] && O=$O/$OUT; mkdir -p $O
 S=/mnt/c/Users/user/AppData/Local/Temp/x1g
 FR="${FR:-9000}"
 python3 - "$@" <<'PY'
 import os, struct, subprocess, sys
 from PIL import Image
 S = '/mnt/c/Users/user/AppData/Local/Temp/x1g'
-O = '/mnt/c/Users/user/AppData/Local/Temp/x1o'
+O = '/mnt/c/Users/user/AppData/Local/Temp/x1o' + ('/' + os.environ['OUT'] if os.environ.get('OUT') else '')
 FR = os.environ.get('FR', '9000')
 MODEL = os.environ.get('MODEL', 'X1turbo')
 KEYS = os.environ.get('KEYS', '').split()
@@ -35,6 +35,7 @@ for g in sys.argv[1:]:
     if MODEL == 'X1turbo': cmd += ['--turbo', '--kanji', 'machines/X1turbo']
     if rest: cmd += ['--diskb', rest[0]]
     for k in KEYS: cmd += ['--key', k]
+    cmd += os.environ.get('XOPT', '').split()
     ppm = '%s/chk_%s.ppm' % (O, g)
     cmd += ['--frames', FR, '--ppm', ppm]
     out = subprocess.run(cmd, capture_output=True, text=True, timeout=600).stdout
