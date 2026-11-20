@@ -16,7 +16,10 @@ static void irq_update(X1 *x)
         x->irq_pend &= (uint8_t)~irq_bit[x->irq_cur];
         x->irq_cur = -1;
     }
-    if (x->cpu.int_line) return;                            /* 아직 수락 전 (벡터를 바꾸지 않음) */
+    /* 아직 수락 전이면 다시 계산: 실제 Z80 은 수락(INTA) 순간에 벡터를 받으므로, 요청이 올라온 뒤 CTC 벡터·제어가 바뀌면 그 값을 따라야 한다.
+       (x1tdemo: DI 중 CTC 벡터를 0→08 로 바꿨는데 예전 벡터 00 으로 수락돼 빈 RETI 로 가고 인터럽트가 영영 꺼짐) */
+    if (x->cpu.int_line && x->irq_cur < 0) return;          /* 이 모듈이 올린 요청이 아님 */
+    if (x->cpu.int_line && !x->irq_pend) { z80_set_int(&x->cpu, 0); x->irq_cur = -1; return; }   /* 수락 전에 요청이 사라짐 */
     for (int s = 0; s < 6; s++) {
         if (!(x->irq_pend & irq_bit[s])) continue;
         if (s == 0) x->cpu.int_vec = x->key_vec;
