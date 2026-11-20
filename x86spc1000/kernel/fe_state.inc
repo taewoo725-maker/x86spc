@@ -136,7 +136,7 @@ static int state_load_from(const char *path, char *err, int errlen)
         for (int u = 0; u < 4; u++) {
             const char *pp = u ? h->hd_path_x[u - 1] : h->hd_path, *nn = u ? h->hd_name_x[u - 1] : h->hd_name;
             if (pp[0]) hd_insert_unit(u, pp, nn[0] ? nn : pp, 1);
-            else hd_eject_unit(u);
+            else hd_detach(u);
         }
     }
     tape_eject();

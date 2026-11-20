@@ -266,6 +266,7 @@ static void tape_eject(void);
 /* 하드 디스크 (2.8): USB의 이미지 파일을 섹터 단위로 (Sunrise IDE 카트리지에 연결) */
 static char hd_path[4][FE_PATH_MAX], hd_name[4][64];  /* X1 turbo 하드디스크 0~3 (SASI): 꽂은 이미지 (켤 때마다 비어 시작, 상태 저장·이어하기에는 기록) */
 static int hd_target;
+static char hd_keep[4][FE_PATH_MAX];                  /* 마지막으로 꽂은 하드 이미지 경로 (ini 에 저장, 켤 때·X1 turbo 로 돌아올 때 다시 꽂음). 사용자가 꺼낼 때만 지움 */
 static char hd_dir[FE_PATH_MAX] = FE_HDD, hd_dir_disp[FE_PATH_MAX] = FE_DISP_STORE " > HARDDISK", hd_sel[FE_KEY_MAX];
 static int hd_top = -1;
 static void hd_flush(void);
@@ -2104,6 +2105,9 @@ static void resume_save(void);
 static void power_on(void);
 static void hd_eject(void);
 static void hd_insert_unit(int u, const char *path, const char *name, int quiet);
+static void hd_restore(void);
+static void hd_detach(int u);
+static const char *path_base(const char *p);
 static void fw_toggle(void)       /* 4.0.1: 프런트(펌웨어) 스위치 — 속성의 펌웨어 스위치와 같은 것 */
 {
     fw_switch = !fw_switch;  pana_front = fw_switch; settings_changed();
@@ -3729,7 +3733,7 @@ static void romdb_load(void)
 static int x1hd_rd(int u, uint32_t lba, uint8_t *b) { return P.hd_read ? P.hd_read(u, lba, b) : -1; }
 static int x1hd_wr(int u, uint32_t lba, const uint8_t *b) { return P.hd_write ? P.hd_write(u, lba, b) : -1; }
 static int hd_any(void) { for (int u = 0; u < 4; u++) if (hd_path[u][0]) return 1; return 0; }
-static void hd_eject_unit(int u)
+static void hd_detach(int u)                            /* 기종을 바꿀 때 등: 떼되 기억은 유지 */
 {
     if (u < 0 || u > 3 || !hd_path[u][0]) return;
     if (P.hd_flush) P.hd_flush();
@@ -3739,14 +3743,26 @@ static void hd_eject_unit(int u)
     if (!hd_any()) x1b_hd_dip(0);                       /* 하드가 하나도 없으면 DIP 는 5" 2D 부팅 */
     settings_changed();
 }
-static void hd_eject(void) { for (int u = 0; u < 4; u++) hd_eject_unit(u); }
+static void hd_eject_unit(int u)                        /* 사용자가 꺼냄: 기억도 지움 */
+{
+    if (u < 0 || u > 3) return;
+    hd_detach(u);
+    if (hd_keep[u][0]) { hd_keep[u][0] = 0; settings_changed(); }
+}
+static void hd_eject(void) { for (int u = 0; u < 4; u++) hd_detach(u); }      /* 기종 바꿈: 떼기만 */
+static void hd_restore(void)                            /* 기억해 둔 하드를 다시 꽂음 (X1 turbo 일 때만, 다시 켜지 않음) */
+{
+    if (!x1b_is_turbo()) return;
+    for (int u = 0; u < 4; u++)
+        if (hd_keep[u][0] && !hd_path[u][0]) { char p[FE_PATH_MAX]; copy_str(p, sizeof p, hd_keep[u]); hd_insert_unit(u, p, path_base(p), 1); }
+}
 /* quiet = 상태 불러오기·시험 (오류 알림 없음, 다시 켜지 않음). 아니면 첫 하드(0 번)를 꽂았을 때만 다시 켜서 부팅 */
 static void hd_insert_unit(int u, const char *path, const char *name, int quiet)
 {
     uint32_t secs = 0;
     if (u < 0 || u > 3) return;
     if (!x1b_is_turbo()) { if (!quiet) toast(T(S_WK_HD), name); return; }
-    hd_eject_unit(u);
+    hd_detach(u);
     if (!P.hd_open || !P.hd_read || !P.hd_write || P.hd_open(u, path, &secs) || secs < 2) { if (!quiet) toast(T(S_LOAD_ERROR), name); return; }
     uint8_t tail[512];
     if (!P.hd_read(u, secs - 1, tail) && !memcmp(tail, "conectix", 8)) secs--;       /* 고정 VHD: 꼬리 512바이트 */
@@ -3755,6 +3771,7 @@ static void hd_insert_unit(int u, const char *path, const char *name, int quiet)
     x1b_hd_dip(1);
     copy_str(hd_path[u], sizeof hd_path[u], path);
     copy_str(hd_name[u], sizeof hd_name[u], name);
+    copy_str(hd_keep[u], sizeof hd_keep[u], path);
     settings_changed();
     if (!quiet && (!was || u == 0)) power_on();         /* DIP 가 바뀌었으니 다시 켜서 하드로 부팅 */
 }
@@ -4943,6 +4960,7 @@ static int switch_machine(const char *name, char *err, int errlen)
     x86midi_check(1);                                   /* GT 가 아닌 기종 + MIDI 기계 → x86spc MIDI 카트리지 */
     if (tape_path[0]) spc_tape_insert(M, tape_buf, tape_keep, TAPE_MAX);   /* 처음 위치부터 */
     disks_reinsert();
+    hd_restore();                                       /* X1 turbo 로 돌아오면 하드를 다시 꽂음 */
     run_state = RUN_ON;
     spc_reset(M);
     kbd_apply();
@@ -7060,6 +7078,7 @@ static void settings_flush(void)
     ini_put(b, "ImgDir", img_dir); ini_put(b, "ImgDirName", img_dir_disp);   /* 3.8.1 이미지 만들기 저장 폴더 */
     ini_put(b, "DirInsDir", dir_dir); ini_put(b, "DirInsDirName", dir_dir_disp); ini_put(b, "DirInsSel", dir_sel); ini_num(b, "DirInsTop", dir_top);   /* 3.8.1 */
     ini_put(b, "VhdDirPos", vbr_dir); ini_put(b, "VhdDirPosName", vbr_dir_disp); ini_put(b, "VhdSel", vbr_sel); ini_num(b, "VhdTop", vbr_top);
+    for (int u = 0; u < 4; u++) if (hd_keep[u][0]) { char k[8] = "HdPath0"; k[6] = (char)('0' + u); ini_put(b, k, hd_keep[u]); }   /* X1 turbo 하드디스크 (고정 장치라 기억) */
     ini_put(b, "RomDir", rom_path);
     ini_put(b, "RomDirName", rom_disp);
     recent_save(b);                                     /* 2.12: 최근 파일 (맨 뒤: 넘쳐도 앞 설정은 남게) */
@@ -7133,6 +7152,7 @@ static void ini_parse_lines(char *line)                /* 4.0.34: ini 본문(또
             else if (!strcmp(k, "Machine")) copy_str(want_machine, sizeof want_machine, v);
             else if (!strcmp(k, "VideoOut")) video_out = 0;                 /* 4.0.71: 화면·소리 출력은 항상 기본으로 시작 (저장값 무시) */
 
+            else if (!strncmp(k, "HdPath", 6) && k[6] >= '0' && k[6] <= '3' && !k[7]) copy_str(hd_keep[k[6] - '0'], sizeof hd_keep[0], v);
             else if (!strcmp(k, "DiskA")) copy_str(disk_path[0], sizeof disk_path[0], v);
             else if (!strcmp(k, "DiskB")) copy_str(disk_path[1], sizeof disk_path[1], v);
             else if (!strcmp(k, "DiskAName")) copy_str(disk_name[0], sizeof disk_name[0], v);
@@ -7317,6 +7337,7 @@ void fe_restore(void)
     x86midi_check(1);                                   /* GT 가 아닌 기종 + MIDI 기계 → x86spc MIDI 카트리지 */
     update_has_fw();
     for (int d = 0; d < 2; d++) { disk_path[d][0] = 0; disk_name[d][0] = 0; }
+    hd_restore();                                       /* X1 turbo 하드디스크는 마지막으로 꽂은 것을 다시 꽂음 (DIP 도 하드 부팅으로) */
     if (any) { spc_reset(M); fw_boot_ctrl(); }
     kbd_apply();
     rtc_sync(1);
