@@ -542,7 +542,10 @@ static void dma_write(X1 *x, uint8_t b)
         case 0x83: d->enabled = 0; break;                    /* DMA 끔 */
         case 0x87: d->enabled = 1; break;                    /* DMA 켬 */
         case 0xCF: d->a_cur = d->a_addr; d->b_cur = d->b_addr; d->cnt = 0; break;   /* LOAD (바이트 카운터를 0 으로) */
-        case 0xC3: d->enabled = 0; break;                    /* 리셋 */
+        case 0xC3: d->enabled = 0; x->irq_pend &= (uint8_t)~irq_bit[5]; break;   /* 리셋 (인터럽트 대기도 지움) */
+        case 0xAB: d->int_en = 1; break;                     /* 인터럽트 허용 (WR3 D5 가 아니라 이 명령으로 켜는 게임: skugyokd 등) */
+        case 0xAF: d->int_en = 0; x->irq_pend &= (uint8_t)~irq_bit[5]; break;    /* 인터럽트 금지 */
+        case 0x8B: x->irq_pend &= (uint8_t)~irq_bit[5]; break;   /* 상태 바이트 재초기화: 인터럽트 대기를 지움 (turbo IPL 은 DI 로 DMA 를 쓰고 이걸로 정리) */
         case 0xBB: d->follow[d->nfollow++] = DF_READMASK; break;   /* 읽기 마스크 지정: 다음 바이트가 마스크 (레지스터가 아님) */
         case 0xD3: break;                                    /* 계속 */
         default: break;
