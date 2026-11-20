@@ -3,7 +3,7 @@
 D='/mnt/c/Users/user/Desktop/X1'
 SRC='/mnt/c/Users/user/AppData/Local/Temp/x1g'
 OLD='/mnt/c/Users/user/AppData/Local/Temp/x1run_old'
-B=/tmp/x1reg
+B=/mnt/c/Users/user/AppData/Local/Temp/x1reg
 FR="${FR:-7000}"
 rm -rf $B; mkdir -p $B/o $B/n
 cd /mnt/h/SPC-1000/x86spc1000
@@ -23,7 +23,7 @@ export B D FR SRC OLD
 cat $B/list.txt | xargs -d '\n' -P 14 -I{} bash -c 'run_one "$@"' _ {}
 python3 - <<'PY'
 import glob, os, re
-B = '/tmp/x1reg'
+B = "/mnt/c/Users/user/AppData/Local/Temp/x1reg"
 def cls(p):
     s = open(p, 'rb').read().decode('utf-8', 'replace')
     m = re.search(r'gram0 B/R/G=(\d+)/(\d+)/(\d+).*?', s)
