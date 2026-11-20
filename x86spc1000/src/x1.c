@@ -177,7 +177,7 @@ static int d88_track(const X1 *x, int d, int cyl, int side, uint32_t *off)
     int t = cyl * 2 + side;
     if (t < 0 || t >= 164 || x->disk_len[d] < 0x2B0) return 0;
     uint32_t o = le32(x->disk[d] + 0x20 + 4 * t);
-    if (!o || o + 16 > x->disk_len[d]) return 0;
+    if (!o || (uint64_t)o + 16 > x->disk_len[d]) return 0;
     *off = o;
     return 1;
 }

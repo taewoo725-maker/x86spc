@@ -24,7 +24,7 @@ int x1b_is_d88(const uint8_t *d, uint32_t n)
     if (sz == n) return 1;
     /* 머리의 크기가 파일보다 작은 것(끝에 쓰레기·복사본이 붙은 이미지: robowres)도 트랙 표가 말이 되면 받음 */
     uint32_t t0 = (uint32_t)d[0x20] | (uint32_t)d[0x21] << 8 | (uint32_t)d[0x22] << 16 | (uint32_t)d[0x23] << 24;
-    return sz < n && sz >= 0x2B0 + 16 && t0 >= 0x2B0 && t0 + 16 <= sz;
+    return sz < n && sz >= 0x2B0 + 16 && t0 >= 0x2B0 && (uint64_t)t0 + 16 <= sz;
 }
 int x1b_disk_insert_d88(int d, uint8_t *data, uint32_t size)
 {

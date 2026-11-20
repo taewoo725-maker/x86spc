@@ -49,7 +49,7 @@ static uint8_t *load_disk(const char *path, size_t *n)
     if (*n > 0x2B0 + 16) {                                          /* D88: 머리의 크기가 파일과 같거나(작으면 끝에 쓰레기가 붙은 이미지) 트랙 표가 말이 됨 */
         uint32_t sz = (uint32_t)b[0x1C] | (uint32_t)b[0x1D] << 8 | (uint32_t)b[0x1E] << 16 | (uint32_t)b[0x1F] << 24;
         uint32_t t0 = (uint32_t)b[0x20] | (uint32_t)b[0x21] << 8 | (uint32_t)b[0x22] << 16 | (uint32_t)b[0x23] << 24;
-        if (sz == *n || (sz < *n && sz >= 0x2B0 + 16 && t0 >= 0x2B0 && t0 + 16 <= sz)) return b;
+        if (sz == *n || (sz < *n && sz >= 0x2B0 + 16 && t0 >= 0x2B0 && (uint64_t)t0 + 16 <= sz)) return b;
     }
     size_t m = 0; uint8_t *o = raw_to_d88(b, *n, &m);
     if (!o) { fprintf(stderr, "디스크 형식을 모름: %s\n", path); return 0; }
