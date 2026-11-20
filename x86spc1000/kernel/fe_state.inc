@@ -28,6 +28,7 @@ typedef struct {                        /* FEHD 덩이 — 뒤에 필드를 붙�
     char hd_path[FE_PATH_MAX], hd_name[64];
     int32_t pana_front, pana_pause;
     int32_t speed, speed_max;
+    char hd_path_x[3][FE_PATH_MAX], hd_name_x[3][64];        /* X1 turbo 하드 1~3 (0 번은 위 hd_path) */
 } StHeader;
 static StHeader st_hh;                 /* 저장·불러오기가 같이 씀 (BSS 아낌) */
 #define ST_HEAD_AT (8u + ST_CHUNK_HDR)  /* 파일 안 FEHD 내용 자리 (상태 목록이 기종 이름만 읽을 때) */
@@ -71,6 +72,11 @@ static int state_save_to_x(const char *path, int cfg_only)   /* cfg_only = 8.0.1
     for (int d = 0; d < 2; d++) {
         if (disk_size[d]) { copy_str(h->disk_path[d], sizeof h->disk_path[d], disk_path[d]); copy_str(h->disk_name[d], sizeof h->disk_name[d], disk_name[d]); }
         h->disk_wp[d] = disk_wp[d];
+    }
+    for (int u = 0; u < 4; u++) {                           /* X1 turbo 하드디스크 0~3 */
+        if (!hd_path[u][0]) continue;
+        if (!u) { copy_str(h->hd_path, sizeof h->hd_path, hd_path[0]); copy_str(h->hd_name, sizeof h->hd_name, hd_name[0]); }
+        else { copy_str(h->hd_path_x[u - 1], sizeof h->hd_path_x[0], hd_path[u]); copy_str(h->hd_name_x[u - 1], sizeof h->hd_name_x[0], hd_name[u]); }
     }
     if (M->tape) { copy_str(h->tape_path, sizeof h->tape_path, tape_path); copy_str(h->tape_name, sizeof h->tape_name, tape_name); }
     h->pana_front = pana_front; h->pana_pause = pana_pause;
@@ -125,6 +131,13 @@ static int state_load_from(const char *path, char *err, int errlen)
         disk_wp[d] = h->disk_wp[d];
         if (h->disk_path[d][0]) insert_disk_file(d, h->disk_path[d], h->disk_name[d], 0);
         else if (disk_size[d]) disk_eject(d);
+    }
+    if (x1b_is_turbo()) {                                   /* 하드디스크: 저장 때와 같게 (다시 켜지 않음) */
+        for (int u = 0; u < 4; u++) {
+            const char *pp = u ? h->hd_path_x[u - 1] : h->hd_path, *nn = u ? h->hd_name_x[u - 1] : h->hd_name;
+            if (pp[0]) hd_insert_unit(u, pp, nn[0] ? nn : pp, 1);
+            else hd_eject_unit(u);
+        }
     }
     tape_eject();
     if (h->tape_path[0]) {

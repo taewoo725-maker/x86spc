@@ -264,7 +264,7 @@ static void midi_frame(uint32_t now);
 static void tape_flush(void);
 static void tape_eject(void);
 /* 하드 디스크 (2.8): USB의 이미지 파일을 섹터 단위로 (Sunrise IDE 카트리지에 연결) */
-static char hd_path[FE_PATH_MAX], hd_name[64];       /* X1 turbo 하드디스크 0 (SASI): 꽂은 이미지 (켤 때마다 비어 시작) */
+static char hd_path[4][FE_PATH_MAX], hd_name[4][64];  /* X1 turbo 하드디스크 0~3 (SASI): 꽂은 이미지 (켤 때마다 비어 시작, 상태 저장·이어하기에는 기록) */
 static int hd_target;
 static char hd_dir[FE_PATH_MAX] = FE_HDD, hd_dir_disp[FE_PATH_MAX] = FE_DISP_STORE " > HARDDISK", hd_sel[FE_KEY_MAX];
 static int hd_top = -1;
@@ -2031,7 +2031,7 @@ enum {
     A_PROPS_EMU, A_PROPS_MIX, A_MIDI_MIX, A_PROPS_KB, A_NET, A_NET_WIFI, A_NET_WIRED, A_PROPS_VIDEO, A_PROPS_EFFECTS, A_PROPS_SOUND, A_PROPS_MIDI, A_POP_JOY, A_POP_MOUSE, A_IMAGE_MAKE, A_HELP, A_DISK_COPY,
     A_DISKA_INSERT, A_DISKB_INSERT, A_DISKA_EJECT, A_DISKB_EJECT, A_DISKA_WP, A_DISKB_WP,
     A_INFO_DISKA, A_INFO_DISKB, A_TAPE_INSERT, A_TAPE_EJECT, A_TAPE_REWIND, A_INFO_TAPE,
-    A_HD_INSERT, A_HD_EJECT, A_INFO_HD, A_HD2_INSERT, A_HD2_EJECT, A_INFO_HD2,
+    A_HD_INSERT, A_HD_EJECT, A_INFO_HD, A_HD2_INSERT, A_HD2_EJECT, A_INFO_HD2, A_XHD1_INSERT, A_XHD1_EJECT, A_XHD2_INSERT, A_XHD2_EJECT, A_XHD3_INSERT, A_XHD3_EJECT,
     A_MACHINE, A_MACHINE_EDIT, A_SC_EDIT, A_KEYMAP_EDIT,
     A_QUICK_LOAD, A_QUICK_SAVE, A_STATE_LOAD, A_STATE_SAVE, A_AUDIO_REC, A_SCREENSHOT,
     A_DISKA_NEXT, A_DISKB_NEXT,
@@ -2103,7 +2103,7 @@ static void opts_load(void);
 static void resume_save(void);
 static void power_on(void);
 static void hd_eject(void);
-static void hd_insert_file(const char *path, const char *name, int quiet);
+static void hd_insert_unit(int u, const char *path, const char *name, int quiet);
 static void fw_toggle(void)       /* 4.0.1: 프런트(펌웨어) 스위치 — 속성의 펌웨어 스위치와 같은 것 */
 {
     fw_switch = !fw_switch;  pana_front = fw_switch; settings_changed();
@@ -2355,8 +2355,9 @@ static void do_action(int a)
         if (disk_drives() < (a == A_DISKB_INSERT ? 2 : 1)) { toast(T(S_NO_FDC), 0); break; }
         open_browser(a == A_DISKA_INSERT ? 10 : 11); break;
     case A_DISKA_EJECT: case A_DISKB_EJECT: disk_eject(a == A_DISKB_EJECT); break;
-    case A_HD_INSERT: if (x1b_is_turbo()) { hd_target = 0; open_browser(13); } break;
-    case A_HD_EJECT: hd_eject(); break;
+    case A_HD_INSERT: case A_XHD1_INSERT: case A_XHD2_INSERT: case A_XHD3_INSERT:
+        if (x1b_is_turbo()) { hd_target = a == A_HD_INSERT ? 0 : (a - A_XHD1_INSERT) / 2 + 1; open_browser(13); } break;
+    case A_HD_EJECT: case A_XHD1_EJECT: case A_XHD2_EJECT: case A_XHD3_EJECT: hd_eject_unit(a == A_HD_EJECT ? 0 : (a - A_XHD1_EJECT) / 2 + 1); break;
     case A_DISKA_WP: case A_DISKB_WP: {
         int d = a == A_DISKB_WP;
         disk_wp[d] = !disk_wp[d];
@@ -2416,8 +2417,9 @@ static int action_state(int a)
     case A_TAPE_EJECT: case A_TAPE_REWIND: return M->tape ? 1 : 0;
     case A_EJECT_ALL: { int any = M->tape ? 1 : 0; for (int n = 0; n < 5; n++) if (0) any = 1; if (disk_ok() && (disk_size[0] || disk_size[1])) any = 1; return any; }   /* 5.3.31 */
     case A_TAPE_INSERT: case A_TAPE_NEW: return tape_slot() ? 1 : 0;   /* 5.2.36 */
-    case A_HD_INSERT: return x1b_is_turbo() ? 1 : 0;
-    case A_HD_EJECT: return x1b_is_turbo() && hd_path[0] ? 1 : 0;
+    case A_HD_INSERT: case A_XHD1_INSERT: case A_XHD2_INSERT: case A_XHD3_INSERT: return x1b_is_turbo() ? 1 : 0;
+    case A_HD_EJECT: return x1b_is_turbo() && hd_path[0][0] ? 1 : 0;
+    case A_XHD1_EJECT: case A_XHD2_EJECT: case A_XHD3_EJECT: return x1b_is_turbo() && hd_path[(a - A_XHD1_EJECT) / 2 + 1][0] ? 1 : 0;
     case A_INFO_HD: case A_INFO_HD2: return vhd_any() ? 0 : 3;   /* 3.9.10: 가상 하드를 쓰는 동안은 비활성 */
     case A_DISKA_INSERT: case A_DISKB_INSERT: return disk_ok() ? 1 : 0;
     case A_DISKA_DIR: case A_DISKB_DIR: return !M->spc_on && 0 ? 1 : 0;   /* 폴더 디스크는 MSX FAT12 전용 */
@@ -2477,8 +2479,12 @@ MENU(m_tape, { S_INSERT, A_TAPE_INSERT, 0, "LCtrl+F11" }, { S_RECENT, 0, &m_rc6,
 MENU(m_speed, { S_SPEED_NORMAL, A_SPEED_NORMAL, 0, 0 }, { S_OV_X2, A_SPEED_2X, 0, 0 }, { S_OV_X4, A_SPEED_4X, 0, 0 },
      { S_SPEED_MAX_ON, A_SPEED_MAX, 0, "LCtrl+LShift+M" }, SEP,
      { S_SPEED_UP, A_SPEED_UP, 0, "LShift+F12" }, { S_SPEED_DOWN, A_SPEED_DOWN, 0, "LShift+F11" });
-MENU(m_hd0, { S_INSERT, A_HD_INSERT, 0, 0 }, { S_EJECT, A_HD_EJECT, 0, 0 });      /* X1 turbo 전용 (SASI 하드디스크) */
-MENU(m_media_spc, { S_DISK_A, 0, &m_diska, 0 }, { S_DISK_B, 0, &m_diskb, 0 }, SEP, { S_CASSETTE, 0, &m_tape, 0 }, { S_HARDDISK, 0, &m_hd0, 0 }, SEP, { S_EJECT_ALL, A_EJECT_ALL, 0, 0 });
+MENU(m_hd0, { S_INSERT, A_HD_INSERT, 0, 0 }, { S_EJECT, A_HD_EJECT, 0, 0 });      /* X1 turbo 전용 (SASI 하드디스크 0~3) */
+MENU(m_hd1, { S_INSERT, A_XHD1_INSERT, 0, 0 }, { S_EJECT, A_XHD1_EJECT, 0, 0 });
+MENU(m_hd2, { S_INSERT, A_XHD2_INSERT, 0, 0 }, { S_EJECT, A_XHD2_EJECT, 0, 0 });
+MENU(m_hd3, { S_INSERT, A_XHD3_INSERT, 0, 0 }, { S_EJECT, A_XHD3_EJECT, 0, 0 });
+MENU(m_hds, { S_HD_0, 0, &m_hd0, 0 }, { S_HD_1, 0, &m_hd1, 0 }, { S_HD_2, 0, &m_hd2, 0 }, { S_HD_3, 0, &m_hd3, 0 });
+MENU(m_media_spc, { S_DISK_A, 0, &m_diska, 0 }, { S_DISK_B, 0, &m_diskb, 0 }, SEP, { S_CASSETTE, 0, &m_tape, 0 }, { S_HARDDISK, 0, &m_hds, 0 }, SEP, { S_EJECT_ALL, A_EJECT_ALL, 0, 0 });
 MENU(m_file_spc,
      { S_OV_MEDIA, 0, &m_media_spc, "RCtrl+RShift+D" }, SEP,
      { S_QUICK_SAVE, A_QUICK_SAVE, 0, "F8" }, { S_QUICK_LOAD, A_QUICK_LOAD, 0, "F7" },
@@ -3722,32 +3728,39 @@ static void romdb_load(void)
 /* ---- X1 turbo 하드디스크 (SASI): 이미지 파일을 열어 두고 섹터 단위로 읽고 씀 (메모리에 올리지 않음). 꽂으면 DIP 를 "자동 부팅 = 하드"로 하고 다시 켬 ---- */
 static int x1hd_rd(int u, uint32_t lba, uint8_t *b) { return P.hd_read ? P.hd_read(u, lba, b) : -1; }
 static int x1hd_wr(int u, uint32_t lba, const uint8_t *b) { return P.hd_write ? P.hd_write(u, lba, b) : -1; }
-static void hd_eject(void)
+static int hd_any(void) { for (int u = 0; u < 4; u++) if (hd_path[u][0]) return 1; return 0; }
+static void hd_eject_unit(int u)
 {
-    if (!hd_path[0]) return;
+    if (u < 0 || u > 3 || !hd_path[u][0]) return;
     if (P.hd_flush) P.hd_flush();
-    if (P.hd_close) P.hd_close(0);
-    x1b_hd_eject(0);
-    x1b_hd_dip(0);
-    hd_path[0] = hd_name[0] = 0;
+    if (P.hd_close) P.hd_close(u);
+    x1b_hd_eject(u);
+    hd_path[u][0] = hd_name[u][0] = 0;
+    if (!hd_any()) x1b_hd_dip(0);                       /* 하드가 하나도 없으면 DIP 는 5" 2D 부팅 */
     settings_changed();
 }
-static void hd_insert_file(const char *path, const char *name, int quiet)
+static void hd_eject(void) { for (int u = 0; u < 4; u++) hd_eject_unit(u); }
+/* quiet = 상태 불러오기·시험 (오류 알림 없음, 다시 켜지 않음). 아니면 첫 하드(0 번)를 꽂았을 때만 다시 켜서 부팅 */
+static void hd_insert_unit(int u, const char *path, const char *name, int quiet)
 {
     uint32_t secs = 0;
+    if (u < 0 || u > 3) return;
     if (!x1b_is_turbo()) { if (!quiet) toast(T(S_WK_HD), name); return; }
-    hd_eject();
-    if (!P.hd_open || !P.hd_read || !P.hd_write || P.hd_open(0, path, &secs) || secs < 2) { if (!quiet) toast(T(S_LOAD_ERROR), name); return; }
+    hd_eject_unit(u);
+    if (!P.hd_open || !P.hd_read || !P.hd_write || P.hd_open(u, path, &secs) || secs < 2) { if (!quiet) toast(T(S_LOAD_ERROR), name); return; }
     uint8_t tail[512];
-    if (!P.hd_read(0, secs - 1, tail) && !memcmp(tail, "conectix", 8)) secs--;       /* 고정 VHD: 꼬리 512바이트 */
-    if (!x1b_hd_attach(0, secs, x1hd_rd, x1hd_wr)) { P.hd_close(0); if (!quiet) toast(T(S_LOAD_ERROR), name); return; }
+    if (!P.hd_read(u, secs - 1, tail) && !memcmp(tail, "conectix", 8)) secs--;       /* 고정 VHD: 꼬리 512바이트 */
+    if (!x1b_hd_attach(u, secs, x1hd_rd, x1hd_wr)) { P.hd_close(u); if (!quiet) toast(T(S_LOAD_ERROR), name); return; }
+    int was = hd_any();
     x1b_hd_dip(1);
-    copy_str(hd_path, sizeof hd_path, path);
-    copy_str(hd_name, sizeof hd_name, name);
+    copy_str(hd_path[u], sizeof hd_path[u], path);
+    copy_str(hd_name[u], sizeof hd_name[u], name);
     settings_changed();
-    power_on();                                         /* DIP 가 바뀌었으니 다시 켜서 하드로 부팅 */
+    if (!quiet && (!was || u == 0)) power_on();         /* DIP 가 바뀌었으니 다시 켜서 하드로 부팅 */
 }
-void fe_insert_hd(const char *path) { hd_insert_file(path, path, 0); }   /* 시험 틀용 */
+const char *fe_test_hd_path(int u) { return u >= 0 && u < 4 ? hd_path[u] : ""; }   /* 시험 틀용 */
+void fe_insert_hd(const char *path) { hd_insert_unit(0, path, path, 0); }   /* 시험 틀용 */
+void fe_insert_hd_unit(int u, const char *path) { hd_insert_unit(u, path, path, 1); }   /* 시험 틀용: 다시 켜지 않음 */
 
 static int dz_idx[2], dz_total[2], dz_req = -1;         /* 4.0.34: zip 안 몇 번째 디스크인지 / zip 안 디스크 수 / 다음 디스크가 요청한 번호 */
 static void insert_disk_file(int d, const char *path, const char *name, int quiet)
@@ -3862,7 +3875,7 @@ static void insert_selected_in(int e)
         recent_add(2, path, tn);
         return;
     }
-    if (browse_hd()) { dialog_done(); hd_insert_file(path, entries[e].name, 0); return; }   /* X1 turbo 하드디스크 */
+    if (browse_hd()) { dialog_done(); hd_insert_unit(hd_target, path, entries[e].name, 0); return; }   /* X1 turbo 하드디스크 */
     if (browse_disk()) {
         dialog_done();
         insert_disk_file(n - 10, path, entries[e].name, 0);
