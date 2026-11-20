@@ -106,7 +106,7 @@ typedef struct X1 {
     int fdc_n, fdc_i, fdc_mode;                /* mode: 0 없음 1 섹터 읽기 2 섹터 쓰기 3 주소 읽기 4 트랙 읽기 */
     int fdc_multi;
     uint32_t fdc_wr_off;                       /* 쓰기 중인 섹터 데이터 위치 */
-    uint8_t fdc_idx;
+    uint8_t fdc_t1, fdc_idx;
     int8_t fdc_dir;                            /* 마지막 스텝 방향 (+1 안쪽) */
     uint8_t *disk[4];                          /* D88 이미지 (프런트엔드 버퍼, 0 = 없음) */
     uint32_t disk_len[4];

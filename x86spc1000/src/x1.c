@@ -224,7 +224,7 @@ static void fdc_command(X1 *x, uint8_t c)
 {
     int d = x->fdc_drv & 3;
     int was_active = (x->fdc_cmd & 0x80) && (x->fdc_cmd & 0xF0) != 0xD0;      /* 바로 앞 명령이 타입 II/III 였음 (강제 인터럽트의 상태 결정: 여러 섹터 읽기를 로더가 끊는 경우 포함) */
-    x->fdc_cmd = c; x->fdc_mode = 0; x->fdc_multi = 0;
+    x->fdc_cmd = c; x->fdc_mode = 0; x->fdc_multi = 0; x->fdc_t1 = 0;
     x->fdc_busy_until = 0;
     if (!(c & 0x80)) {                                      /* 타입 I */
         int cyl0 = x->fdc_cyl[d];
@@ -237,7 +237,7 @@ static void fdc_command(X1 *x, uint8_t c)
             x->fdc_cyl[d] = (uint8_t)nc;
             if (c & 0x10) x->fdc_trk = (uint8_t)(x->fdc_trk + dir);
         }
-        fdc_type1_status(x);
+        fdc_type1_status(x); x->fdc_t1 = 1;
         {   /* 실제 칩은 명령 뒤 한동안 BUSY (로더가 "BUSY 가 서길" 기다리기도 함): 기본 1 ms + 이동한 트랙마다 3 ms */
             int moved = x->fdc_cyl[d] > cyl0 ? x->fdc_cyl[d] - cyl0 : cyl0 - x->fdc_cyl[d];
             x->fdc_busy_until = x->cpu.cycles + 600u + (uint64_t)moved * 60u;
@@ -246,7 +246,7 @@ static void fdc_command(X1 *x, uint8_t c)
     }
     if ((c & 0xF0) == 0xD0) {                               /* 강제 인터럽트: 타입 II/III 진행 중이었으면 그 상태(BUSY·DRQ 만 꺼짐, TRK00 같은 타입 I 비트는 없음), 쉬고 있었으면 타입 I 상태 */
         if (was_active) x->fdc_stat = (uint8_t)(x->fdc_stat & ~0x03u);
-        else fdc_type1_status(x);
+        else { fdc_type1_status(x); x->fdc_t1 = 1; }                  /* 쉬고 있었으면 타입 I 상태(색인 펄스 포함) */
         return;
     }
     if (!x->disk[d]) { x->fdc_stat = 0x80; return; }
@@ -304,7 +304,7 @@ static uint8_t fdc_read(X1 *x, int reg)
         if (x->fdc_mode == 5) { if (x->cpu.cycles >= x->fdc_busy_until) { x->fdc_mode = 0; x->fdc_stat = 0x10; } else return 0x01; }   /* 레코드 못 찾는 중 → RNF */
         uint8_t s = x->fdc_stat;
         if (x->fdc_mode && x->cpu.cycles < x->fdc_ready) s = (uint8_t)(s & ~0x02);        /* 아직 DRQ 없음 */
-        if (!x->fdc_mode && !(x->fdc_cmd & 0x80)) {
+        if (!x->fdc_mode && (x->fdc_t1 || !(x->fdc_cmd & 0x80))) {      /* 타입 I 상태(강제 인터럽트로 끝낸 쉬는 상태 포함) */
             s = (uint8_t)((s & ~0x02) | ((x->cpu.cycles % 800000) < 16000 ? 0x02 : 0));   /* 타입 I: 색인 펄스 */
             if (x->cpu.cycles < x->fdc_busy_until) s |= 0x01;                              /* 아직 이동 중 */
         }
