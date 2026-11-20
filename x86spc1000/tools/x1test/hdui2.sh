@@ -21,3 +21,8 @@ grep -a -c HdPath $R/x86spc.ini
 echo "== 4) 다시 꽂고 → SPC-1000 → X1turbo 로 돌아오면"
 FEHD="$A" FEHD_F=10 FEACT=mach:SPC-1000 FEACT_F=40 FEACT2=mach:X1turbo FEACT2_F=80 HDINFO_F=60 run
 HDINFO_F=110 FEHD="$A" FEHD_F=10 FEACT=mach:SPC-1000 FEACT_F=40 FEACT2=mach:X1turbo FEACT2_F=80 run
+echo "== 5) X1HdBoot=0 이면 하드를 꽂아도 DIP 가 2D(01) 그대로"
+printf "[State]\nMachine=X1turbo\nLanguage=ko\nX1HdBoot=0\n" > $R/x86spc.ini
+FEHD="$A" FEHD_F=10 HDINFO_F=60 run
+printf "[State]\nMachine=X1turbo\nLanguage=ko\n" > $R/x86spc.ini
+FEHD="$A" FEHD_F=10 HDINFO_F=60 run

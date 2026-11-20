@@ -243,6 +243,7 @@ static void int_to_str(char *o, int max, int v);
 /* ---- 카트리지 잔재 (SPC-1000 은 롬팩이 없음): 호출하는 쪽이 아직 남아 있어 아무것도 안 하는 틀만 둔다. 호출부를 정리하면 함께 지움 ---- */
 static char key_char(int key, int shift);
 
+static int x1_hd_boot = 1;                         /* X1 turbo DIP: 하드 디스크가 있으면 거기서 자동 부팅 (속성 창, ini X1HdBoot). 바뀌면 다시 켬 */
 static int s15_col80 = 1, s15_korean = 1, s15_vres400 = 1;   /* SPC-1500 DIP 스위치 (화면 창, ini S15Col80·S15Korean·S15Vres400). 바뀌면 다시 켬 */
 int vdp_unit_on = 1;                                    /* VDP-UNIT(TMS9928A 확장 카드)를 꽂음 — 화면 창 스위치, ini VdpUnitOn. 기종 프로필에 카드가 없으면 소용없음 */
 int shot_full = 1;                                       /* 5.3.28 1 = 스크린샷·녹화를 보이는 화면 그대로, 0 = MSX 화면만 */
@@ -3768,13 +3769,14 @@ static void hd_insert_unit(int u, const char *path, const char *name, int quiet)
     if (!P.hd_read(u, secs - 1, tail) && !memcmp(tail, "conectix", 8)) secs--;       /* 고정 VHD: 꼬리 512바이트 */
     if (!x1b_hd_attach(u, secs, x1hd_rd, x1hd_wr)) { P.hd_close(u); if (!quiet) toast(T(S_LOAD_ERROR), name); return; }
     int was = hd_any();
-    x1b_hd_dip(1);
+    x1b_hd_dip(x1_hd_boot);
     copy_str(hd_path[u], sizeof hd_path[u], path);
     copy_str(hd_name[u], sizeof hd_name[u], name);
     copy_str(hd_keep[u], sizeof hd_keep[u], path);
     settings_changed();
     if (!quiet && (!was || u == 0)) power_on();         /* DIP 가 바뀌었으니 다시 켜서 하드로 부팅 */
 }
+int fe_test_dip(void) { return x1b_dip(); }   /* 시험 틀용 */
 const char *fe_test_hd_path(int u) { return u >= 0 && u < 4 ? hd_path[u] : ""; }   /* 시험 틀용 */
 void fe_insert_hd(const char *path) { hd_insert_unit(0, path, path, 0); }   /* 시험 틀용 */
 void fe_insert_hd_unit(int u, const char *path) { hd_insert_unit(u, path, path, 1); }   /* 시험 틀용: 다시 켜지 않음 */
@@ -5263,6 +5265,7 @@ static int props_items(int tab, PropItem *it)
         }
         ADDSEL(57, 1);                                  /* 3.2.15 */
         ADDO(268, spcbridge_vdp_exists());              /* VDP-UNIT 꽂기/빼기 (프로필에 카드가 있을 때만) */
+        ADDO(272, x1b_is_turbo());                      /* X1 turbo DIP: 하드에서 자동 부팅 */
         ADDO(269, M->spc_on == 2); ADDO(270, M->spc_on == 2); ADDO(271, M->spc_on == 2);   /* SPC-1500 DIP 스위치 (SPC-1500 일 때만) */
         ADDO(266, 1);                                  /* 5.3.29 전체화면 스크린샷 (주사 주파수 밑) */
         ADD(0, 0, T(S_VID_ADJUST), "", 0, 1);           /* 2.12: 밝기·대비·채도·감마 */
@@ -6946,6 +6949,7 @@ static const FeOpt fe_opts[] = {
     { "SndLatSafe", &snd_lat_safe, OPT_BOOL, 0, 0, 0, 0, 0, 0, 0 },   /* 8.0.138 */
     { "SndSync", &snd_sync_mode, OPT_CLAMP, 1, 2, 1, 0, 0, 0, 0 },
     { "VdpUnitOn", &vdp_unit_on, OPT_BOOL, 0, 0, 0, 0, 268, 0, OU_REDRAW, S_VDP_UNIT, OF_NONE },   /* 화면 창: VDP-UNIT 꽂기/빼기 */
+    { "X1HdBoot", &x1_hd_boot, OPT_BOOL, 0, 0, 0, 0, 272, 0, OU_REDRAW, S_X1_HDBOOT, OF_NONE },       /* 화면 창: X1 turbo DIP 스위치 */
     { "S15Col80", &s15_col80, OPT_BOOL, 0, 0, 0, 0, 269, 0, OU_REDRAW, S_S15_COL80, OF_NONE },       /* 화면 창: SPC-1500 DIP 스위치 (바꾸면 다시 켜짐) */
     { "S15Korean", &s15_korean, OPT_BOOL, 0, 0, 0, 0, 270, 0, OU_REDRAW, S_S15_KOREAN, OF_NONE },
     { "S15Vres400", &s15_vres400, OPT_BOOL, 0, 0, 0, 0, 271, 0, OU_REDRAW, S_S15_VRES400, OF_NONE },
@@ -7665,6 +7669,7 @@ static void fe_frame_body(void)
     if (running && bas_len) bas_feed();                /* 3.2.7: BASIC 텍스트를 키 버퍼로 */
     stall_flush();
     spcbridge_vdp_user(vdp_unit_on);                    /* ini 에서 읽은 값·기종 바꿈을 따라감 (바뀔 때만 카드를 꽂거나 뺌) */
+    { static int last_hb = -1; if (last_hb < 0) last_hb = x1_hd_boot; if (x1_hd_boot != last_hb) { last_hb = x1_hd_boot; if (x1b_is_turbo() && hd_any()) { x1b_hd_dip(x1_hd_boot); power_on(); toast("DIP 스위치가 바뀌어 다시 켭니다", 0); } } }   /* X1 turbo: 하드 자동 부팅 스위치 */
     if (M->spc_on == 2 && s15b_dip_set(s15_col80, s15_korean, s15_vres400)) { power_on(); toast("DIP 스위치가 바뀌어 다시 켭니다", 0); }   /* IPL 이 부팅 때 DIP 를 읽음 */
     if (running) { PF_BEGIN; spc_run_frame(M);
         PF_END(PF_CORE); { extern uint64_t spc_synth_wcyc; pf_wacc += spc_synth_wcyc; spc_synth_wcyc = 0; } { extern uint64_t spc_synth_cyc; uint64_t sy_ = spc_synth_cyc; spc_synth_cyc = 0; if (sy_ > pf_acc[PF_CORE]) sy_ = pf_acc[PF_CORE]; pf_acc[PF_CORE] -= sy_; fe_pf_add(PF_SYNTH, sy_); } mix_meter_frame(); { PF_BEGIN; midi_frame(now); PF_END(PF_MIDI); } }

@@ -147,6 +147,7 @@ int x1b_hd_attach(int unit, uint32_t secs512, int (*rd)(int, uint32_t, uint8_t *
 }
 void x1b_hd_eject(int unit) { if (g_on) x1_hd_attach(&g_x1, unit, 0, hd_io, 0); g_hd_cu = -1; }
 void x1b_hd_dip(int hd_boot) { if (g_on) g_x1.dip = hd_boot ? 0x0F : 0x01; }
+int x1b_dip(void) { return g_on ? g_x1.dip : -1; }
 int x1b_is_turbo(void) { return g_on && g_x1.model == X1_MODEL_TURBO; }
 /* turbo 한자 ROM (kanji1~4.rom = which 3~6) 읽기 */
 int x1b_kanji(int which, const uint8_t *d, uint32_t n) { return x1_load_rom(&g_x1, which, d, n); }

@@ -470,7 +470,7 @@ int main(void)
         if (getenv("FESAVE_F") && f == atoi(getenv("FESAVE_F"))) fe_test_quick(1);     /* x86spc: 상태 저장·불러오기 시험 (프레임 번호) */
         if (getenv("FELOAD_F") && f == atoi(getenv("FELOAD_F"))) fe_test_quick(0);
         { static const char *hn[3] = { "FEHD1", "FEHD2", "FEHD3" }; for (int u = 0; u < 3; u++) if (getenv(hn[u]) && f == 31 + u) fe_insert_hd_unit(u + 1, getenv(hn[u])); }   /* 하드 1~3 */
-        if (getenv("HDINFO_F") && f == atoi(getenv("HDINFO_F"))) printf("HD: [%s] [%s] [%s] [%s]\n", fe_test_hd_path(0), fe_test_hd_path(1), fe_test_hd_path(2), fe_test_hd_path(3));
+        if (getenv("HDINFO_F") && f == atoi(getenv("HDINFO_F"))) printf("HD(dip %02X): [%s] [%s] [%s] [%s]\n", fe_test_dip(), fe_test_hd_path(0), fe_test_hd_path(1), fe_test_hd_path(2), fe_test_hd_path(3));
         if (getenv("FEHD") && f == (getenv("FEHD_F") ? atoi(getenv("FEHD_F")) : 30)) fe_insert_hd(getenv("FEHD"));   /* X1 turbo 하드디스크 꽂기 시험 */
         if (getenv("FEDISK") && f == (getenv("FEDISK_F") ? atoi(getenv("FEDISK_F")) : 2)) fe_insert_disk(0, getenv("FEDISK"));   /* 3.5.5: 프런트엔드로 넣기 (저장까지 시험) */
         if (f == 1 && getenv("DISKA")) {                /* 3.4.2: 시험용 A 드라이브 디스크 (호스트 경로, 첫 프레임 뒤) */
