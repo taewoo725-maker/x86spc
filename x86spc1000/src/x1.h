@@ -57,7 +57,8 @@ typedef struct X1 {
     uint8_t pcg[3][0x800];                     /* PCG 3면 (B,R,G) 256자 x 8줄 */
 
     uint8_t ram_bank;                          /* 0 = IPL ROM 이 0x0000~7FFF 에 보임, 0x10 = RAM (1D00 쓰기 → 0, 1E00 쓰기 → 0x10) */
-    uint8_t kanji[0x20000];                    /* 한자 ROM 4096자 x 32바이트 (앞 16 = 왼쪽 8열 16줄, 뒤 16 = 오른쪽). kanji4+kanji2 = 앞 2048자(왼·오른쪽), kanji3+kanji1 = 뒤 2048자 */
+    uint8_t ex_bank;                           /* turbo 0B00: bit4 = 0 이면 0x0000~FFFF 전체가 64 KB 뱅크(bit0~3)로 바뀜 (0 = 기본 RAM). 리셋 때 0x10 */
+    uint8_t kanji[0x20000];                   /* 한자 ROM 4096자 x 32바이트 (앞 16 = 왼쪽 8열 16줄, 뒤 16 = 오른쪽). kanji4+kanji2 = 앞 2048자(왼·오른쪽), kanji3+kanji1 = 뒤 2048자 */
     uint16_t kanji_latch, kanji_addr; uint8_t kanji_eksel;   /* 포트 0E80~0E83 (turbo): 주소 래치·확정 주소·선택 */
     /* turbo 하드디스크 (SASI, I/O 0FD0~0FD3). 드라이브 0~3 = ID0 LUN0·1, ID1 LUN0·1. 이미지는 프런트엔드 버퍼(256바이트 섹터, 평면) */
     uint32_t hd_secs[4]; uint8_t hd_dirty, dip;   /* hd_secs = 256바이트 섹터 수 (0 = 없음) */
@@ -123,7 +124,8 @@ typedef struct X1 {
     uint32_t frame_len;                        /* 한 프레임의 T-state (CRTC 전체 줄 수 x 한 줄) */
 
     /* ---- ROM·시험 훅 (상태 저장에 넣지 않음) ---- */
-    uint8_t ipl[0x8000];                       /* ipl.rom (4 KB 를 앞에, 나머지 0xFF) */
+    uint8_t exram[15][65536];                  /* turbo 확장 RAM 뱅크 1~15 (상태 저장에 넣지 않음) */
+    uint8_t ipl[0x8000];                     /* ipl.rom (4 KB 를 앞에, 나머지 0xFF) */
     uint8_t ank8[0x800], ank16[0x1000];        /* ank8.rom (256 x 8), ank16.rom (256 x 16) */
     int roms_loaded;                           /* 비트: 1 ipl, 2 ank8, 4 ank16, 8 = IPL 이 32 KB (turbo) */
     uint8_t ipl_miss;                          /* 1 = 4 KB IPL 인데 ROM 0x1000~7FFF 를 읽음 (turbo IPL ROM 의 루틴을 부르는 turbo 전용 게임: 32 KB ipl.rom 필요) */
@@ -135,7 +137,7 @@ typedef struct X1 {
     void (*on_mem_write)(void *user, uint16_t addr, uint8_t v, uint16_t pc);
     void *on_mem_user;
 } X1;
-#define X1_STATE_SIZE offsetof(X1, ipl)
+#define X1_STATE_SIZE offsetof(X1, exram)
 
 void x1_init(X1 *x, int model);
 void x1_reset(X1 *x);

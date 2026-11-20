@@ -3,6 +3,10 @@
 /* x1.c - 샤프 X1 / X1 turbo 머신. 설명은 x1.h. 근거: MAME x1.cpp(BSD-3) + X1 IPL ROM 분석(docs/09_X1변환_인계서.md) */
 #include "x1.h"
 
+#ifndef EXBANK_TOP
+#define EXBANK_TOP 0x8000u  /* 하위 0000~7FFF 만 뱅크 (64 KB 통째로 바꾸면 X-DOS 로더가 폭주 — 실험 확인) */    /* 0B00 확장 뱅크가 바꾸는 주소 범위 끝(시험용 가설: X-DOS 는 스택·코드가 있는 상위를 그대로 두고 하위만 바꿔야 돌아감) */
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -594,13 +598,15 @@ static void dma_run(X1 *x)
 static uint8_t cb_mem_read(void *ctx, uint16_t a)
 {
     X1 *x = (X1 *)ctx;
+    if (!(x->ex_bank & 0x10) && a < EXBANK_TOP) return (x->ex_bank & 15) ? x->exram[(x->ex_bank & 15) - 1][a] : x->ram[a];   /* turbo 확장 뱅크: 64 KB 통째로 (MAME x1turbo_mem_r) */
     if (a < 0x8000 && x->ram_bank == 0) { if (a >= 0x1000 && !(x->roms_loaded & 8)) x->ipl_miss = 1; return x->ipl[a]; }
     return x->ram[a];
 }
 static void cb_mem_write(void *ctx, uint16_t a, uint8_t v)
 {
     X1 *x = (X1 *)ctx;
-    x->ram[a] = v;
+    if (!(x->ex_bank & 0x10) && a < EXBANK_TOP && (x->ex_bank & 15)) x->exram[(x->ex_bank & 15) - 1][a] = v;
+    else x->ram[a] = v;
     if (x->on_mem_write) x->on_mem_write(x->on_mem_user, a, v, x->cpu.pc);
 }
 /* ---- 한자 ROM 포트 (turbo): 0E80/0E81 = 주소 래치 하위/상위, 0E82 bit0 0→1 = 확정, 0E80/0E81 읽기 = 왼쪽/오른쪽 바이트 (MAME x1.cpp kanji_r/w·jis_convert 와 같음) */
@@ -736,6 +742,7 @@ static uint8_t io_read_normal(X1 *x, uint16_t port)
     if ((port & 0xFFF8) == 0x0FF8) return fdc_read(x, port & 7);
     if (port >= 0x2000) return vram_read(x, port);
     switch (port >> 8) {
+    case 0x0B: return x->model == X1_MODEL_TURBO ? (uint8_t)(x->ex_bank & 0x3F) : 0;
     case 0x0E: return x->model == X1_MODEL_TURBO && (port & 0xFE) == 0x80 ? kanji_read(x, port & 1) : 0;
     case 0x14: case 0x15: case 0x16: case 0x17: return pcg_read(x, port);
     case 0x19: return sub_read(x);
@@ -763,6 +770,7 @@ static void io_write_normal(X1 *x, uint16_t port, uint8_t v)
     if ((port & 0xFFF8) == 0x0FF8) { fdc_write(x, port & 7, v); return; }
     if (port >= 0x2000) { vram_write(x, port, v); return; }
     switch (port >> 8) {
+    case 0x0B: if (x->model == X1_MODEL_TURBO) x->ex_bank = v & 0x3F; break;      /* BMCS(bit4, 0 = 확장 뱅크 사용)·BMNO(bit0~3) */
     case 0x0E: if (x->model == X1_MODEL_TURBO && (port & 0xFC) == 0x80) kanji_write(x, port & 3, v); break;
     case 0x10: x->pal[0] = v; break;
     case 0x11: x->pal[1] = v; break;
@@ -979,7 +987,7 @@ void x1_reset(X1 *x)
     memset(x->ram, 0, sizeof x->ram);
     memset(x->avram, 0, sizeof x->avram); memset(x->tvram, 0, sizeof x->tvram); memset(x->kvram, 0, sizeof x->kvram);
     memset(x->gram, 0, sizeof x->gram); memset(x->pcg, 0, sizeof x->pcg);
-    x->ram_bank = 0; x->ex_io = 0;
+    x->ram_bank = 0; x->ex_io = 0; x->ex_bank = 0x10;
     memset(x->crtc, 0, sizeof x->crtc); x->crtc_idx = 0;
     memset(x->pal, 0, sizeof x->pal); x->pri = 0; x->scrn = 0;
     x->ppi_ctrl = x->io_sys = x->io_switch = x->hres320 = 0; x->ppi_a = 0;
