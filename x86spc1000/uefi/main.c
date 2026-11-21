@@ -1139,6 +1139,7 @@ static void kbc_read_hw(void)                                       /* TPL_NOTIF
         uint8_t st = inb(0x64);
         if (st == 0xFF || !(st & 1)) break;
         uint8_t v = inb(0x60);
+        if (!(st & 0x20) && !(v & 0x80) && v != 0xE0 && v != 0xE1 && !fe_key_hw_ms) fe_key_hw_ms = plat_ms() | 1;   /* 키 누름이 하드웨어에서 온 시각 (입력→그림 지연 기록용) */
         uint16_t h = kraw_head;
         if ((uint16_t)((h + 1) & 511) == kraw_tail) { kraw_lost++; continue; }
         kraw[h] = (uint16_t)(v | ((st & 0x20) ? 0x100 : 0));
@@ -3026,6 +3027,7 @@ EFI_STATUS efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
             int nr = fe_take_dirty_rects(rr, 8);
             uint32_t cb0 = vs_dsl ? (*vs_dsl >> vs_shift) & vs_mask : 0;
             for (int k = 0; k < nr; k++) present_rect(rr[k].x0, rr[k].y0, rr[k].x1, rr[k].y1);
+            if (nr) fe_klog_latency();                  /* 키가 눌린 뒤 화면에 그려 보내기까지 걸린 시간을 KEY_X 기록에 */
             if (vs_dsl && nr) {                         /* 8.0.21: 복사하는 동안 화면 줄 번호(빔 위치)와 복사한 줄 범위 — 아래쪽 글씨가 비뚤게 보이는(찢김) 원인 확인용 */
                 uint32_t cb1 = (*vs_dsl >> vs_shift) & vs_mask, u0 = rr[0].y0, u1 = rr[0].y1;
                 for (int k = 1; k < nr; k++) { if (rr[k].y0 < u0) u0 = rr[k].y0; if (rr[k].y1 > u1) u1 = rr[k].y1; }

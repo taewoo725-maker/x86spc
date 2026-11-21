@@ -6580,6 +6580,19 @@ void fe_klog_io(const char *path, int w, uint32_t ms)   /* 키를 누르는 동�
     str_append(l, sizeof l, path);
     klog_add(l);
 }
+volatile uint32_t fe_key_hw_ms;
+void fe_klog_latency(void)                              /* 0.10.8: 키 누름(장치에서 온 때) → 화면 전송까지 */
+{
+    uint32_t t0 = fe_key_hw_ms;
+    if (!t0) return;
+    fe_key_hw_ms = 0;
+    uint32_t now = P.ms(), lat = now - (t0 & ~1u);
+    if (!klog_act || now - klog_act >= 3000) return;
+    char l[64]; l[0] = 0;
+    str_append(l, sizeof l, "t="); num_append(l, sizeof l, now, 0, ' ');
+    str_append(l, sizeof l, " L lat="); num_append(l, sizeof l, lat, 0, ' '); str_append(l, sizeof l, "ms");
+    klog_add(l);
+}
 static void klog_frame_begin(uint32_t now, uint32_t *t0)
 {
     *t0 = now;

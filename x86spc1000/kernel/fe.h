@@ -175,6 +175,8 @@ void fe_set_speed(int speed_pct, int busy_pct);         /* 측정한 실제 속�
 /* 4.0.34: 폴더 목록을 '창'으로 나눠 읽기 — 플랫폼 list_dir이 fe_list_skip번째 항목부터 읽고 (한 번 쓰면 0으로), 못 읽은 나머지가 있으면 fe_list_next에 그 번호를, 없으면 -1을 둠 */
 extern int fe_list_skip, fe_list_next;
 void fe_push_key(uint8_t c);                            /* 인터럽트에서 불러도 됨 */
+extern volatile uint32_t fe_key_hw_ms;                  /* 0.10.8: 키 누름이 키보드 장치에서 온 시각(ms, 0 = 없음). 플랫폼이 넣고 fe_klog_latency 가 지움 */
+void fe_klog_latency(void);                             /* 화면을 내보낸 직후: 그 키가 온 뒤 걸린 시간을 LOG\\KEY_X 에 ("L lat=ms") */
 void fe_frame(void);
 void fe_insert_disk(int d, const char *path);
 void fe_insert_hd_unit(int unit, const char *path);   /* 시험 틀용: 하드 1~3 꽂기 (다시 켜지 않음) */

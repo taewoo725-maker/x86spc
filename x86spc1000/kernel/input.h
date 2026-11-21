@@ -16,9 +16,12 @@ typedef struct {
     uint64_t press_frame[256];
     uint64_t release_frame[256];
     uint64_t last_new_press;
+    int8_t last_new_row;                /* 마지막으로 새로 누른 일반 키의 행 (-1 = 알 수 없음) */
+    uint32_t last_new_reads;            /* 그 키를 누른 순간 그 행의 읽힌 횟수 */
     uint8_t release_pending[256];
     int8_t press_row[256];
     uint32_t press_reads[256];          /* 누른 순간 그 키 행의 읽힌 횟수 */
+    uint32_t release_reads[256];        /* 뗀 순간 그 키 행의 읽힌 횟수 (다시 누르기 전에 뗀 상태가 한 번은 읽혔는지) */
     int spc;                            /* x86spc: 키 표를 만든 기계 종류 (m->spc_on 과 다르면 표를 다시 만듦) */
 } Input;
 
