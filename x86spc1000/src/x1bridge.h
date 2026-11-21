@@ -27,6 +27,21 @@ void x1b_tape_insert(SpcFront *m);
 /* WAV(PCM 8·16비트, 아무 표본 속도) → X1 .tap('TAPE' 머리 + 8000 Hz 1비트 파형)을 out 에 만듦. 돌려줌: 바이트 수 (0 = 못 읽음) */
 uint32_t x1b_wav_to_tap(const uint8_t *wav, uint32_t n, uint8_t *out, uint32_t max);
 void x1b_run_frame(SpcFront *m);
+/* 장치 상태 (화면 "X1 장치 상태" 용, 읽기만) */
+typedef struct {
+    int on, turbo;
+    int ipl_kb;                    /* 로드된 IPL ROM 크기 (4 또는 32, 0 = 없음) */
+    int ank8, ank16;               /* 1 = ank8.rom / ank16.rom 이 올라와 있음 */
+    int kanji;                     /* turbo 한자 ROM 올라온 개수 (0~4) */
+    int rom_at_0000;               /* 1 = 0000h~7FFFh 에 IPL ROM 이 보임, 0 = RAM */
+    int ex_bank_on, ex_bank;       /* turbo 확장 RAM(EMM 뱅크) 선택 여부와 뱅크 번호 */
+    int ex_banks, ex_kb;           /* 확장 RAM 뱅크 수·용량 (X1 은 0) */
+    int dip;                       /* 1FF0 DIP 값 (X1 은 -1) */
+    int cols, lines;               /* CRTC 가 지금 내고 있는 글자 열 수·화면 줄 수 */
+    int fast_pcg;                  /* turbo 고속 PCG */
+    int hd[4];                     /* turbo 하드 0~3: 256바이트 섹터 수 (0 = 없음) */
+} X1Status;
+void x1b_status(X1Status *s);
 void x1b_nmi_reset(void);      /* 앞면 패널 NMI 리셋 (X1 전 기종) */
 void x1b_ipl_reset(void);      /* 앞면 패널 IPL 리셋 (X1 turbo) */
 void x1b_cmt_cmd(int cmd);     /* 데이터 레코더 버튼: 1 정지, 2 재생, 3 빨리감기, 4 되감기 */

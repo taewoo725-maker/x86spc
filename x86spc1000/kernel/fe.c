@@ -2056,7 +2056,8 @@ enum {
     A_DISKA_DIR, A_DISKB_DIR,               /* 3.6.1: 디렉토리 삽입 (blueMSX Insert Directory) */
     A_PROPS_OUTPUT,                         /* 4.0.134: 옵션 > 출력 장치 (속성 창 출력 장치 탭) */
     A_TAPE_PLAY, A_TAPE_STOP, A_TAPE_FF, A_TAPE_REW,  /* X1: 데이터 레코더 버튼 (재생·정지·빨리감기·뒤로 감기) */
-    A_NMI_RESET, A_IPL_RESET                          /* X1: 앞면 패널 NMI 리셋(전 기종)·IPL 리셋(turbo) 버튼 */
+    A_NMI_RESET, A_IPL_RESET,                         /* X1: 앞면 패널 NMI 리셋(전 기종)·IPL 리셋(turbo) 버튼 */
+    A_X1_DEVICES                                      /* X1: 장치 상태 창 (ROM·EMM 등, 시스템 보기 둘째 탭) */
 };
 static int reset_after_insert = 1;
 static int hd_reset_insert = 1;             /* 3.9.8: 하드 디스크 삽입·가상 하드 연결 뒤 MSX 다시 시작 (기본 켜짐) */
@@ -2152,7 +2153,7 @@ static void draw_miditab(uint32_t X, uint32_t W, uint32_t top, uint32_t bottom);
 static void open_machines_edit(void);
 static void scan_name(int key, char *out, int max);
 static void open_dialog(int kind);
-static void draw_sysview(void); static void sysview_open(void); static void sysview_key(int key);   /* 5.3.19 fe_sysview.inc */
+static void draw_sysview(void); static void sysview_open(void); static void sysview_open_x1(void); static void sysview_key(int key);   /* 5.3.19 fe_sysview.inc */
 static void bgw_finish(void);                         /* 5.2.69 fe_state.inc: 조금씩 저장을 마저 */
 static int bgw_busy(void);
 static void bgw_step(uint32_t budget_ms);
@@ -2333,6 +2334,7 @@ static void do_action(int a)
         if (rs) power_on();
         break;
     }
+    case A_X1_DEVICES: if (M->spc_on == 3) sysview_open_x1(); break;
     case A_SYSVIEW: sysview_open(); break;             /* 5.3.19 시스템 보기 (fe_sysview.inc) */
     case A_USB_GROW: bgw_finish(); if (vrec_on) { vrec_on = 0; margin_bd = -1; } open_dialog(4); break;   /* 3.2.13: 확장은 영상 버퍼 자리를 씀 → 녹화 버림 */
     case A_MACHINE: open_machines(); break;
@@ -2431,7 +2433,8 @@ static int action_state(int a)
     case A_DISK_RESET_AFTER: return disk_reset_after_insert ? 2 : 1;
     case A_INFO_CART1: case A_INFO_CART2: case A_INFO_VOLUME: case A_INFO_MACHINE: case A_INFO_DISKA: case A_INFO_DISKB: case A_INFO_TAPE: return 3;
     case A_TAPE_EJECT: case A_TAPE_REWIND: return M->tape ? 1 : 0;
-    case A_NMI_RESET: return M->spc_on == 3 ? 1 : -1;          /* X1·X1 turbo 만 (다른 기종은 메뉴에서 숨김) */
+    case A_X1_DEVICES: return M->spc_on == 3 ? 1 : -1;         /* X1·X1 turbo 만 */
+    case A_NMI_RESET: return M->spc_on == 3 ? 1 : -1;         /* X1·X1 turbo 만 (다른 기종은 메뉴에서 숨김) */
     case A_IPL_RESET: return x1b_is_turbo() ? 1 : -1;          /* X1 turbo 만 (원래 X1 에는 IPL 리셋 버튼이 없음) */
     case A_TAPE_PLAY: case A_TAPE_STOP: case A_TAPE_FF: case A_TAPE_REW: {   /* X1·X1 turbo 만 (데이터 레코더 버튼). 지금 상태는 표시(2) */
         if (M->spc_on != 3) return -1;
@@ -2526,7 +2529,8 @@ MENU(m_run_spc,
 MENU(m_options_spc, { S_EMULATION, A_PROPS_EMU, 0, "RShift+F6" }, { S_VIDEO, A_PROPS_VIDEO, 0, "RShift+F7" },
      { S_EFFECTS, A_PROPS_EFFECTS, 0, "RShift+F10" }, { S_SOUND, 0, &m_sound, 0 }, { S_OUTPUT, A_PROPS_OUTPUT, 0, 0 });
 MENU(m_tools_spc, { S_SHORTCUT_EDITOR, A_SC_EDIT, 0, "RCtrl+RShift+S" }, { S_KEYMAP_EDITOR, A_KEYMAP_EDIT, 0, 0 }, SEP,
-     { S_MIXER_MENU, A_PROPS_MIX, 0, "LCtrl+LAlt+M" }, { S_INPUT_DEV, A_PROPS_KB, 0, "RCtrl+RShift+K" });
+     { S_MIXER_MENU, A_PROPS_MIX, 0, "LCtrl+LAlt+M" }, { S_INPUT_DEV, A_PROPS_KB, 0, "RCtrl+RShift+K" },
+     { S_X1_DEVICES, A_X1_DEVICES, 0, 0 });
 MENU(m_system_spc, { S_SYSVIEW, A_SYSVIEW, 0, "RCtrl+RShift+V" }, SEP, { S_USB_GROW, A_USB_GROW, 0, 0 }, { S_DIAG, A_DIAG, 0, 0 });
 MENU(m_help_spc, { S_HELP_MENU, A_HELP, 0, 0 }, { S_M_SYSTEM, 0, &m_system_spc, 0 }, SEP, { S_ABOUT, A_ABOUT, 0, "RCtrl+F6" });
 

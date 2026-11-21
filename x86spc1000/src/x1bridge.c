@@ -148,6 +148,31 @@ int x1b_hd_attach(int unit, uint32_t secs512, int (*rd)(int, uint32_t, uint8_t *
 void x1b_hd_eject(int unit) { if (g_on) x1_hd_attach(&g_x1, unit, 0, hd_io, 0); g_hd_cu = -1; }
 void x1b_hd_dip(int hd_boot) { if (g_on) g_x1.dip = hd_boot ? 0x0F : 0x01; }
 int x1b_dip(void) { return g_on ? g_x1.dip : -1; }
+void x1b_status(X1Status *s)
+{
+    memset(s, 0, sizeof *s);
+    s->dip = -1;
+    if (!g_on) return;
+    const X1 *x = &g_x1;
+    s->on = 1;
+    s->turbo = x->model == X1_MODEL_TURBO;
+    s->ipl_kb = (x->roms_loaded & 8) ? 32 : (x->roms_loaded & 1) ? 4 : 0;
+    s->ank8 = (x->roms_loaded & 2) ? 1 : 0;
+    s->ank16 = (x->roms_loaded & 4) ? 1 : 0;
+    for (int i = 0; i < 4; i++) if (x->roms_loaded & (0x100 << i)) s->kanji++;
+    s->rom_at_0000 = x->ram_bank == 0;
+    if (s->turbo) {
+        s->ex_bank_on = !(x->ex_bank & 0x10) && (x->ex_bank & 0xF) != 0;
+        s->ex_bank = x->ex_bank & 0xF;
+        s->ex_banks = (int)(sizeof x->exram / sizeof x->exram[0]);
+        s->ex_kb = s->ex_banks * 64;
+        s->dip = x->dip;
+        s->fast_pcg = (x->scrn & 0x20) ? 1 : 0;
+        for (int i = 0; i < 4; i++) s->hd[i] = (int)x->hd_secs[i];
+    }
+    s->cols = x->crtc[1];
+    s->lines = (x->crtc[6]) * (x->crtc[9] + 1);
+}
 void x1b_nmi_reset(void) { if (g_on) x1_nmi_reset(&g_x1); }
 void x1b_ipl_reset(void) { if (g_on) x1_ipl_reset(&g_x1); }
 void x1b_cmt_cmd(int cmd) { if (g_on) x1_cmt_cmd(&g_x1, (uint8_t)cmd); }
