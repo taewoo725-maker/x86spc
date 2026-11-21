@@ -54,7 +54,7 @@ static void log_area_tick(uint32_t now)
         for (int k = 0; k < n; k++) logsnap_buf[i][logsnap_len[i]++] = ln[k];
         logsnap_dirty[i] = 1;
     }
-    if ((int32_t)(now - next_write) < 0 || !ui_active() || live_ui() || !P.create) return;
+    if ((int32_t)(now - next_write) < 0 || !UI_IDLE_WRITE_OK(now) || !P.create) return;
     next_write = now + 3000;
     for (int i = 0; i < LOGSNAP_N; i++) {
         if (!logsnap_dirty[i]) continue;

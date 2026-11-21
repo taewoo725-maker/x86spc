@@ -65,6 +65,10 @@ static uint32_t LH;                 /* 줄 높이 */
 static const UiFont *SF;            /* 작은 글씨 (2.9): 기종 이름, 슬롯 표 */
 static uint32_t SLH;                /* 작은 글씨 줄 높이 */
 static int force_redraw = 1, margin_bd = -1;
+static uint32_t key_ev_ms;                               /* 마지막 키 신호가 온 시각 (아래에서 쓰임) */
+/* 0.10.4: 메뉴·창이 떠 있고 마지막 키 신호 2초 뒤일 때만 기록 파일을 씀. 전에는 메뉴를 여는 바로 그 프레임에 KEY_X 기록(24 KB)을 써서
+ * 게임하다 처음 메뉴를 열면 USB 쓰기가 끝날 때까지(0.9.2 기록 2.4초, 0.10.4 기록은 F10 프레임에서 기록이 잘림) 메뉴가 안 떴음 */
+#define UI_IDLE_WRITE_OK(now) (ui_active() && !live_ui() && (int32_t)((now) - key_ev_ms) >= 2000)
 /* 3.5.0 떠 있는 막대 (fe_ov.inc): 비트 0 위 도구 막대, 비트 1 오른쪽 미디어 판 */
 static int pop_mode, pop_ralign;                   /* 막대에서 연 팝업 메뉴 (메뉴 막대 없이) */
 static uint32_t pop_x, pop_y;
@@ -6611,7 +6615,7 @@ static void klog_frame_end(uint32_t now, uint32_t t0)
         }
     }
     klog_pf_ms = pf_ms0;
-    if (log_key && klog_dirty && (now - klog_act >= 3000 || klog_force) && ui_active() && !live_ui() && P.write_file && P.create) {   /* 5.3.55: MSX 가 도는 중에는 쓰지 않음 (USB 쓰기가 0.3~2.7초 걸려 그동안 소리·화면이 멈췄음) → 메뉴·창을 열었을 때 한 번 */
+    if (log_key && klog_dirty && (now - klog_act >= 3000 || klog_force) && UI_IDLE_WRITE_OK(now) && P.write_file && P.create) {   /* 5.3.55: MSX 가 도는 중에는 쓰지 않음 (USB 쓰기가 0.3~2.7초 걸려 그동안 소리·화면이 멈췄음) → 메뉴·창을 열었을 때 한 번 */
         klog_dirty = 0; klog_force = 0;
         P.create("0:\\LOG", 1);
         P.create("0:\\LOG\\KEY_X" SPCEMU_VERSION ".TXT", 0);
@@ -6645,7 +6649,7 @@ static void snd_glitch_check(void)
         memcpy(sg_buf + sg_len, l, k); sg_len += k;
         pu = u; po = o; pend = 1;
     }
-    if (log_sndglitch && pend && now - last_ms >= 10000 && ui_active() && !live_ui() && P.write_file && P.create) {   /* 5.3.54: 연주 중에 쓰면 그 쓰기(약 80 ms)가 스스로 소리 끊김을 만들었음 → 메뉴를 열었을 때만 씀 */
+    if (log_sndglitch && pend && now - last_ms >= 10000 && UI_IDLE_WRITE_OK(now) && P.write_file && P.create) {   /* 5.3.54: 연주 중에 쓰면 그 쓰기(약 80 ms)가 스스로 소리 끊김을 만들었음 → 메뉴를 열었을 때만 씀 */
         pend = 0; last_ms = now;
         P.create("0:\\LOG", 1); P.create("0:\\LOG\\SNDGLITCH.TXT", 0);
         P.write_file("0:\\LOG\\SNDGLITCH.TXT", (const uint8_t *)sg_buf, sg_len);
