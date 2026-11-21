@@ -63,6 +63,8 @@ build/spc15run: src/z80.c src/spc1500.c src/spcfdd.c src/spc1500vid.c src/spc150
 # X1 / X1 turbo 헤드리스 부팅 시험기 (docs/10): ./build/x1run --ipl ipl.rom [--disk a.d88] [--frames N] [--turbo]
 build/x1rec: src/z80.c src/x1.c src/x1vid.c src/psg.c host/x1_rectest.c src/x1.h | build
 	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/x1.c src/x1vid.c src/psg.c host/x1_rectest.c
+build/x1reset: src/z80.c src/x1.c src/x1vid.c src/psg.c host/x1_resettest.c src/x1.h | build
+	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/x1.c src/x1vid.c src/psg.c host/x1_resettest.c
 build/x1cmt: src/z80.c src/x1.c src/x1vid.c src/psg.c host/x1_cmttest.c src/x1.h | build
 	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/x1.c src/x1vid.c src/psg.c host/x1_cmttest.c
 
@@ -201,7 +203,7 @@ tests/zex/zexdoc.com tests/zex/zexall.com:
 
 # 빠른 시험: 타이밍 단위 시험 + DPC-200 BASIC 부팅 확인
 # x86spc 시험 묶음 (SPC-1000 전용). 예전 MSX 시험은 removed_stage*/ 에 옮겼거나 이 Makefile 의 개별 대상으로만 남음(대부분 더는 빌드되지 않음)
-test: build/x1rec build/x1cmt build/x1psg build/x1sasi build/sttest build/spcjoy build/spcvdp build/spcwav build/spctapesnd build/spcfdd build/spcfddw build/fehost_asan build/spc15run build/spc15vid build/spc15keytest build/spcfddmixed
+test: build/x1rec build/x1cmt build/x1reset build/x1psg build/x1sasi build/sttest build/spcjoy build/spcvdp build/spcwav build/spctapesnd build/spcfdd build/spcfddw build/fehost_asan build/spc15run build/spc15vid build/spc15keytest build/spcfddmixed
 	./build/spcfddmixed | tail -1                 # FDC 혼합 섹터(D88 직접 모드)
 	@python3 tests/x1rules_test.py | tail -1      # X1 변환기 패치 규칙 엔진
 	@bash tests/spc1500_boot_test.sh             # SPC-1500: ROM 이 있으면 헤드리스 부팅 → R 키 → BASIC 명령 실행까지
@@ -213,6 +215,7 @@ test: build/x1rec build/x1cmt build/x1psg build/x1sasi build/sttest build/spcjoy
 	./build/spcwav | tail -1
 	./build/x1rec | tail -1
 	./build/x1cmt | tail -1
+	./build/x1reset | tail -1
 	./build/x1psg | tail -1
 	./build/x1sasi | tail -1
 	./build/spctapesnd | tail -1

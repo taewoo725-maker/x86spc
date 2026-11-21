@@ -37,6 +37,7 @@ typedef struct Z80 {
     uint8_t int_hold;               /* x86spc: 1이면 인터럽트를 수락하는 순간 int_line 을 내림 (MAME의 HOLD_LINE; SPC-1000 FSYNC). 0 = 레벨 방식(MSX) */
     uint8_t int_vec;                /* 3.4.1: 인터럽트 응답 때 데이터 버스 값 (보통 0xFF, SFG = 0x3FF4에 쓴 값) */
     uint8_t m1_wait;                /* M1당 추가 대기 T-state (MSX = 1) */
+    uint8_t nmi_pend;               /* NMI 요청 (z80_nmi 가 세우고 다음 명령 경계에서 0066h 로 점프). 구조체 크기가 안 바뀌게 m1_wait 뒤 채움 자리에 둠 */
     /* 3.4.2 ACC-01: R800 시간 (r800 = 1일 때 명령마다 R800 클럭을 r8c에 더함: 접근 1 + 페이지가 바뀌면 1 + 슬롯 대기) */
     uint32_t r8c;
     int r8_page;                    /* 마지막 접근의 위 8비트 (-1 = 강제 페이지 넘김) */
@@ -71,5 +72,7 @@ int z80_run(Z80 *z, uint64_t end, const uint64_t *next);   /* 반환: 마지막 
 
 /* /INT 선 상태 설정 (1 = 요청 유지, 0 = 해제) */
 static inline void z80_set_int(Z80 *z, int level) { z->int_line = (uint8_t)(level != 0); }
+/* NMI 한 번 (엣지 방식): 다음 명령 경계에서 iff2 = iff1, iff1 = 0, PC 를 쌓고 0066h 로 (11 T-state, EI 지연·HALT 무관) */
+static inline void z80_nmi(Z80 *z) { z->nmi_pend = 1; }
 
 #endif

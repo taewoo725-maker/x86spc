@@ -1012,6 +1012,21 @@ void x1_reset(X1 *x)
     psg_set_clock(&x->psg, X1_CPU_HZ);
 }
 
+/* 앞면 패널의 NMI 리셋 버튼: Z80 NMI 한 번 → 0066h (X1 전 기종에 있음). RAM·장치는 그대로 */
+void x1_nmi_reset(X1 *x) { z80_nmi(&x->cpu); }
+
+/* IPL 리셋 버튼 (X1F·turbo 부터): CPU 만 리셋하고 IPL ROM 을 0000h 에 다시 보이게 함 (MAME ipl_reset: RAM·화면·장치 상태는 그대로,
+ * ram_bank = 0 / 확장 뱅크 해제). 처리 중이던 인터럽트 요청은 버림 */
+void x1_ipl_reset(X1 *x)
+{
+    z80_reset(&x->cpu);
+    x->cpu.int_hold = 1;
+    x->cpu.int_vec = 0xFF;
+    x->ram_bank = 0;
+    x->ex_bank = 0x10;
+    x->irq_pend = 0; x->irq_cur = -1;
+}
+
 int x1_step(X1 *x)
 {
     int c = z80_step(&x->cpu);

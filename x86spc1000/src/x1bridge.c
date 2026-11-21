@@ -148,6 +148,8 @@ int x1b_hd_attach(int unit, uint32_t secs512, int (*rd)(int, uint32_t, uint8_t *
 void x1b_hd_eject(int unit) { if (g_on) x1_hd_attach(&g_x1, unit, 0, hd_io, 0); g_hd_cu = -1; }
 void x1b_hd_dip(int hd_boot) { if (g_on) g_x1.dip = hd_boot ? 0x0F : 0x01; }
 int x1b_dip(void) { return g_on ? g_x1.dip : -1; }
+void x1b_nmi_reset(void) { if (g_on) x1_nmi_reset(&g_x1); }
+void x1b_ipl_reset(void) { if (g_on) x1_ipl_reset(&g_x1); }
 void x1b_cmt_cmd(int cmd) { if (g_on) x1_cmt_cmd(&g_x1, (uint8_t)cmd); }
 int x1b_cmt_mode(void) { return g_on && g_x1.tape ? g_x1.cmt_cmd : 0; }   /* 지금 데이터 레코더 상태: 0 테이프 없음, 1 정지, 2 재생, 3~6 감는 중, 0A 녹음 */
 int x1b_is_turbo(void) { return g_on && g_x1.model == X1_MODEL_TURBO; }

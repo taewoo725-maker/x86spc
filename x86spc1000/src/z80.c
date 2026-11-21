@@ -693,6 +693,7 @@ void z80_reset(Z80 *z)
     z->ei_delay = 0;
     z->q = z->q_prev = 0;
     z->int_line = 0;
+    z->nmi_pend = 0;
     z->int_vec = 0xFF;
     z->r8c = 0; z->r8_page = -1;
 }
@@ -723,7 +724,19 @@ int z80_step(Z80 *z)
     z->q_prev = z->q;
     z->q = 0;
 
-    if (z->int_line && z->iff1 && !z->ei_delay) {
+    if (z->nmi_pend) {                                  /* NMI: 마스크 불가, EI 직후에도 받음. HALT 해제, 11 T-state */
+        z->nmi_pend = 0;
+        z->halted = 0;
+        z->ei_delay = 0;
+        z->iff2 = z->iff1;
+        z->iff1 = 0;
+        inc_r(z);
+        z->extra += z->m1_wait;
+        push(z, PC);
+        PC = 0x0066;
+        WZ = PC;
+        cyc = 11;
+    } else if (z->int_line && z->iff1 && !z->ei_delay) {
 #ifdef VDP_TRACE
         { extern int vdp_trace_line; extern unsigned long long vdp_trace_frame; fprintf(stderr, "INT f%llu l%d pc=%04X\n", vdp_trace_frame, vdp_trace_line, z->pc); }
 #endif
