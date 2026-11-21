@@ -141,6 +141,7 @@ typedef struct X1 {
 
 void x1_init(X1 *x, int model);
 void x1_reset(X1 *x);
+void x1_set_joy2(uint8_t v);               /* 조이스틱 2 = PSG 포트 B (R15). 비트 배치는 joy 와 같음 */
 /* which: 3~6 = kanji1~4.rom (각 32768 바이트, turbo 한자 ROM — 넷이 다 있으면 roms_loaded bit 4 비트 0x10)
  * which: 0 ipl.rom (4096 또는 32768 바이트), 1 ank8.rom (2048), 2 ank16.rom (4096). 성공 1 */
 int  x1_load_rom(X1 *x, int which, const uint8_t *data, size_t size);

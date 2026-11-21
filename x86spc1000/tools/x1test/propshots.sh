@@ -6,7 +6,7 @@ cd /mnt/h/SPC-1000/x86spc1000 || exit 1
 make build/fehost 2>&1 | grep -i " error"
 mkdir -p "$OUT"
 for MACH in $MACHS; do
-  for ACT in emuprops vidprops sndprops; do
+  for ACT in ${ACTS:-emuprops vidprops sndprops}; do
     T=/tmp/ps_$MACH; rm -rf $T; R=$T/root
     mkdir -p $R/Machines
     ln -s $PWD/machines/$MACH $R/Machines/$MACH

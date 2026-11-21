@@ -253,15 +253,21 @@ static void keys_to_x1(const SpcFront *m)
 void x1b_run_frame(SpcFront *m)
 {
     keys_to_x1(m);
-    {   /* 조이스틱(비트 0 위 1 아래 2 왼쪽 3 오른쪽 4 A 5 B) → PSG 포트 A (눌림 = 1: 0 위 1 아래 2 왼쪽 3 오른쪽 5 단추1 6 단추2) */
-        uint8_t j = (uint8_t)(m->joy[0] | m->joy[1]), v = 0;
-        if (j & 1)  v |= 0x01;
-        if (j & 2)  v |= 0x02;
-        if (j & 4)  v |= 0x04;
-        if (j & 8)  v |= 0x08;
-        if (j & 16) v |= 0x20;
-        if (j & 32) v |= 0x40;
-        g_x1.joy = v;
+    {   /* 조이스틱(비트 0 위 1 아래 2 왼쪽 3 오른쪽 4 A 5 B) → PSG 포트 A·B (눌림 = 1: 0 위 1 아래 2 왼쪽 3 오른쪽 5 단추1 6 단추2).
+         * X1 은 단자가 둘: 조이스틱 1 = PSG R14, 조이스틱 2 = R15 */
+        uint8_t out[2];
+        for (int p = 0; p < 2; p++) {
+            uint8_t j = m->joy[p], v = 0;
+            if (j & 1)  v |= 0x01;
+            if (j & 2)  v |= 0x02;
+            if (j & 4)  v |= 0x04;
+            if (j & 8)  v |= 0x08;
+            if (j & 16) v |= 0x20;
+            if (j & 32) v |= 0x40;
+            out[p] = v;
+        }
+        g_x1.joy = out[0];
+        x1_set_joy2(out[1]);
     }
     /* 카세트: 프런트엔드의 테이프 버퍼·위치(감기·위치 메뉴)와 맞춤 */
     if (m->tape != g_x1.tape) { tape_prepare(m); if (m->tape && m->tape_size > 0x28) m->tape_size = x1_tape_regen(m->tape, m->tape_size); x1_tape_insert(&g_x1, m->tape, m->tape_size); x1_tape_set_cap(&g_x1, m->tape_cap); g_tape_seen = 0; }

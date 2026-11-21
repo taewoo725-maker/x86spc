@@ -478,10 +478,13 @@ static void ppi_write(X1 *x, int reg, uint8_t v)
 }
 
 /* ------------------------------------------------------------------ PSG (1B00 데이터, 1C00 주소) */
+static uint8_t x1_joy2_state;                               /* 조이스틱 2 (눌림 = 1, 조이스틱 1 과 같은 비트 배치). 입력이라 상태 파일에는 넣지 않음 */
+void x1_set_joy2(uint8_t v) { x1_joy2_state = v; }
 static uint8_t psg_data_read(X1 *x)
 {
     int r = x->psg_sel & 15;
-    if (r == 14) return (uint8_t)~x->joy;                   /* 포트 A 입력: 조이스틱 (눌림 = 0) */
+    if (r == 14) return (uint8_t)~x->joy;                   /* 포트 A 입력: 조이스틱 1 (눌림 = 0) */
+    if (r == 15) return (uint8_t)~x1_joy2_state;            /* 포트 B 입력: 조이스틱 2 (MAME x1 드라이버: P1 = 포트 A, P2 = 포트 B) */
     return x->psg_reg[r];
 }
 static void psg_data_write(X1 *x, uint8_t v)

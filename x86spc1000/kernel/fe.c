@@ -165,10 +165,12 @@ static int mach_id_of(const char *n)
     return 0;
 }
 static int mach_id(void) { int m = mach_id_of(machine_name); media_machine(m); return m; }   /* 기종이 바뀌면 미디어 확장자 표도 맞춤 (media.c) */
+static int joy_ports(void) { return mach_id_of(machine_name) >= 2 ? 2 : 1; }   /* 조이스틱 단자 수: X1·X1 turbo 둘(PSG 포트 A·B), SPC-1000·1500 하나 */
 static char rc_path[MACH_N][3][8][FE_PATH_MAX], rc_name[MACH_N][3][8][64];
 static int recent_kind_of(int k) { return k < 4 || k == 7 ? 0 : k < 6 ? 1 : 2; }   /* 메뉴 번호(0~7, 3.6.7: 7 = 카트리지 5) → 목록 종류 */
 static void recent_add(int kind, const char *path, const char *name);
 static int joy_mode[2];
+static int x1_joy_rev, x1_joy_rapid;        /* X1: 조이스틱 버튼 1·2 바꾸기, 버튼 1 연사 (ini X1JoyRev·X1JoyRapid) */
 static uint8_t joy_keys[2][6] = { { 0xC8, 0xD0, 0xCB, 0xCD, 0x39, 0x32 }, { 0x11, 0x1F, 0x1E, 0x20, 0x22, 0x23 } };   /* 2.9: 포트별 키 */
 static int joy_cap;                         /* 키 잡는 중인 항목 id (0 = 아님) */                     /* 조이스틱 포트 1·2: 0 없음, 1 키보드 */
 /* 디스크 드라이브 A·B (설계서 §6.7) */
@@ -5386,7 +5388,7 @@ static int props_items(int tab, PropItem *it)
     }
     case 8:
         ADD(0, 0, T(S_TAB_JOY), "", 0, 1);
-        for (int p = 0; p < 1; p++) {                   /* SPC-1000 은 조이스틱 단자 하나: 없음 / 키보드 / 게임패드 1 / 게임패드 2 */
+        for (int p = 0; p < joy_ports(); p++) {         /* SPC-1000·1500 은 조이스틱 단자 하나, X1·X1 turbo 는 둘(PSG 포트 A·B): 없음 / 키보드 / 게임패드 1 / 게임패드 2 */
             static char jt[2][48];
             int jm = joy_mode[p];
             if (jm >= 2) {
@@ -5396,9 +5398,10 @@ static int props_items(int tab, PropItem *it)
                 str_append(jt[p], sizeof jt[p], " ");
                 str_append(jt[p], sizeof jt[p], st < 0 ? T(S_PAD_NONE) : nm);
             } else copy_str(jt[p], sizeof jt[p], T(jm ? S_JOY_KEYS : S_JOY_NONE));
-            ADD(1, 20 + p, "조이스틱", jt[p], 0, 1);
+            ADD(1, 20 + p, joy_ports() > 1 ? (p ? "조이스틱 2 (PSG 포트 B)" : "조이스틱 1 (PSG 포트 A)") : "조이스틱", jt[p], 0, 1);
         }
-        for (int p = 0; p < 1; p++) {                   /* 2.9: 버튼마다 키 */
+        if (mach_id() >= 2) { ADDO(273, 1); ADDO(274, 1); }   /* X1: 버튼 1·2 바꾸기, 연사 */
+        for (int p = 0; p < joy_ports(); p++) {         /* 2.9: 버튼마다 키 */
             if (joy_mode[p] != 1) continue;
             static const StrId jn[6] = { S_JOY_UP, S_JOY_DOWN, S_JOY_LEFT, S_JOY_RIGHT, S_JOY_BA, S_JOY_BB };
             ADD(0, 0, "조이스틱 키 (버튼마다 PC 키)", "", 0, 1);
@@ -6338,7 +6341,10 @@ static void key_resync(void)
 static void update_joystick(void)
 {
     static uint8_t pad_prev[2];
-    for (int p = 0; p < 1; p++) {                       /* 조이스틱 한 개 (SPC-1000 단자): 위 아래 왼쪽 오른쪽 버튼1 버튼2 */
+    static unsigned rapid_ctr;
+    rapid_ctr++;
+    M->joy[1] = 0;
+    for (int p = 0; p < joy_ports(); p++) {             /* 조이스틱 (SPC 는 한 개, X1 은 둘): 위 아래 왼쪽 오른쪽 버튼1 버튼2 */
         uint8_t j = 0;
         if (joy_mode[p] == 1)
             for (int k = 0; k < 6; k++) if (joy_keys[p][k] && key_down[joy_keys[p][k]]) j |= (uint8_t)(1 << k);
@@ -6352,6 +6358,10 @@ static void update_joystick(void)
                 if ((press & 0x80) && !ui_active()) do_action(A_RUN_PAUSE);
                 pad_prev[p] = (uint8_t)b;
             } else pad_prev[p] = 0;
+        }
+        if (mach_id_of(machine_name) >= 2) {            /* X1: 버튼 1·2 바꾸기, 버튼 1 연사 (두 프레임 누르고 두 프레임 뗌) */
+            if (x1_joy_rev) j = (uint8_t)((j & ~0x30) | ((j & 0x10) << 1) | ((j & 0x20) >> 1));
+            if (x1_joy_rapid && (j & 0x10) && (rapid_ctr & 2)) j &= (uint8_t)~0x10;
         }
         M->joy[p] = joy_mode[p] && !ui_active() ? j : 0;
     }
@@ -7010,6 +7020,8 @@ static const FeOpt fe_opts[] = {
     { "SndSync", &snd_sync_mode, OPT_CLAMP, 1, 2, 1, 0, 0, 0, 0 },
     { "VdpUnitOn", &vdp_unit_on, OPT_BOOL, 0, 0, 0, 0, 268, 0, OU_REDRAW, S_VDP_UNIT, OF_NONE },   /* 화면 창: VDP-UNIT 꽂기/빼기 */
     { "X1HdBoot", &x1_hd_boot, OPT_BOOL, 0, 0, 0, 0, 272, 0, OU_REDRAW, S_X1_HDBOOT, OF_NONE },       /* 화면 창: X1 turbo DIP 스위치 */
+    { "X1JoyRev", &x1_joy_rev, OPT_BOOL, 0, 0, 0, 0, 273, 0, OU_REDRAW, S_X1_JOYREV, OF_NONE },        /* 조이스틱 창: X1 버튼 1·2 바꾸기 */
+    { "X1JoyRapid", &x1_joy_rapid, OPT_BOOL, 0, 0, 0, 0, 274, 0, OU_REDRAW, S_X1_JOYRAPID, OF_NONE },  /* 조이스틱 창: X1 버튼 1 연사 */
     { "S15Col80", &s15_col80, OPT_BOOL, 0, 0, 0, 0, 269, 0, OU_REDRAW, S_S15_COL80, OF_NONE },       /* 화면 창: SPC-1500 DIP 스위치 (바꾸면 다시 켜짐) */
     { "S15Korean", &s15_korean, OPT_BOOL, 0, 0, 0, 0, 270, 0, OU_REDRAW, S_S15_KOREAN, OF_NONE },
     { "S15Vres400", &s15_vres400, OPT_BOOL, 0, 0, 0, 0, 271, 0, OU_REDRAW, S_S15_VRES400, OF_NONE },

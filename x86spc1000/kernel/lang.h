@@ -50,7 +50,7 @@ typedef enum {
     S_WK_OTHER, S_SND_OUT, S_EMPTY_DISK, S_EMPTY_HD, S_EMPTY_TAPE, S_EMPTY_BAS, S_EMPTY_ZIP, S_BROWSE_KEYS_ZIP, S_BROWSE_KEYS_NM, S_GRP_STATE,
     S_GRP_FUNC, S_DISK_ACCEL, S_BROWSE_KEYS_ZIPROM, S_NET_NONE, S_VID_NOHDMI, S_ST_PARTIAL, S_VSRC, S_VSRC_AUTO, S_MIDI_BAND, S_MIDI_INT_PORT,
     S_VSRC_BLEND, S_VSRC_SIDE, S_ICONS_ALWAYS, S_SYSVIEW, S_SHOT_FULL, S_EJECT_ALL, S_RESUME2, S_RESUME1_INFO, S_RESUME2_INFO,
-    S_VDP_UNIT, S_S15_COL80, S_S15_KOREAN, S_S15_VRES400, S_X1_HDBOOT,
+    S_VDP_UNIT, S_S15_COL80, S_S15_KOREAN, S_S15_VRES400, S_X1_HDBOOT, S_X1_JOYREV, S_X1_JOYRAPID,
     S_COUNT
 } StrId;
 
@@ -491,6 +491,8 @@ static const char *const lang_ko[S_COUNT] = {
     "SPC-1500 DIP: 한국어 (끄면 영어)",
     "SPC-1500 DIP: 세로 400줄 (끄면 200줄 — BASIC 그래픽용)",
     "X1 turbo: 하드 디스크가 있으면 거기서 자동 부팅 (DIP 스위치, 바꾸면 다시 켬)",
+    "조이스틱 버튼 1·2 바꾸기",
+    "조이스틱 연사 (버튼 1을 누르고 있으면 계속 연달아 누름)",
 };
 
 
