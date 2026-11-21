@@ -2553,6 +2553,37 @@ static void dialog_back(void);
 static void browse_remember(void);
 static int browse_imgdir(void);
 
+/* 기종마다 메뉴 줄 이름이 다름 (SPC-1000 / SPC-1500 / X1 / X1 turbo). 모르는 줄은 NULL → 공통 글자 */
+static const char *mach_menu_label(int id)
+{
+    static const char *const emu[MACH_N] = { "본체 (SPC-1000)", "본체 (SPC-1500)", "본체 (X1)", "본체 (X1 turbo)" };
+    static const char *const vid[MACH_N] = { "화면 (MC6847)", "화면 (MC6845 · DIP)", "화면 (CRTC · PCG)", "화면 (CRTC · 400줄)" };
+    static const char *const fx[MACH_N] = { "TV 효과", "모니터 효과", "RGB 모니터 효과", "RGB 모니터 효과" };
+    static const char *const snd[MACH_N] = { "소리 (AY-3-8910)", "소리 (AY-3-8910)", "소리 (AY-3-8910)", "소리 (AY-3-8910)" };
+    static const char *const out[MACH_N] = { "출력 (TV · 스피커)", "출력 (RGB · 스피커)", "출력 (RGB · 스피커)", "출력 (RGB · 스피커)" };
+    static const char *const da[MACH_N] = { "디스크 A (SD-725)", "디스크 A (SD-1500A)", "FDD 0 (5인치 2D)", "FDD 0 (5인치 2D)" };
+    static const char *const db[MACH_N] = { "디스크 B (SD-725)", "디스크 B (SD-1500A)", "FDD 1 (5인치 2D)", "FDD 1 (5인치 2D)" };
+    static const char *const cas[MACH_N] = { "카세트 (CMT 단자)", "카세트 (CMT 단자)", "데이터 레코더 (CMT)", "데이터 레코더 (CMT)" };
+    static const char *const kmp[MACH_N] = { "키 편집기 (SPC-1000 키보드)", "키 편집기 (SPC-1500 키보드)", "키 편집기 (X1 키보드)", "키 편집기 (X1 turbo 키보드)" };
+    static const char *const inp[MACH_N] = { "입력장치 (조이스틱 1개)", "입력장치 (조이스틱 1개)", "입력장치 (키보드 · 조이스틱)", "입력장치 (키보드 · 조이스틱)" };
+    int m = mach_id_of(machine_name);
+    switch (id) {
+    case S_EMULATION: return emu[m];
+    case S_VIDEO: return vid[m];
+    case S_EFFECTS: return fx[m];
+    case S_SOUND: return snd[m];
+    case S_OUTPUT: return out[m];
+    case S_DISK_A: return da[m];
+    case S_DISK_B: return db[m];
+    case S_CASSETTE: return cas[m];
+    case S_HARDDISK: return "SASI 하드디스크";
+    case S_KEYMAP_EDITOR: return kmp[m];
+    case S_INPUT_DEV: return inp[m];
+    default: return 0;
+    }
+}
+static const char *TM(int id) { const char *o = mach_menu_label(id); return o ? o : T((StrId)id); }
+
 /* 항목에 보일 글자 (표시 전용 항목은 "제목: 값") */
 static const char *item_text(const MenuItem *it, char *buf, int max)
 {
@@ -2581,9 +2612,9 @@ static const char *item_text(const MenuItem *it, char *buf, int max)
     }
     if (it->action != A_INFO_CART1 && it->action != A_INFO_CART2 &&
         it->action != A_INFO_VOLUME && it->action != A_INFO_MACHINE &&
-        it->action != A_INFO_DISKA && it->action != A_INFO_DISKB && it->action != A_INFO_TAPE && it->action != A_INFO_HD && it->action != A_INFO_HD2) return T(it->label);
+        it->action != A_INFO_DISKA && it->action != A_INFO_DISKB && it->action != A_INFO_TAPE && it->action != A_INFO_HD && it->action != A_INFO_HD2) return TM(it->label);
     buf[0] = 0;
-    str_append(buf, max, T(it->label));
+    str_append(buf, max, TM(it->label));
     str_append(buf, max, ": ");
     if (it->action == A_INFO_MACHINE) str_append(buf, max, machine_name);
     else if (it->action == A_INFO_TAPE) {
@@ -2651,7 +2682,7 @@ static int item_state(const MenuItem *it)
     }
     if (it->label == S_NET_NONE) return 0;               /* 흐리게 (안내만) */
     if (it->label == S_CASSETTE) return tape_slot() ? 1 : 0;   /* 없는 자리는 흐리게 */
-    if (it->label == S_HARDDISK) return x1b_is_turbo() ? 1 : 0;      /* X1 turbo 만 (다른 기종은 흐리게) */
+    if (it->label == S_HARDDISK) return x1b_is_turbo() ? 1 : -1;     /* X1 turbo 만 (다른 기종은 메뉴에서 숨김) */
     if (it->label == S_DISK_A) return disk_drives() >= 1 ? 1 : 0;
     if (it->label == S_DISK_B) return disk_drives() >= 2 ? 1 : 0;
     if (it->sub) return 1;
@@ -5257,40 +5288,61 @@ static int props_items(int tab, PropItem *it)
 #define ADD(k, i, t, v, o, e) do { PropItem *q = &it[n++]; q->kind = (k); q->id = (i); copy_str(q->text, sizeof q->text, (t)); copy_str(q->value, sizeof q->value, (v)); q->on = (o); q->enabled = (e); q->grp = prop_grp; } while (0)
     switch (tab) {
     case 1:                                             /* 비디오 */
-        ADD(0, 0, T(S_VIDEO), "", 0, 1);                /* 3.6.1: 모니터 유형은 효과 창 (스프라이트 아래) */
+        {   /* 기종마다 제목·설명·켜는 항목이 다름 (SPC-1000 TV / SPC-1500 RGB / X1 · X1 turbo 15kHz RGB) */
+            static const char *const vh[MACH_N] = { "화면 - SPC-1000 (MC6847, 컴포짓 TV)", "화면 - SPC-1500 (MC6845, RGB 모니터)", "화면 - X1 (CRTC, 15kHz RGB)", "화면 - X1 turbo (CRTC, 15kHz RGB)" };
+            static const char *const vi[MACH_N] = {
+                "256x192 글자·그래픽 (VDP-UNIT 을 꽂으면 TMS9928A 도)",
+                "640x400 / 200줄, 40·80열, 한글 (DIP 는 켤 때 읽음)",
+                "글자 40·80열 + 그래픽 3면 + PCG 8색, 팔레트 8색",
+                "X1 화면 + 400줄(8x16)·한자 VRAM·고속 PCG" };
+            int mi = mach_id();
+            ADD(0, 0, vh[mi], "", 0, 1);                /* 3.6.1: 모니터 유형은 효과 창 (스프라이트 아래) */
+            ADD(4, 0, vi[mi], "", 0, 1);
+        }
         {   /* 3.2.3: 모니터 에뮬레이션 (blueMSX 속성 ▶ 비디오와 같은 자리). 8비트 색 화면에서는 쓸 수 없음 */
             static const StrId mn[6] = { S_MEMU_NONE, S_MEMU_MON, S_MEMU_YC, S_MEMU_YCN, S_MEMU_COMP, S_MEMU_COMPN };
             const char *mv = mon_emu == 6 ? "Scale 2x" : mon_emu == 7 ? "Hq2x" : T(mn[mon_emu % 6]);
             ADD(1, 41, T(S_MON_EMU), D.bpp == 1 ? T(S_MEMU_NONE) : mv, 0, D.bpp != 1);
         }
         ADDSEL(57, 1);                                  /* 3.2.15 */
-        ADDO(268, spcbridge_vdp_exists());              /* VDP-UNIT 꽂기/빼기 (프로필에 카드가 있을 때만) */
-        ADDO(272, x1b_is_turbo());                      /* X1 turbo DIP: 하드에서 자동 부팅 */
-        ADDO(269, M->spc_on == 2); ADDO(270, M->spc_on == 2); ADDO(271, M->spc_on == 2);   /* SPC-1500 DIP 스위치 (SPC-1500 일 때만) */
+        if (mach_id() == 0) ADDO(268, spcbridge_vdp_exists());   /* VDP-UNIT 꽂기/빼기: SPC-1000 만 (프로필에 카드가 있을 때) */
+        if (mach_id() == 3) ADDO(272, x1b_is_turbo());           /* X1 turbo DIP: 하드에서 자동 부팅 (turbo 만) */
+        if (mach_id() == 1) { ADDO(269, M->spc_on == 2); ADDO(270, M->spc_on == 2); ADDO(271, M->spc_on == 2); }   /* SPC-1500 DIP 스위치 (SPC-1500 만) */
         ADDO(266, 1);                                  /* 5.3.29 전체화면 스크린샷 (주사 주파수 밑) */
         ADD(0, 0, T(S_VID_ADJUST), "", 0, 1);           /* 2.12: 밝기·대비·채도·감마 */
         ADDO(45, 1); ADDO(46, 1); ADDO(47, 1); ADDO(48, 1);   /* 밝기·대비·채도·감마 — 설정 표 */
         ADD(1, 49, T(S_VIDEO_RESET), "", 0, 1);
         break;
     case 2:                                             /* 효과 */
-        ADD(0, 0, T(S_EFFECTS), "", 0, 1);
+        {
+            static const char *const eh[MACH_N] = { "효과 - 컴포짓 TV (번짐·잔상·잡음)", "효과 - RGB 모니터 (번짐·스캔라인)", "효과 - 15kHz RGB 모니터 (스캔라인)", "효과 - 15kHz RGB 모니터 (스캔라인)" };
+            ADD(0, 0, eh[mach_id()], "", 0, 1);
+        }
         ADDO(53, D.bpp != 1); ADDO(54, D.bpp != 1); ADDO(55, D.bpp != 1);   /* 3.2.11: openMSX처럼 흐림·잔상·잡음 세기 (32비트 색 화면). 5.2.41 설정 표 */
         ADD(0, 0, T(S_MON_GROUP), "", 0, 1);              /* 3.6.1: 모니터 유형·스캔라인 (스프라이트 아래) */
         ADDSEL(40, 1);
         ADDSLIDE(42, 1);
         break;
     case 3:                                             /* 사운드 */
-        ADD(0, 0, T(S_CHIP_EMU), "", 0, 1);
-        {   /* 3.0: 음원 켜기/끄기 = 믹서 채널 음소거 (장치는 그대로 돌고 소리만). 지금 없는 음원은 흐림. 3.7.0: 음원 표 11종 (+ 기타) */
-            int cc = 0;                                 /* 칩이 많아서 두 칸 (왼쪽 = 종류 2, 오른쪽 = 종류 5) */
-            for (int c = 0; c < MIX_N; c++) if (snd_is_src(c)) {
-                ADD((cc++ & 1) ? 5 : 2, 140 + c, c == MIX_SCC && 0 >= 2 ? "SCC1 (Konami)" : snd_full(c), "", snd_present(c) && !mix_mute[c], snd_present(c));
-                if (c == MIX_SCC && snd_present(MIX_SCC2)) ADD((cc++ & 1) ? 5 : 2, 156, "SCC2 (Konami)", "", !mix_mute[MIX_SCC], 1);   /* SCC 카트리지가 둘이면 SCC1·SCC2 (켜고 끄기는 같이: 믹서 채널은 하나) */
+        {   /* 4기종 모두 소리 칩은 AY-3-8910 하나 (+ 카세트 신호음). 다른 계통의 칩(SCC·FM·MIDI 등)은 보이지 않음 */
+            static const char *const sh[MACH_N] = { "소리 - SPC-1000", "소리 - SPC-1500", "소리 - X1", "소리 - X1 turbo" };
+            static const char *const si[MACH_N] = {
+                "AY-3-8910 3음 + 카세트 신호음 (조이스틱은 PSG 포트 A)",
+                "AY-3-8910 3음 + 카세트 신호음 (조이스틱은 PSG 포트 A)",
+                "AY-3-8910 3음 + 카세트 신호음 (FM 보드는 아직 없음)",
+                "AY-3-8910 3음 + 카세트 신호음 (FM 보드는 아직 없음)" };
+            int mi = mach_id(), cc = 0;
+            ADD(0, 0, sh[mi], "", 0, 1);
+            ADD(4, 0, si[mi], "", 0, 1);
+            for (int k = 0; k < 2; k++) {               /* 켜기/끄기 = 믹서 채널 음소거 (장치는 그대로 돌고 소리만). 두 칸: 왼쪽 = 종류 2, 오른쪽 = 종류 5 */
+                int c = k ? MIX_KBD : MIX_PSG;
+                ADD((cc++ & 1) ? 5 : 2, 140 + c, snd_full(c), "", snd_present(c) && !mix_mute[c], snd_present(c));
             }
         }
-        if (spc_dev(M, MDEV_MIDI_HW)) { ADD(0, 0, T(S_MIDI_INT), "", 0, 1); ADD(2, 116, T(S_MIDI_INT_PORT), "", midi_int, 1); ADD(4, 0, T(S_MIDI_INT_NOTE), "", 0, 1); }   /* GT 내장 MIDI 켜기는 사운드 탭 (마스터님 결정) */
-        ADDO(110, P.audio2 != 0);                       /* 3.3.3 SND3-01 (RAlt+F6) */
-        ADD(1, 0, "48 kHz", snd_stereo && P.audio2 ? T(S_STEREO_ON) : T(S_MONO), 0, 0);
+        if (P.audio2) {
+            ADDO(110, 1);                               /* 3.3.3 SND3-01 (RAlt+F6) */
+            ADD(1, 0, "48 kHz", snd_stereo ? T(S_STEREO_ON) : T(S_MONO), 0, 0);
+        }
         break;
     case 4:                                             /* 4.0.89: 출력 장치 탭 (MIDI 앞) */
         if (P.video_outputs) {                          /* 4.0.91: 화면 출력은 출력 장치 탭으로 옮김 (항상 보임) */
@@ -5298,7 +5350,15 @@ static int props_items(int tab, PropItem *it)
             if (vn <= 1) { ADD(1, 59, T(S_VID_OUT), T(S_VID_NONE), 0, 1); ADD(4, 0, T(S_VID_NOHDMI), "", 0, 1); }   /* 밑에 안 꽂혀 있다고 알림 */
             else { int sel = video_out >= 0 && video_out < vn ? video_out : 0; char v[96]; copy_str(v, sizeof v, ln[sel]); if (sel != act) { str_append(v, sizeof v, "  ("); str_append(v, sizeof v, T(S_VID_OUT_NOTE)); str_append(v, sizeof v, ")"); } ADD(1, 59, T(S_VID_OUT), v, 0, 1); }
         }
-        ADD(0, 0, T(S_BACKEND), "", 0, 1);
+        {   /* 원래 기계가 내던 곳 (실제 기계의 출력 단자) */
+            static const char *const oi[MACH_N] = {
+                "원본 SPC-1000: 컴포짓 비디오(TV) + 본체 스피커 / 카세트 단자",
+                "원본 SPC-1500: RGB 모니터 + 본체 스피커 / 카세트 단자",
+                "원본 X1: 15kHz RGB 모니터(아날로그 RGB) + 본체 스피커",
+                "원본 X1 turbo: 15kHz RGB 모니터(아날로그 RGB) + 본체 스피커" };
+            ADD(0, 0, "이 컴퓨터의 출력으로 옮겨 낼 곳", "", 0, 1);
+            ADD(4, 0, oi[mach_id()], "", 0, 1);
+        }
         ADD(1, 43, T(S_SND_OUT), snd_out_str(audio_out), 0, P.audio_select != 0);
         ADD(2, 44, T(S_AUDIO_RESCAN), "", 0, P.audio_select != 0);
         ADD(1, 0, "HD Audio", snd_status, 0, 0);
