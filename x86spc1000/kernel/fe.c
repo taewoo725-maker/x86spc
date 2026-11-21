@@ -5410,6 +5410,10 @@ static int props_items(int tab, PropItem *it)
         ADD(4, 0, T(S_RESUME2_INFO), "", 0, 1);
         prop_grp = 4;
         ADDO(175, 1);   /* blueMSX의 'FDD 접근 시 가속'처럼 — FDD를 읽고 쓰는 동안 제한 없이 */
+        if (n > 0 && it[n - 1].id == 175) {             /* 기종마다 디스크 이름 */
+            static const char *const da[MACH_N] = { "디스크(SD-725)를 읽고 쓰는 동안 가속", "디스크(SD-1500A)를 읽고 쓰는 동안 가속", "FDD 를 읽고 쓰는 동안 가속", "FDD 를 읽고 쓰는 동안 가속" };
+            copy_str(it[n - 1].text, sizeof it[n - 1].text, da[mach_id()]);
+        }
         prop_grp = 5;
         break;
     }
@@ -5425,7 +5429,7 @@ static int props_items(int tab, PropItem *it)
                 str_append(jt[p], sizeof jt[p], " ");
                 str_append(jt[p], sizeof jt[p], st < 0 ? T(S_PAD_NONE) : nm);
             } else copy_str(jt[p], sizeof jt[p], T(jm ? S_JOY_KEYS : S_JOY_NONE));
-            ADD(1, 20 + p, joy_ports() > 1 ? (p ? "조이스틱 2 (PSG 포트 B)" : "조이스틱 1 (PSG 포트 A)") : "조이스틱", jt[p], 0, 1);
+            ADD(1, 20 + p, joy_ports() > 1 ? (p ? "조이스틱 2 (PSG 포트 B)" : "조이스틱 1 (PSG 포트 A)") : "조이스틱 (PSG 포트 A)", jt[p], 0, 1);
         }
         if (mach_id() >= 2) { ADDSEL(275, 1); ADDO(273, 1); ADDO(274, 1); }   /* X1: 키 입력 모드, 버튼 1·2 바꾸기, 연사 */
         for (int p = 0; p < joy_ports(); p++) {         /* 2.9: 버튼마다 키 */
@@ -5438,6 +5442,14 @@ static int props_items(int tab, PropItem *it)
                 if (joy_cap == id) copy_str(kn, sizeof kn, T(S_JOY_PRESS)); else scan_name(joy_keys[p][k], kn, sizeof kn);
                 ADD(1, id, T(jn[k]), kn, 0, 1);
             }
+        }
+        {   /* 기종마다 단자 설명 */
+            static const char *const jn2[MACH_N] = {
+                "SPC-1000: 조이스틱 단자 1개 (PSG 포트 A, 위·아래·왼쪽·오른쪽·버튼 2개)",
+                "SPC-1500: 조이스틱 단자 1개 (PSG 포트 A). 실제 조이스틱 소프트로는 아직 확인 못 함",
+                "X1: 조이스틱 단자 2개 (PSG 포트 A·B), 패드를 키보드 입력으로 바꾸는 키 모드도 있음",
+                "X1 turbo: 조이스틱 단자 2개 (PSG 포트 A·B), 패드를 키보드 입력으로 바꾸는 키 모드도 있음" };
+            ADD(4, 0, jn2[mach_id()], "", 0, 0);
         }
         ADD(4, 0, T(S_JOY_NOTE), "", 0, 0);
         break;
@@ -5547,6 +5559,18 @@ static void draw_emu_tab(PropItem *it, int n, int selidx, uint32_t X, uint32_t W
 {
     emu_layout(it, n, X, W, top, bottom > top ? bottom - top : 0);
     ui_rframe(emu_top_x, emu_top_y, emu_top_w, emu_top_h, 8 * S, C_LINE, C_HEAD);
+    {   /* 위 카드 오른쪽: 이 기종의 하드웨어 요약 (코드로 확인한 것만) */
+        static const char *const hw[MACH_N][4] = {
+            { "CPU    Z80A 4 MHz · RAM 64 KB", "화면    MC6847 (256x192, 글자·그래픽)", "소리    AY-3-8910 3음 · 카세트 신호음", "저장    카세트(CMT) · 디스크 SD-725 · VDP-UNIT 꽂기" },
+            { "CPU    Z80A 4 MHz · RAM 64 KB", "화면    MC6845 (640x400/200, 40·80열, 한글)", "소리    AY-3-8910 3음 · 카세트 신호음", "저장    카세트(CMT) · 디스크 SD-1500A · DIP 스위치" },
+            { "CPU    Z80A 4 MHz · RAM 64 KB", "화면    CRTC (글자 40·80열 + 그래픽 3면 + PCG)", "소리    AY-3-8910 3음 · 카세트 신호음", "저장    5인치 FDD 2대 · 데이터 레코더(CMT) · 보조 CPU" },
+            { "CPU    Z80A 4 MHz · RAM 64 KB + 확장 RAM", "화면    CRTC (400줄·한자 VRAM·고속 PCG)", "소리    AY-3-8910 3음 · 카세트 신호음", "저장    5인치 FDD 2대 · CMT · SASI 하드 · CTC·DMA" } };
+        int mi = mach_id_of(machine_name);
+        uint32_t tx = emu_top_x + emu_top_w / 2 + 14 * S, tw2 = emu_top_x + emu_top_w - tx - 10 * S;
+        uint32_t ly = emu_top_y + 6 * S, step = (emu_top_h > 12 * S ? (emu_top_h - 12 * S) / 4 : SLH + 2 * S);
+        if (step < SLH + 2 * S) step = SLH + 2 * S;
+        for (int k = 0; k < 4 && ly + SLH <= emu_top_y + emu_top_h; k++, ly += step) small_ell(tx, ly, hw[mi][k], C_MUTED, 0xFF, tw2);
+    }
     ui_section(X + 6 * S, emu_spd_y, W - 12 * S, T(S_GRP_SPEED));
     static const StrId ct[2] = { S_GRP_STATE, S_GRP_FUNC };
     for (int c = 0; c < 2; c++) {
