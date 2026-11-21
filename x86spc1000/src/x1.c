@@ -12,22 +12,27 @@
 #include <string.h>
 
 /* ------------------------------------------------------------------ 인터럽트 (보조 CPU 키보드 > CTC 0~3) */
-static const uint8_t irq_bit[6] = { 0x01, 0x02, 0x04, 0x08, 0x10, 0x20 };
+/* 원 번호: 0 키보드, 1~4 CTC(본체) 0~3, 5 DMA, 6~9 CTC(FM 보드 CZ-8BS1) 0~3. 우선순위(MAME x1turbo_daisy): 키보드 > FM CTC > 본체 CTC > DMA */
+static const uint16_t irq_bit[10] = { 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x100, 0x200 };
+static const uint8_t irq_order[10] = { 0, 6, 7, 8, 9, 1, 2, 3, 4, 5 };
+static int ctc_src(int ch) { return ch < 4 ? 1 + ch : 6 + (ch - 4); }
 
 static void irq_update(X1 *x)
 {
     if (x->irq_cur >= 0 && !x->cpu.int_line) {              /* 수락됨: 그 원의 요청을 지움 */
-        x->irq_pend &= (uint8_t)~irq_bit[x->irq_cur];
+        x->irq_pend &= (uint16_t)~irq_bit[x->irq_cur];
         x->irq_cur = -1;
     }
     /* 아직 수락 전이면 다시 계산: 실제 Z80 은 수락(INTA) 순간에 벡터를 받으므로, 요청이 올라온 뒤 CTC 벡터·제어가 바뀌면 그 값을 따라야 한다.
        (x1tdemo: DI 중 CTC 벡터를 0→08 로 바꿨는데 예전 벡터 00 으로 수락돼 빈 RETI 로 가고 인터럽트가 영영 꺼짐) */
     if (x->cpu.int_line && x->irq_cur < 0) return;          /* 이 모듈이 올린 요청이 아님 */
     if (x->cpu.int_line && !x->irq_pend) { z80_set_int(&x->cpu, 0); x->irq_cur = -1; return; }   /* 수락 전에 요청이 사라짐 */
-    for (int s = 0; s < 6; s++) {
+    for (int k = 0; k < 10; k++) {
+        int s = irq_order[k];
         if (!(x->irq_pend & irq_bit[s])) continue;
         if (s == 0) x->cpu.int_vec = x->key_vec;
         else if (s <= 4) x->cpu.int_vec = (uint8_t)((x->ctc_vec & 0xF8) | ((s - 1) << 1));
+        else if (s >= 6) x->cpu.int_vec = (uint8_t)((x->ctcy_vec & 0xF8) | ((s - 6) << 1));
         else x->cpu.int_vec = x->dma.int_sav ? (uint8_t)((x->dma.vec & 0xF9) | 0x04) : x->dma.vec;     /* 상태가 벡터를 바꿈: 블록 끝 = bit2:1 = 10 */
         x->irq_cur = s;
         z80_set_int(&x->cpu, 1);
@@ -49,16 +54,17 @@ static void ctc_trigger(X1 *x, int ch)
         c->wait_trg = 0; c->run = 1; c->pre = 0;
     }
 }
-static void ctc_pulse(X1 *x, int ch)                        /* 채널의 0 도달 */
+static void ctc_pulse(X1 *x, int ch)                        /* 채널의 0 도달 (ch 0~3 본체 CTC, 4~7 FM 보드 CTC) */
 {
-    if (x->ctc[ch].ctrl & 0x80) x->irq_pend |= irq_bit[1 + ch];
+    if (x->ctc[ch].ctrl & 0x80) x->irq_pend |= irq_bit[ctc_src(ch)];
+    if (ch >= 4) { if (ch == 4) ctc_trigger(x, 7); return; }    /* FM 보드 CTC: ZC0 → CH3 만 (MAME x1turbo) */
     if (ch == 0) ctc_trigger(x, 3);
     else if (ch == 1) ctc_trigger(x, 1);
     else if (ch == 2) ctc_trigger(x, 2);
 }
 static void ctc_advance(X1 *x, int cycles)
 {
-    for (int ch = 0; ch < 4; ch++) {
+    for (int ch = 0; ch < 8; ch++) {
         X1Ctc *c = &x->ctc[ch];
         if (!c->run || (c->ctrl & 0x40)) continue;
         uint32_t period = (c->ctrl & 0x20) ? 256u : 16u;
@@ -85,12 +91,49 @@ static void ctc_write(X1 *x, int ch, uint8_t v)
         c->ctrl = v;
         if (v & 2) { c->run = 0; c->wait_trg = 0; }
         c->wait_tc = (v & 4) ? 1 : 0;
-        if (!(v & 0x80)) x->irq_pend &= (uint8_t)~irq_bit[1 + ch];
-    } else if (ch == 0) {
-        x->ctc_vec = v & 0xF8;                              /* 인터럽트 벡터 (채널 0 으로만) */
+        if (!(v & 0x80)) x->irq_pend &= (uint16_t)~irq_bit[ctc_src(ch)];
+    } else if ((ch & 3) == 0) {
+        if (ch == 0) x->ctc_vec = v & 0xF8;                 /* 인터럽트 벡터 (채널 0 으로만) */
+        else x->ctcy_vec = v & 0xF8;                        /* FM 보드 CTC 의 벡터 */
     }
 }
 static uint8_t ctc_read(X1 *x, int ch) { return (uint8_t)x->ctc[ch].cnt; }
+
+/* ------------------------------------------------------------------ FM 보드 (turbo): YM2151 = Nuked OPM, CPU 클럭마다 한 클럭 */
+static void fm_init(X1 *x)                                  /* 첫 접근 때 켬 (FM 을 안 쓰는 게임은 비용 없음) */
+{
+    if (x->fm_on) return;
+    OPM_Reset(&x->opm, 0);
+    x->fm_on = 1; x->fm_clk = 0; x->fm_n = 0;
+}
+static void fm_advance(X1 *x, int cycles)
+{
+    int32_t o[2];
+    for (int i = 0; i < cycles; i++) {
+        OPM_Clock(&x->opm, o, 0, 0, 0);
+        if (++x->fm_clk >= 64) {                            /* 64 클럭 = 샘플 하나 (4 MHz / 64 = 62.5 kHz) */
+            x->fm_clk = 0;
+            if (x->fm_n < X1_FM_BUF) { x->fm_l[x->fm_n] = o[0]; x->fm_r[x->fm_n] = o[1]; x->fm_n++; }
+        }
+    }
+}
+int x1_fm_render(X1 *x, int n, int32_t *l, int32_t *r, int gain)
+{
+    if (!x->fm_on) return 0;
+    int m = x->fm_n;
+    for (int j = 0; j < n && m > 0; j++) {                  /* 62.5 kHz → 프런트엔드 샘플 수: 구간 평균 */
+        int a = (int)((int64_t)j * m / n), b = (int)((int64_t)(j + 1) * m / n);
+        if (b <= a) b = a + 1 > m ? m : a + 1;
+        if (a >= m) a = m - 1;
+        int64_t sl = 0, sr = 0;
+        for (int k = a; k < b; k++) { sl += x->fm_l[k]; sr += x->fm_r[k]; }
+        int cnt = b - a > 0 ? b - a : 1;
+        l[j] += (int32_t)(sl / cnt * gain / 256);
+        r[j] += (int32_t)(sr / cnt * gain / 256);
+    }
+    x->fm_n = 0;
+    return 1;
+}
 
 /* ------------------------------------------------------------------ 보조 CPU (포트 1900) */
 static void cmt_command(X1 *x, uint8_t cmd)
@@ -555,10 +598,10 @@ static void dma_write(X1 *x, uint8_t b)
         case 0x83: d->enabled = 0; break;                    /* DMA 끔 */
         case 0x87: d->enabled = 1; break;                    /* DMA 켬 */
         case 0xCF: d->a_cur = d->a_addr; d->b_cur = d->b_addr; d->cnt = 0; break;   /* LOAD (바이트 카운터를 0 으로) */
-        case 0xC3: d->enabled = 0; x->irq_pend &= (uint8_t)~irq_bit[5]; break;   /* 리셋 (인터럽트 대기도 지움) */
+        case 0xC3: d->enabled = 0; x->irq_pend &= (uint16_t)~irq_bit[5]; break;   /* 리셋 (인터럽트 대기도 지움) */
         case 0xAB: d->int_en = 1; break;                     /* 인터럽트 허용 (WR3 D5 가 아니라 이 명령으로 켜는 게임: skugyokd 등) */
-        case 0xAF: d->int_en = 0; x->irq_pend &= (uint8_t)~irq_bit[5]; break;    /* 인터럽트 금지 */
-        case 0x8B: x->irq_pend &= (uint8_t)~irq_bit[5]; break;   /* 상태 바이트 재초기화: 인터럽트 대기를 지움 (turbo IPL 은 DI 로 DMA 를 쓰고 이걸로 정리) */
+        case 0xAF: d->int_en = 0; x->irq_pend &= (uint16_t)~irq_bit[5]; break;    /* 인터럽트 금지 */
+        case 0x8B: x->irq_pend &= (uint16_t)~irq_bit[5]; break;   /* 상태 바이트 재초기화: 인터럽트 대기를 지움 (turbo IPL 은 DI 로 DMA 를 쓰고 이걸로 정리) */
         case 0xBB: d->follow[d->nfollow++] = DF_READMASK; break;   /* 읽기 마스크 지정: 다음 바이트가 마스크 (레지스터가 아님) */
         case 0xD3: break;                                    /* 계속 */
         default: break;
@@ -748,6 +791,15 @@ static uint8_t io_read_normal(X1 *x, uint16_t port)
     if ((port & 0xFFF8) == 0x0FF8) return fdc_read(x, port & 7);
     if (port >= 0x2000) return vram_read(x, port);
     switch (port >> 8) {
+    case 0x07:                                               /* turbo FM 보드: 0700·0701 YM2151, 0704~0707 CTC (MAME x1turbo) */
+        if (x->model != X1_MODEL_TURBO) return 0;
+        if ((port & 0xFE) == 0x00) {
+            fm_init(x);
+            uint8_t v = OPM_Read(&x->opm, port & 1);
+            return (port & 1) ? v : (uint8_t)((v & 0x7F) | 0x80);   /* 0700 읽기: bit7 = "OPM 소리 설정" DIP (MAME 기본 1) */
+        }
+        if ((port & 0xFC) == 0x04) return ctc_read(x, 4 + (port & 3));
+        return 0;
     case 0x0B: return x->model == X1_MODEL_TURBO ? (uint8_t)(x->ex_bank & 0x3F) : 0;
     case 0x0E:
         if (port == 0x0E03) {                                /* ROM 카드 읽기 (MAME rom_r) */
@@ -782,6 +834,11 @@ static void io_write_normal(X1 *x, uint16_t port, uint8_t v)
     if ((port & 0xFFF8) == 0x0FF8) { fdc_write(x, port & 7, v); return; }
     if (port >= 0x2000) { vram_write(x, port, v); return; }
     switch (port >> 8) {
+    case 0x07:
+        if (x->model != X1_MODEL_TURBO) break;
+        if ((port & 0xFE) == 0x00) { fm_init(x); OPM_Write(&x->opm, port & 1, v); }
+        else if ((port & 0xFC) == 0x04) ctc_write(x, 4 + (port & 3), v);
+        break;
     case 0x0B: if (x->model == X1_MODEL_TURBO) x->ex_bank = v & 0x3F; break;      /* BMCS(bit4, 0 = 확장 뱅크 사용)·BMNO(bit0~3) */
     case 0x0E:
         if (port >= 0x0E00 && port <= 0x0E02) x->cart_idx[port - 0x0E00] = v;     /* ROM 카드 주소 (MAME rom_w) */
@@ -1017,7 +1074,7 @@ void x1_reset(X1 *x)
     x->key_vec = 0; x->key_code = 0; x->key_mod = 0; memset(x->gamekey, 0, sizeof x->gamekey);
     x->cmt_cmd = 0; x->cmt_test = 0; x->cmt_motor = 0; x->tape_in = 0; x->tape_acc = 0;
     memset(&x->dma, 0, sizeof x->dma);
-    memset(x->ctc, 0, sizeof x->ctc); x->ctc_vec = 0; x->irq_pend = 0; x->irq_cur = -1;
+    memset(x->ctc, 0, sizeof x->ctc); x->ctc_vec = 0; x->ctcy_vec = 0; x->irq_pend = 0; x->irq_cur = -1; x->fm_on = 0;
     x->fdc_trk = x->fdc_sec = x->fdc_cmd = x->fdc_data = x->fdc_stat = x->fdc_drv = x->fdc_side = x->fdc_motor = 0;
     memset(x->fdc_cyl, 0, sizeof x->fdc_cyl); x->fdc_n = x->fdc_i = x->fdc_mode = x->fdc_multi = 0; x->fdc_idx = 0; x->fdc_dir = 1; x->fdc_last = 0; x->fdc_busy_until = 0;
     x->frame_count = 0; x->frame_pos = 0;
@@ -1049,6 +1106,7 @@ int x1_step(X1 *x)
     int c = z80_step(&x->cpu);
     x->frame_pos += (uint32_t)c;
     ctc_advance(x, c);
+    if (x->fm_on) fm_advance(x, c);
     tape_advance(x, c);
     if (x->dma.enabled) dma_run(x);
     if (x->frame_pos >= x->frame_len) { x->frame_pos -= x->frame_len; x->frame_count++; }

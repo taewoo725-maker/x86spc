@@ -19,8 +19,11 @@
 
 #include "psg.h"
 #include "z80.h"
+#include "../third_party/nuked-opm/opm.h"
 
+#define X1_FM_BUF 2048                         /* 한 프레임에 OPM 샘플은 약 1050개(4 MHz / 64 / 60 Hz). 넉넉히 */
 #define X1_CPU_HZ 4000000u
+/* YM2151 클럭 = CPU 클럭(4 MHz) 고정: CPU T-state 하나에 OPM 클럭 하나. MAME 는 MAIN_CLOCK/8 = 2 MHz 로 적었으나 CZ-8BS1 은 CPU 와 같은 4 MHz 로 알고 있어 4 MHz 로 함 (확인 못 함 — 음 높이가 한 옥타브 다르면 이것) */
 #define X1_LINES 262
 #define X1_FRAME_CYCLES 66667u                 /* CRTC 가 아직 안 정해졌을 때의 기본 프레임 (4 MHz / 60 Hz) */
 
@@ -96,9 +99,9 @@ typedef struct X1 {
     X1Dma dma;
 
     /* Z80 CTC */
-    X1Ctc ctc[4];
-    uint8_t ctc_vec;
-    uint8_t irq_pend;                          /* 대기 중 인터럽트 원: bit0 키보드, bit1~4 CTC 0~3, bit5 DMA (turbo) */
+    X1Ctc ctc[8];                              /* 0~3 본체 CTC (1FA0~), 4~7 FM 보드(CZ-8BS1) CTC (0704~0707, turbo) */
+    uint8_t ctc_vec, ctcy_vec;                 /* 본체·FM 보드 CTC 의 인터럽트 벡터 */
+    uint16_t irq_pend;                        /* 대기 중 인터럽트 원: bit0 키보드, bit1~4 CTC 0~3, bit5 DMA (turbo) */
     int irq_cur;                               /* 지금 /INT 를 올린 원 번호 (-1 = 없음) */
 
     /* MB8877 */
@@ -127,6 +130,9 @@ typedef struct X1 {
     /* ---- ROM·시험 훅 (상태 저장에 넣지 않음) ---- */
     uint8_t exram[15][65536];                 /* turbo 확장 RAM 뱅크 1~15 (상태 저장에 넣지 않음) */
     const uint8_t *cart; uint32_t cart_len;    /* ROM 카드 내용 (프런트엔드 버퍼, 0 = 없음). 상태 저장에 넣지 않음 */
+    /* turbo FM 보드(CZ-8BS1, YM2151 = Nuked OPM): I/O 0700·0701 + 두 번째 CTC 0704~0707. 첫 접근 때 켜짐(fm_on), 그 뒤 CPU T-state 마다 한 클럭씩(OPM_CLOCK_HZ = CPU 와 같은 4 MHz). 상태 저장에 넣지 않음 */
+    opm_t opm; uint8_t fm_on; uint32_t fm_clk; int fm_n;
+    int32_t fm_l[X1_FM_BUF], fm_r[X1_FM_BUF];  /* 이번 프레임에 나온 OPM 샘플(62.5 kHz) — x1_fm_render 가 프런트엔드 샘플 수로 줄여서 가져감 */
     uint8_t ipl[0x8000];                     /* ipl.rom (4 KB 를 앞에, 나머지 0xFF) */
     uint8_t ank8[0x800], ank16[0x1000];        /* ank8.rom (256 x 8), ank16.rom (256 x 16) */
     int roms_loaded;                           /* 비트: 1 ipl, 2 ank8, 4 ank16, 8 = IPL 이 32 KB (turbo) */
@@ -154,6 +160,9 @@ int  x1_load_rom(X1 *x, int which, const uint8_t *data, size_t size);
 /* ROM 카드 (MAME x1_cart 와 같은 읽기 방식): I/O 0E00·0E01·0E02 에 24 비트 주소를 쓰고 0E03 을 읽으면 그 바이트. 카드가 없으면 0 (MAME).
  * 카드 범위를 넘으면 FF (MAME generic_slot 가정 — 규격 확인 못 함). data 는 호출한 쪽 버퍼를 그대로 씀, 0 = 빼기 */
 void x1_cart_insert(X1 *x, const uint8_t *data, uint32_t len);
+/* FM 보드(turbo): 이번 프레임에 나온 OPM 샘플(62.5 kHz 스테레오)을 n 개로 줄여(구간 평균) l·r 에 더한다 (gain = 256 이 1배). 켜지지 않았으면 0 을 돌려주고 아무것도 안 함.
+ * 부르고 나면 쌓인 샘플은 비워진다 — 프레임마다 한 번 */
+int  x1_fm_render(X1 *x, int n, int32_t *l, int32_t *r, int gain);
 int  x1_step(X1 *x);                           /* 명령 1개 + 장치 진행. 소요 T-state */
 void x1_run_frame(X1 *x);                     /* CRTC 한 프레임(수직 한 바퀴)만큼 */
 void x1_run_cycles(X1 *x, uint32_t cycles);    /* T-state 만큼 (프런트엔드 박자: 한 프레임 = 66,667 → 소리 800 샘플) */

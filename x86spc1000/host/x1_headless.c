@@ -95,7 +95,7 @@ static void dump_text(const X1 *x)
 int main(int argc, char **argv)
 {
     int dipv = -1; uint8_t *hdbuf[2] = { 0, 0 }; size_t hdlen[2] = { 0, 0 }; const char *hdsave = 0;
-    const char *cartp = 0;
+    const char *cartp = 0, *fmwavp = 0;
     const char *ipl = 0, *ank8 = 0, *ank16 = 0, *kdir = 0, *hdp[2] = { 0, 0 }, *da = 0, *db = 0, *ppm = 0, *tape = 0;
     int frames = 300, turbo = 0, tapeinv = 0, pcwatch = -1, romentry = 0, trace_n = 0, pcsample = 0, nopcatch = 0, shots[16], nshots = 0; unsigned dump_a = 0, dump_n = 0;
     struct { int code, frame, hold; } keys[512]; int nkeys = 0;
@@ -116,6 +116,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--fdc")) fdc_only = 1;
         else if (!strcmp(argv[i], "--iohi") && i + 1 < argc) { if (sscanf(argv[++i], "%x-%x", &io_hlo, &io_hhi) < 2) io_hhi = io_hlo; }
         else if (!strcmp(argv[i], "--turbo")) turbo = 1;
+        else if (!strcmp(argv[i], "--fmwav") && i + 1 < argc) fmwavp = argv[++i];                /* turbo FM(YM2151) 소리를 WAV 로 저장하고 요약 출력 */
         else if (!strcmp(argv[i], "--cart") && i + 1 < argc) cartp = argv[++i];                 /* ROM 카드 (I/O 0E00~0E03) */
         else if (!strcmp(argv[i], "--tape") && i + 1 < argc) tape = argv[++i];
         else if (!strcmp(argv[i], "--tapeinv")) tapeinv = 1;
@@ -160,7 +161,13 @@ int main(int argc, char **argv)
        if (!b || !x1_tape_insert(&x, b, (uint32_t)n)) { fprintf(stderr, "tape 형식 오류\n"); return 1; } }
     x.on_io = on_io; x.on_io_user = &x;
     x1_reset(&x);
+    static int16_t *fmw; static size_t fmw_n, fmw_cap;          /* --fmwav: turbo FM(YM2151) 소리를 모아 WAV 로 (62.5 kHz 스테레오) */
     for (int f = 0; f < frames; f++) {
+        if (fmwavp && x.fm_on && x.fm_n) {
+            if (fmw_n + (size_t)x.fm_n * 2 > fmw_cap) { fmw_cap = (fmw_cap + (size_t)x.fm_n * 2) * 2; fmw = realloc(fmw, fmw_cap * sizeof *fmw); }
+            for (int i = 0; i < x.fm_n; i++) { int32_t a = x.fm_l[i] * 2, b = x.fm_r[i] * 2; fmw[fmw_n++] = (int16_t)(a > 32767 ? 32767 : a < -32768 ? -32768 : a); fmw[fmw_n++] = (int16_t)(b > 32767 ? 32767 : b < -32768 ? -32768 : b); }
+            x.fm_n = 0;
+        }
         for (int q = 0; q < nshots && ppm; q++) if (f == shots[q]) {
             static uint32_t sfb[X1_FB_W * X1_FB_H]; char nm[600];
             snprintf(nm, sizeof nm, "%s.%d.ppm", ppm, f);
@@ -217,6 +224,18 @@ int main(int argc, char **argv)
             printf("K%02d:", r);
             for (int c = 0; c < cols && c < 40; c++) { int a = (start + r * cols + c) & 0x7FF; printf(" %02X%02X%02X", x.avram[a], x.kvram[a], x.tvram[a]); }
             printf("\n");
+        }
+    }
+    if (fmwavp) {                                               /* FM 소리 요약 + WAV */
+        int pk = 0; for (size_t i = 0; i < fmw_n; i++) { int v = fmw[i] < 0 ? -fmw[i] : fmw[i]; if (v > pk) pk = v; }
+        printf("FM: 접근 %s, 샘플 %zu, 최대 진폭 %d\n", x.fm_on ? "있음" : "없음", fmw_n / 2, pk);
+        if (fmw_n) {
+            FILE *w = fopen(fmwavp, "wb");
+            if (w) {
+                uint32_t dl = (uint32_t)(fmw_n * 2), sr = 62500, br = sr * 4, rl = 36 + dl; uint16_t one = 1, two = 2, bits = 16, blk = 4, fmt = 16;
+                fwrite("RIFF", 1, 4, w); fwrite(&rl, 4, 1, w); fwrite("WAVEfmt ", 1, 8, w); { uint32_t fl = 16; fwrite(&fl, 4, 1, w); } fwrite(&one, 2, 1, w); fwrite(&two, 2, 1, w);
+                fwrite(&sr, 4, 1, w); fwrite(&br, 4, 1, w); fwrite(&blk, 2, 1, w); fwrite(&bits, 2, 1, w); (void)fmt; fwrite("data", 1, 4, w); fwrite(&dl, 4, 1, w); fwrite(fmw, 2, fmw_n, w); fclose(w);
+            }
         }
     }
     if (dump_n) {

@@ -338,6 +338,7 @@ void x1b_run_frame(SpcFront *m)
         if (p < -100) p = -100;
         int gl = 256 * (100 - (p > 0 ? p : 0)) / 100, gr = 256 * (100 + (p < 0 ? p : 0)) / 100;
         uint32_t peak = 0;
+        int fm_seen = 0;
         for (int i = 0; i < n; i++) {
             int32_t v = g_x1.psg.buf[i] * 1196 / 1000;
             int32_t l = v * gl >> 8, r = v * gr >> 8;
@@ -347,11 +348,26 @@ void x1b_run_frame(SpcFront *m)
             uint32_t a = (uint32_t)(v < 0 ? -v : v);
             if (a > peak) peak = a;
         }
+        if (g_x1.fm_on && n > 0) {                                /* turbo FM 보드 (YM2151): 스테레오 그대로 더함, 소리 크기는 PSG 칸의 음량을 따름 */
+            static int32_t fl[PSG_FRAME_MAX], fr[PSG_FRAME_MAX];
+            memset(fl, 0, (size_t)n * sizeof fl[0]); memset(fr, 0, (size_t)n * sizeof fr[0]);
+            int vol = m->ch_vol[SPC_CH_PSG]; if (vol < 0) vol = 0; if (vol > 200) vol = 200;
+            x1_fm_render(&g_x1, n, fl, fr, 2 * 256 * vol / 100);     /* OPM 출력은 ±8176 정도 → 2배 */
+            for (int i = 0; i < n; i++) {
+                int32_t l = m->out_l[i] + fl[i], r = m->out_r[i] + fr[i], v = m->psg.buf[i] + (fl[i] + fr[i]) / 2;
+                m->out_l[i] = (int16_t)(l > 32767 ? 32767 : l < -32768 ? -32768 : l);
+                m->out_r[i] = (int16_t)(r > 32767 ? 32767 : r < -32768 ? -32768 : r);
+                m->psg.buf[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+                uint32_t a = (uint32_t)((fl[i] < 0 ? -fl[i] : fl[i]) > (fr[i] < 0 ? -fr[i] : fr[i]) ? (fl[i] < 0 ? -fl[i] : fl[i]) : (fr[i] < 0 ? -fr[i] : fr[i]));
+                if (a > peak) peak = a;
+                fm_seen = 1;
+            }
+        }
         m->psg.buf_n = n;
         for (int c = 0; c < SPC_CH_N; c++) m->lvl[c] = 0;
         m->psg.tone_seen = 0;
-        if (g_x1.psg.tone_seen) { m->lvl[SPC_CH_PSG] = (uint16_t)(peak > 65535 ? 65535 : peak); m->psg.tone_seen = 1; }
-        m->chip_act = g_x1.psg.tone_seen ? 1 : 0;
+        if (g_x1.psg.tone_seen || (fm_seen && peak > 64)) { m->lvl[SPC_CH_PSG] = (uint16_t)(peak > 65535 ? 65535 : peak); m->psg.tone_seen = 1; }
+        m->chip_act = (g_x1.psg.tone_seen || (fm_seen && peak > 64)) ? 1 : 0;
         g_x1.psg.tone_seen = 0;
     }
     for (int l = 0; l < 13; l++) m->kbd_row_reads[l]++;          /* X1 은 키를 서브 CPU 가 읽으므로 "그 행을 읽었다" 를 프레임마다 센다 → 최소 눌림 프레임이 지나면 바로 뗌 (전에는 읽음이 0 이라 20프레임 동안 눌려 글자가 반복됐음) */

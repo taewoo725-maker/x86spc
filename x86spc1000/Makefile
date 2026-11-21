@@ -3,7 +3,7 @@
 # MSX1 에뮬레이터 - 호스트 빌드 (설계서 §11 2~6단계)
 CC      ?= gcc
 CFLAGS  ?= -O2 -std=c11 -Wall -Wextra
-CORE    = src/z80.c src/spc.c src/spcfdd.c src/spcvdp.c src/spcwav.c src/mc6847.c src/spcbridge.c src/spcbridge15.c src/spc1500.c src/spc1500vid.c src/x1.c src/x1vid.c src/x1bridge.c src/d88.c src/vdp.c src/psg.c src/spcfront.c src/spcstate.c src/vsrc.c src/media.c src/status.c host/spc_host.c kernel/font_t9.c kernel/cp949_tab.c
+CORE    = src/z80.c src/spc.c src/spcfdd.c src/spcvdp.c src/spcwav.c src/mc6847.c src/spcbridge.c src/spcbridge15.c src/spc1500.c src/spc1500vid.c src/x1.c third_party/nuked-opm/opm.c src/x1vid.c src/x1bridge.c src/d88.c src/vdp.c src/psg.c src/spcfront.c src/spcstate.c src/vsrc.c src/media.c src/status.c host/spc_host.c kernel/font_t9.c kernel/cp949_tab.c
 # 저장소에는 DPC-200 롬이 없음 — 개인 시험 롬(tests/regress/local/machines/dpc200)이 있으면 그것으로
 PROFILE ?= $(if $(wildcard machines/DPC-200/200bios.rom),machines/DPC-200,$(if $(wildcard tests/regress/local/machines/dpc200/200bios.rom),tests/regress/local/machines/dpc200,machines/DPC-200))
 IMGPROFILE ?= machines/SPC-1000
@@ -61,26 +61,29 @@ build/spc15run: src/z80.c src/spc1500.c src/spcfdd.c src/spc1500vid.c src/spc150
 	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/spc1500.c src/spcfdd.c src/spc1500vid.c src/spc1500key.c src/psg.c host/spc1500_headless.c
 
 # X1 / X1 turbo 헤드리스 부팅 시험기 (docs/10): ./build/x1run --ipl ipl.rom [--disk a.d88] [--frames N] [--turbo]
-build/x1rec: src/z80.c src/x1.c src/x1vid.c src/psg.c host/x1_rectest.c src/x1.h | build
-	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/x1.c src/x1vid.c src/psg.c host/x1_rectest.c
-build/x1reset: src/z80.c src/x1.c src/x1vid.c src/psg.c host/x1_resettest.c src/x1.h | build
-	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/x1.c src/x1vid.c src/psg.c host/x1_resettest.c
-build/x1fdc: src/z80.c src/x1.c src/x1vid.c src/psg.c host/x1_fdctest.c src/x1.h | build
-	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/x1.c src/x1vid.c src/psg.c host/x1_fdctest.c
-build/x1cmt: src/z80.c src/x1.c src/x1vid.c src/psg.c host/x1_cmttest.c src/x1.h | build
-	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/x1.c src/x1vid.c src/psg.c host/x1_cmttest.c
+build/x1rec: src/z80.c src/x1.c third_party/nuked-opm/opm.c src/x1vid.c src/psg.c host/x1_rectest.c src/x1.h | build
+	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/x1.c third_party/nuked-opm/opm.c src/x1vid.c src/psg.c host/x1_rectest.c
+build/x1reset: src/z80.c src/x1.c third_party/nuked-opm/opm.c src/x1vid.c src/psg.c host/x1_resettest.c src/x1.h | build
+	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/x1.c third_party/nuked-opm/opm.c src/x1vid.c src/psg.c host/x1_resettest.c
+build/x1fdc: src/z80.c src/x1.c third_party/nuked-opm/opm.c src/x1vid.c src/psg.c host/x1_fdctest.c src/x1.h | build
+	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/x1.c third_party/nuked-opm/opm.c src/x1vid.c src/psg.c host/x1_fdctest.c
+build/x1cmt: src/z80.c src/x1.c third_party/nuked-opm/opm.c src/x1vid.c src/psg.c host/x1_cmttest.c src/x1.h | build
+	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/x1.c third_party/nuked-opm/opm.c src/x1vid.c src/psg.c host/x1_cmttest.c
 
-build/x1cart: src/z80.c src/x1.c src/x1vid.c src/psg.c host/x1_carttest.c src/x1.h | build
-	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/x1.c src/x1vid.c src/psg.c host/x1_carttest.c
+build/x1fm: src/z80.c src/x1.c third_party/nuked-opm/opm.c src/x1vid.c src/psg.c host/x1_fmtest.c src/x1.h | build
+	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/x1.c third_party/nuked-opm/opm.c src/x1vid.c src/psg.c host/x1_fmtest.c
 
-build/x1psg: src/z80.c src/x1.c src/x1vid.c src/psg.c host/x1_psgtest.c src/x1.h | build
-	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/x1.c src/x1vid.c src/psg.c host/x1_psgtest.c
+build/x1cart:src/z80.c src/x1.c third_party/nuked-opm/opm.c src/x1vid.c src/psg.c host/x1_carttest.c src/x1.h | build
+	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/x1.c third_party/nuked-opm/opm.c src/x1vid.c src/psg.c host/x1_carttest.c
 
-build/x1sasi: src/z80.c src/x1.c src/x1vid.c src/psg.c host/x1_sasitest.c src/x1.h | build
-	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/x1.c src/x1vid.c src/psg.c host/x1_sasitest.c
+build/x1psg: src/z80.c src/x1.c third_party/nuked-opm/opm.c src/x1vid.c src/psg.c host/x1_psgtest.c src/x1.h | build
+	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/x1.c third_party/nuked-opm/opm.c src/x1vid.c src/psg.c host/x1_psgtest.c
 
-build/x1run: src/z80.c src/x1.c src/x1vid.c src/psg.c host/x1_headless.c src/x1.h src/x1vid.h src/psg.h src/z80.h | build
-	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/x1.c src/x1vid.c src/psg.c host/x1_headless.c
+build/x1sasi: src/z80.c src/x1.c third_party/nuked-opm/opm.c src/x1vid.c src/psg.c host/x1_sasitest.c src/x1.h | build
+	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/x1.c third_party/nuked-opm/opm.c src/x1vid.c src/psg.c host/x1_sasitest.c
+
+build/x1run: src/z80.c src/x1.c third_party/nuked-opm/opm.c src/x1vid.c src/psg.c host/x1_headless.c src/x1.h src/x1vid.h src/psg.h src/z80.h | build
+	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/x1.c third_party/nuked-opm/opm.c src/x1vid.c src/psg.c host/x1_headless.c
 
 # SPC-1500 키 매트릭스 스캔 (BASIC 프롬프트에서 모든 키를 눌러 봄, ROM 필요)
 build/spc15key: src/z80.c src/spc1500.c src/spcfdd.c src/psg.c host/spc1500_keyscan.c src/spc1500.h | build
@@ -208,7 +211,7 @@ tests/zex/zexdoc.com tests/zex/zexall.com:
 
 # 빠른 시험: 타이밍 단위 시험 + DPC-200 BASIC 부팅 확인
 # x86spc 시험 묶음 (SPC-1000 전용). 예전 MSX 시험은 removed_stage*/ 에 옮겼거나 이 Makefile 의 개별 대상으로만 남음(대부분 더는 빌드되지 않음)
-test: build/x1cart build/x1rec build/x1cmt build/x1reset build/x1fdc build/x1psg build/x1sasi build/sttest build/spcjoy build/spcvdp build/spcwav build/spctapesnd build/spcfdd build/spcfddw build/fehost_asan build/spc15run build/spc15vid build/spc15keytest build/spcfddmixed
+test: build/x1fm build/x1cart build/x1rec build/x1cmt build/x1reset build/x1fdc build/x1psg build/x1sasi build/sttest build/spcjoy build/spcvdp build/spcwav build/spctapesnd build/spcfdd build/spcfddw build/fehost_asan build/spc15run build/spc15vid build/spc15keytest build/spcfddmixed
 	./build/spcfddmixed | tail -1                 # FDC 혼합 섹터(D88 직접 모드)
 	@python3 tests/x1rules_test.py | tail -1      # X1 변환기 패치 규칙 엔진
 	@bash tests/spc1500_boot_test.sh             # SPC-1500: ROM 이 있으면 헤드리스 부팅 → R 키 → BASIC 명령 실행까지
@@ -221,6 +224,7 @@ test: build/x1cart build/x1rec build/x1cmt build/x1reset build/x1fdc build/x1psg
 	./build/x1rec | tail -1
 	./build/x1cmt | tail -1
 	./build/x1cart | tail -1                      # X1 ROM 카드 (I/O 0E00~0E03, MAME 방식)
+	./build/x1fm | tail -1                        # X1 turbo FM 보드 (YM2151 = Nuked OPM, 0700~0707): 음 높이·옥타브·키 오프·CTC·인터럽트 우선순위
 	./build/x1reset | tail -1
 	./build/x1fdc | tail -1
 	./build/x1psg | tail -1
@@ -268,7 +272,7 @@ UCC     = clang
 UFLAGS  = -target x86_64-unknown-windows -O2 -gcodeview -g -std=c11 -Wall -Wextra -ffreestanding -fshort-wchar -DFE_UEFI -DVDPK_ASM \
           -mno-red-zone -fno-stack-protector -mno-stack-arg-probe -fno-builtin-memset \
           -nostdinc -isystem $(shell $(UCC) -print-resource-dir)/include -Ikernel/include
-USRC    = src/z80.c src/spc.c src/spcfdd.c src/spcvdp.c src/spcwav.c src/mc6847.c src/spcbridge.c src/spcbridge15.c src/spc1500.c src/spc1500vid.c src/x1.c src/x1vid.c src/x1bridge.c src/d88.c src/vdp.c src/psg.c src/spcfront.c src/spcstate.c src/vsrc.c src/media.c src/status.c kernel/fe.c kernel/diag.c kernel/smbios.c kernel/keymap.c kernel/kbdmaps.c kernel/input.c \
+USRC    = src/z80.c src/spc.c src/spcfdd.c src/spcvdp.c src/spcwav.c src/mc6847.c src/spcbridge.c src/spcbridge15.c src/spc1500.c src/spc1500vid.c src/x1.c third_party/nuked-opm/opm.c src/x1vid.c src/x1bridge.c src/d88.c src/vdp.c src/psg.c src/spcfront.c src/spcstate.c src/vsrc.c src/media.c src/status.c kernel/fe.c kernel/diag.c kernel/smbios.c kernel/keymap.c kernel/kbdmaps.c kernel/input.c \
           kernel/hda.c kernel/machine.c kernel/usbgrow.c kernel/fat.c kernel/font_data.c kernel/icons.c kernel/icons_hd.c kernel/hidmouse.c kernel/sndlat.c kernel/sha1.c kernel/romdb.c kernel/png.c kernel/zipx.c kernel/arcx.c $(LHASRC) kernel/basictxt.c kernel/jpegw.c src/tinf_all.c kernel/libc.c kernel/libm.c kernel/font_t9.c kernel/cp949_tab.c uefi/main.c uefi/usbkbd.c uefi/usbpad.c uefi/i2cdiag.c uefi/amdedid.c uefi/amddisp.c uefi/intelhdmi.c uefi/ivbhdmi.c uefi/amdhdmi.c uefi/hdadiag.c uefi/vtd.c uefi/mpwake.c uefi/vfctdet.c kernel/hidpad.c kernel/amddet.c
 
 build/BOOTX64.EFI: build/vdpk_x64_win.obj uefi/mpwake_tramp.inc $(USRC) uefi/*.h kernel/*.h kernel/*.inc src/*.h | build
