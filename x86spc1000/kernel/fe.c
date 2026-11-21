@@ -368,26 +368,75 @@ static uint64_t dh_hash(const uint8_t *p, uint32_t n)
     for (uint32_t i = 0; i < n / 8; i++) { h ^= q[i]; h *= 1099511628211ull; h ^= h >> 29; }
     return h;
 }
+/* 메뉴(막대·드롭다운)도 같은 방식: 키를 누를 때마다 막대와 드롭다운을 통째로 다시 그리는데, 막대 전체 + 드롭다운이 한 사각형으로 합쳐져
+ * 화면의 32~100% 를 보내고 있었음(tools/x1test/menudirty.sh 로 측정). 줄 해시가 같은 줄은 보내지 않아 바뀐 줄(선택 줄 둘 정도)만 보낸다.
+ * 뒤 버퍼가 따로 있어 화면 메모리를 읽게 되는 경우(dbl_state == 1)는 쓰지 않음. 강제로 다시 그리는 프레임(force_redraw)은 전부 보냄.
+ * 해시는 "마지막으로 화면에 보낸 줄"과 견주는 것이라, 필터가 꺼졌다 켜질 때(epoch)마다 옛 해시는 모두 무효로 본다 (옛 그림과 우연히 같아 갱신을 놓치지 않게).
+ * 한 줄이 사각형 둘에 걸쳐 있어도(부모·자식 드롭다운) 한 번만 해시하고 둘 다에 같은 결과를 씀. */
+static int bar_visible, depth, dbl_state;
+/* 줄을 64 점(256 바이트) 조각으로 나눠 해시: 바뀐 줄 안에서도 바뀐 조각의 가로 범위만 보냄 (메뉴 막대는 화면 폭 전체라 줄 단위로만 하면 가로 전체를 보냄).
+ * 화면 폭이 2048 점을 넘으면 조각 해시를 못 담아 줄 전체를 보냄 (DF_SEGS 개 조각까지) */
+#define DF_SEGW 64
+#define DF_SEGS 32
+static uint32_t dh_ep[4320], dh_epoch = 1, df_gen[4320], df_cur;
+static uint32_t dh_seg[4320][DF_SEGS];                  /* 마지막으로 보낸 조각별 해시 */
+static uint32_t df_mask[4320];                          /* 이번 호출에서 바뀐 조각 비트 */
+static int df_trust;                                    /* 1 = 이번 프레임의 강제 다시 그리기는 메뉴를 닫아 뒤 화면을 되돌리는 것뿐 → 줄 해시 필터를 그대로 씀 (menu_restore). 다른 full_redraw 가 끼면 0 */
 static int dirty_filter(FeRect *tmp, int tmax)
 {
-    int on = (dialog == 2 || dialog == 7) && D.bpp == 4 && D.h <= 4320 && !force_redraw && !(D.pitch & 7) && D.w * 4 <= D.pitch;
-    if (!on || dh_dlg != dialog) { dh_ok = 0; dh_dlg = on ? dialog : 0; }
+    int mode = (dialog == 2 || dialog == 7) ? dialog : (!dialog && (bar_visible || depth) && dbl_state != 1) ? 100 : 0;
+    int on = mode && D.bpp == 4 && D.h <= 4320 && (!force_redraw || (df_trust && mode == 100)) && !(D.pitch & 7) && D.w * 4 <= D.pitch;
+    if (!force_redraw) df_trust = 0;                    /* 강제 다시 그리기가 끝났으면(그림이 그려짐) 신호도 끝. 아직 남았으면 다음 프레임까지 유지 */
+    if (!on || dh_dlg != mode) { dh_ok = 0; dh_epoch++; dh_dlg = on ? mode : 0; }
     if (!on) return -1;
+    if (++df_cur == 0) { memset(df_gen, 0, sizeof df_gen); df_cur = 1; }
+    uint32_t rowb = D.w * 4 & ~7u, nseg = (rowb + DF_SEGW * 4 - 1) / (DF_SEGW * 4);
+    int segs = nseg <= DF_SEGS;                          /* 조각 해시를 담을 수 있는 폭 */
+    for (int i = 0; i < dirty_n; i++) {
+        const FeRect *r = &dirty_r[i];
+        for (uint32_t y = r->y0; y < r->y1 && y < D.h; y++) {
+            if (df_gen[y] == df_cur) continue;               /* 이번 호출에서 이미 해시한 줄 */
+            df_gen[y] = df_cur;
+            const uint8_t *row = D.fb + (uintptr_t)y * D.pitch;
+            uint32_t mask = 0;
+            if (segs) {
+                for (uint32_t s = 0; s < nseg; s++) {
+                    uint32_t off = s * DF_SEGW * 4, len = rowb - off < DF_SEGW * 4 ? rowb - off : DF_SEGW * 4;
+                    uint64_t h64 = dh_hash(row + off, len & ~7u);
+                    uint32_t h = (uint32_t)(h64 ^ (h64 >> 32));
+                    if (dh_ep[y] != dh_epoch || h != dh_seg[y][s]) mask |= 1u << s;
+                    dh_seg[y][s] = h;
+                }
+            } else {                                         /* 너무 넓은 화면: 줄 전체를 한 조각으로 */
+                uint64_t h64 = dh_hash(row, rowb);
+                uint32_t h = (uint32_t)(h64 ^ (h64 >> 32));
+                if (dh_ep[y] != dh_epoch || h != dh_seg[y][0]) mask = 1;
+                dh_seg[y][0] = h;
+            }
+            dh_ep[y] = dh_epoch;
+            df_mask[y] = mask;
+        }
+    }
     int n = 0;
     for (int i = 0; i < dirty_n; i++) {
         const FeRect *r = &dirty_r[i];
-        int run = -1;
+        uint32_t rmask = 0;                                  /* 이 사각형의 가로에 걸리는 조각 */
+        if (segs) { uint32_t s0 = r->x0 / DF_SEGW, s1 = (r->x1 + DF_SEGW - 1) / DF_SEGW; for (uint32_t s = s0; s < s1 && s < nseg; s++) rmask |= 1u << s; }
+        else rmask = 1;
+        int run = -1; uint32_t um = 0;
         for (uint32_t y = r->y0; y <= r->y1 && y <= D.h; y++) {
-            int diff = 0;
-            if (y < r->y1 && y < D.h) {
-                uint64_t h = dh_hash(D.fb + (uintptr_t)y * D.pitch, D.w * 4 & ~7u);
-                diff = !dh_ok || h != dh_row[y];
-                dh_row[y] = h;
-            }
-            if (diff && run < 0) run = (int)y;
-            else if (!diff && run >= 0) {
-                if (n < tmax) { tmp[n].x0 = r->x0; tmp[n].x1 = r->x1; tmp[n].y0 = (uint32_t)run; tmp[n].y1 = y; n++; }
-                else { tmp[n - 1].y1 = y; }                 /* 넘치면 마지막과 합침 */
+            uint32_t m = y < r->y1 && y < D.h ? df_mask[y] & rmask : 0;
+            if (m && run < 0) { run = (int)y; um = 0; }
+            if (m) um |= m;
+            if (!m && run >= 0) {
+                uint32_t x0 = r->x0, x1 = r->x1;
+                if (segs) {                                   /* 바뀐 조각의 가로 범위로 좁힘 */
+                    uint32_t lo = 0, hi = 0; while (!(um >> lo & 1)) lo++; hi = 31; while (!(um >> hi & 1)) hi--;
+                    if (lo * DF_SEGW > x0) x0 = lo * DF_SEGW;
+                    if ((hi + 1) * DF_SEGW < x1) x1 = (hi + 1) * DF_SEGW;
+                }
+                if (n < tmax) { tmp[n].x0 = x0; tmp[n].x1 = x1; tmp[n].y0 = (uint32_t)run; tmp[n].y1 = y; n++; }
+                else { tmp[n - 1].y1 = y; if (x0 < tmp[n - 1].x0) tmp[n - 1].x0 = x0; if (x1 > tmp[n - 1].x1) tmp[n - 1].x1 = x1; }   /* 넘치면 마지막과 합침 */
                 run = -1;
             }
         }
@@ -2168,7 +2217,9 @@ static void dg_tp_poll(void);
 static void menu_close_all(void);
 static void pop_media(void);                          /* 3.5.0 fe_ov.inc */
 
-static void full_redraw(void) { force_redraw = 1; margin_bd = -1; }
+static void full_redraw(void) { force_redraw = 1; margin_bd = -1; df_trust = 0; }
+/* 메뉴(드롭다운)를 닫거나 바꿔서 그 자리의 뒤 화면을 되돌리기만 하면 되는 경우. 이미 다른 이유의 강제 다시 그리기가 걸려 있으면 평소처럼 전부 보냄 */
+static void menu_restore(void) { if (!force_redraw) df_trust = 1; force_redraw = 1; margin_bd = -1; }
 
 /* 글꼴 파일 — USB\fonts\*.x8f (tools/mkfont.py 가 만듦). 작은·큰·굵은 글꼴 셋이 한 파일에 들어 있고 부팅 때 하나만 메모리에 읽음.
  * 파일이 없거나 틀리면 내장 점글꼴(Galmuri). 설정 파일 Font=<파일 이름> ("-" 는 내장). 설정 파일 Font=- 로 내장 글꼴 */
@@ -2743,12 +2794,12 @@ static void hc_bar(const UiHit *h, int ev)
     int i = h->b;
     last_menu_key = P.ms();
     if (ev == 0) {                                      /* 펼친 채로 다른 메뉴를 가리키면 그 메뉴로 */
-        if (depth > 0 && bar_sel != i) { bar_sel = i; depth = 0; full_redraw(); open_level(bar_menus[i]); }
+        if (depth > 0 && bar_sel != i) { bar_sel = i; depth = 0; menu_restore(); open_level(bar_menus[i]); }
         else if (!depth && bar_sel != i) { bar_sel = i; menu_dirty = 1; }
         return;
     }
-    if (depth > 0 && bar_sel == i) { depth = 0; full_redraw(); return; }   /* 다시 누르면 접기 */
-    bar_sel = i; depth = 0; full_redraw(); open_level(bar_menus[i]);
+    if (depth > 0 && bar_sel == i) { depth = 0; menu_restore(); return; }   /* 다시 누르면 접기 */
+    bar_sel = i; depth = 0; menu_restore(); open_level(bar_menus[i]);
 }
 static void hc_mitem(const UiHit *h, int ev)
 {
@@ -2756,7 +2807,7 @@ static void hc_mitem(const UiHit *h, int ev)
     if (d >= depth) return;
     last_menu_key = P.ms();
     const MenuItem *it = &open_menu[d]->items[i];
-    if (depth > d + 1 && (open_sel[d] != i || ev == 1)) { depth = d + 1; full_redraw(); }
+    if (depth > d + 1 && (open_sel[d] != i || ev == 1)) { depth = d + 1; menu_restore(); }
     if (open_sel[d] != i) {
         open_sel[d] = i; menu_dirty = 1;
         if (ev == 0 && it->sub && item_state(it) > 0) open_level(it->sub);   /* 하위 메뉴는 가리키면 펼침 */
@@ -2843,7 +2894,7 @@ static void hc_mscroll(const UiHit *h, int ev)          /* 3.6.10: 긴 메뉴의
     if (h->b < 0) { do i--; while (i > 0 && (m->items[i].label < 0 || item_h(&m->items[i]) == 0)); if (i < 0) i = 0; }
     else { do i++; while (i < m->n - 1 && (m->items[i].label < 0 || item_h(&m->items[i]) == 0)); if (i >= m->n) i = m->n - 1; }
     (void)ev;
-    if (depth > d + 1) { depth = d + 1; full_redraw(); }
+    if (depth > d + 1) { depth = d + 1; menu_restore(); }
     open_sel[d] = i; menu_dirty = 1; last_menu_key = P.ms();
 }
 static void draw_dropdown(int d)
@@ -2875,7 +2926,7 @@ static void draw_dropdown(int d)
     {   /* 밀린 자리·크기가 바뀌면 지난 그림(▲·▼, 아래쪽)이 남지 않게 다시 그림 */
         static int ps[6] = { -1, -1, -1, -1, -1, -1 }, pl[6];
         static uint32_t ph[6];
-        if (ps[d] != menu_scroll[d] || pl[d] != last || ph[d] != h) { int was = ps[d]; ps[d] = menu_scroll[d]; pl[d] = last; ph[d] = h; if (was >= 0) full_redraw(); }
+        if (ps[d] != menu_scroll[d] || pl[d] != last || ph[d] != h) { int was = ps[d]; ps[d] = menu_scroll[d]; pl[d] = last; ph[d] = h; if (was >= 0) menu_restore(); }   /* 뒤 화면만 되돌리면 됨 → 바뀐 줄만 보냄 */
     }
     if (y + h > D.h) y = D.h > h ? D.h - h : 0;
     open_y[d] = y;
@@ -3008,6 +3059,7 @@ static void menu_show(void)
     }
     last_menu_key = P.ms();
     menu_dirty = 1;
+    full_redraw();                                      /* 메뉴를 처음 열 때 (open_level 은 더 이상 안 함) */
 }
 
 static void dg_color_restore(void);
@@ -3063,7 +3115,9 @@ static void open_level(const Menu *m)
     menu_scroll[depth] = 0;
     while (open_sel[depth] < m->n - 1 && (m->items[open_sel[depth]].label < 0 || item_state(&m->items[open_sel[depth]]) <= 0 || item_state(&m->items[open_sel[depth]]) == 3)) open_sel[depth]++;   /* 3.8.5: 흐린 줄은 건너뛰고 처음 고름 */
     depth++;
-    full_redraw();
+    /* 새 드롭다운을 위에 그리는 데는 뒤 화면을 되돌릴 필요가 없음 → 여기서는 강제 다시 그리기를 하지 않음 (전에는 서브메뉴를 열 때마다 화면 전체 100%).
+     * 메뉴를 처음 열 때는 menu_show 가, 다른 메뉴로 바꿀 때는 부른 쪽이 menu_restore/full_redraw 를 함 */
+    menu_dirty = 1;
 }
 
 static void menu_move(int dir)
@@ -3099,15 +3153,15 @@ static void menu_key(int key)
     case 0xC8: menu_move(-1); break;
     case 0xD0: menu_move(1); break;
     case 0xCB:                                              /* ← */
-        if (depth > 1) { depth--; full_redraw(); }
+        if (depth > 1) { depth--; menu_restore(); }
         else if (pop_mode) menu_close_all();                /* 3.5.0: 팝업 맨 위에서 ← = 닫기 */
-        else { bar_sel = (bar_sel + bar_n - 1) % bar_n; depth = 0; full_redraw(); open_level(bar_menus[bar_sel]); }
+        else { bar_sel = (bar_sel + bar_n - 1) % bar_n; depth = 0; menu_restore(); open_level(bar_menus[bar_sel]); }
         break;
     case 0xCD:                                              /* → */
         if (it->sub && item_state(it) > 0) open_level(it->sub);
         else if (it->sub && item_state(it) == 0) break;      /* 3.8.5: 흐린 ▶ 줄에서는 → 가 아무 일도 안 함 */
         else if (pop_mode) break;
-        else { bar_sel = (bar_sel + 1) % bar_n; depth = 0; full_redraw(); open_level(bar_menus[bar_sel]); }
+        else { bar_sel = (bar_sel + 1) % bar_n; depth = 0; menu_restore(); open_level(bar_menus[bar_sel]); }
         break;
     case 0x1C: case 0x9C:
         if (it->label < 0 || item_state(it) == 0 || item_state(it) == 3) break;
@@ -3126,7 +3180,7 @@ static void menu_key(int key)
             }
         }
         break;
-    case 0x01: depth--; if (!depth && pop_mode) menu_close_all(); else full_redraw(); break;
+    case 0x01: depth--; if (!depth && pop_mode) menu_close_all(); else menu_restore(); break;
     default: break;
     }
 }
