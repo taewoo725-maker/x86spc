@@ -2054,7 +2054,8 @@ enum {
     A_MEDIA,                                /* 3.5.0: 미디어 팝업 (RCtrl+RShift+D) */
     A_SPEED_2X, A_SPEED_4X, A_MON_COLOR, A_MON_BW, A_MON_GREEN, A_MON_AMBER, A_SCANLINE_TOGGLE,  /* 3.6.0: F11 메뉴 (도구 막대와 같은 일) */
     A_DISKA_DIR, A_DISKB_DIR,               /* 3.6.1: 디렉토리 삽입 (blueMSX Insert Directory) */
-    A_PROPS_OUTPUT                          /* 4.0.134: 옵션 > 출력 장치 (속성 창 출력 장치 탭) */
+    A_PROPS_OUTPUT,                         /* 4.0.134: 옵션 > 출력 장치 (속성 창 출력 장치 탭) */
+    A_TAPE_PLAY, A_TAPE_STOP, A_TAPE_FF, A_TAPE_REW   /* X1: 데이터 레코더 버튼 (재생·정지·빨리감기·뒤로 감기) */
 };
 static int reset_after_insert = 1;
 static int hd_reset_insert = 1;             /* 3.9.8: 하드 디스크 삽입·가상 하드 연결 뒤 MSX 다시 시작 (기본 켜짐) */
@@ -2339,6 +2340,10 @@ static void do_action(int a)
     case A_TAPE_INSERT: if (tape_slot()) open_browser(12); break;   /* 카세트 단자 없는 기종 (turbo R) */
     case A_TAPE_EJECT: tape_eject(); break;
     case A_TAPE_REWIND: if (M->tape) M->tape_pos = 0; break;
+    case A_TAPE_STOP: x1b_cmt_cmd(1); break;
+    case A_TAPE_PLAY: x1b_cmt_cmd(2); break;
+    case A_TAPE_FF: x1b_cmt_cmd(3); break;
+    case A_TAPE_REW: x1b_cmt_cmd(4); break;
     case A_TAPE_NEW: if (tape_slot()) tape_new(); break;
     case A_BAS_CONV: bas_open(); break;
     case A_PRN_POP0: case A_PRN_POP1: case A_PRN_POP2: prn_preview = a - A_PRN_POP0; settings_changed(); break;   /* 4.0.6 */
@@ -2423,6 +2428,13 @@ static int action_state(int a)
     case A_DISK_RESET_AFTER: return disk_reset_after_insert ? 2 : 1;
     case A_INFO_CART1: case A_INFO_CART2: case A_INFO_VOLUME: case A_INFO_MACHINE: case A_INFO_DISKA: case A_INFO_DISKB: case A_INFO_TAPE: return 3;
     case A_TAPE_EJECT: case A_TAPE_REWIND: return M->tape ? 1 : 0;
+    case A_TAPE_PLAY: case A_TAPE_STOP: case A_TAPE_FF: case A_TAPE_REW: {   /* X1·X1 turbo 만 (데이터 레코더 버튼). 지금 상태는 표시(2) */
+        if (M->spc_on != 3) return -1;
+        if (!M->tape) return 0;
+        int md = x1b_cmt_mode();
+        int on = a == A_TAPE_PLAY ? md == 2 : a == A_TAPE_STOP ? md <= 1 : a == A_TAPE_FF ? (md == 3 || md == 5) : (md == 4 || md == 6);
+        return on ? 2 : 1;
+    }
     case A_EJECT_ALL: { int any = M->tape ? 1 : 0; for (int n = 0; n < 5; n++) if (0) any = 1; if (disk_ok() && (disk_size[0] || disk_size[1])) any = 1; return any; }   /* 5.3.31 */
     case A_TAPE_INSERT: case A_TAPE_NEW: return tape_slot() ? 1 : 0;   /* 5.2.36 */
     case A_HD_INSERT: case A_XHD1_INSERT: case A_XHD2_INSERT: case A_XHD3_INSERT: return x1b_is_turbo() ? 1 : 0;
@@ -2483,6 +2495,7 @@ MENU(m_tpos, { S_TAPE_POS, A_TAPE_POS + 0, 0, 0 }, { S_TAPE_POS, A_TAPE_POS + 1,
      { S_TAPE_POS, A_TAPE_POS + 12, 0, 0 }, { S_TAPE_POS, A_TAPE_POS + 13, 0, 0 }, { S_TAPE_POS, A_TAPE_POS + 14, 0, 0 }, { S_TAPE_POS, A_TAPE_POS + 15, 0, 0 });
 MENU(m_tape, { S_INSERT, A_TAPE_INSERT, 0, "LCtrl+F11" }, { S_RECENT, 0, &m_rc6, 0 }, { S_TAPE_NEW, A_TAPE_NEW, 0, "LCtrl+LShift+F11" }, { S_EJECT, A_TAPE_EJECT, 0, "RCtrl+F11" },
      { S_REWIND, A_TAPE_REWIND, 0, "LCtrl+LAlt+F11" }, { S_TAPE_POSG, 0, &m_tpos, "LCtrl+LAlt+F10" },
+     { S_TAPE_PLAY, A_TAPE_PLAY, 0, 0 }, { S_TAPE_STOP, A_TAPE_STOP, 0, 0 }, { S_TAPE_FF, A_TAPE_FF, 0, 0 }, { S_TAPE_REW, A_TAPE_REW, 0, 0 },
      SEP, { S_CUR_TAPE, A_INFO_TAPE, 0, 0 });
 MENU(m_speed, { S_SPEED_NORMAL, A_SPEED_NORMAL, 0, 0 }, { S_OV_X2, A_SPEED_2X, 0, 0 }, { S_OV_X4, A_SPEED_4X, 0, 0 },
      { S_SPEED_MAX_ON, A_SPEED_MAX, 0, "LCtrl+LShift+M" }, SEP,

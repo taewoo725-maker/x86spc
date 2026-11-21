@@ -105,6 +105,7 @@ static void cmt_command(X1 *x, uint8_t cmd)
     default: break;
     }
 }
+void x1_cmt_cmd(X1 *x, uint8_t cmd) { cmt_command(x, cmd); }    /* 프런트엔드의 재생·정지·감기 버튼: 소프트웨어가 보조 CPU 로 내리는 명령(E9)과 같은 경로 */
 static void sub_write(X1 *x, uint8_t data)
 {
     if (x->sub_cmd == 0xE4) { x->key_vec = data; data = 0; }
