@@ -749,7 +749,13 @@ static uint8_t io_read_normal(X1 *x, uint16_t port)
     if (port >= 0x2000) return vram_read(x, port);
     switch (port >> 8) {
     case 0x0B: return x->model == X1_MODEL_TURBO ? (uint8_t)(x->ex_bank & 0x3F) : 0;
-    case 0x0E: return x->model == X1_MODEL_TURBO && (port & 0xFE) == 0x80 ? kanji_read(x, port & 1) : 0;
+    case 0x0E:
+        if (port == 0x0E03) {                                /* ROM 카드 읽기 (MAME rom_r) */
+            if (!x->cart) return 0;
+            uint32_t a = (uint32_t)x->cart_idx[0] << 16 | (uint32_t)x->cart_idx[1] << 8 | x->cart_idx[2];
+            return a < x->cart_len ? x->cart[a] : 0xFF;
+        }
+        return x->model == X1_MODEL_TURBO && (port & 0xFE) == 0x80 ? kanji_read(x, port & 1) : 0;
     case 0x14: case 0x15: case 0x16: case 0x17: return pcg_read(x, port);
     case 0x19: return sub_read(x);
     case 0x1A: return ppi_read(x, port & 3);
@@ -777,7 +783,10 @@ static void io_write_normal(X1 *x, uint16_t port, uint8_t v)
     if (port >= 0x2000) { vram_write(x, port, v); return; }
     switch (port >> 8) {
     case 0x0B: if (x->model == X1_MODEL_TURBO) x->ex_bank = v & 0x3F; break;      /* BMCS(bit4, 0 = 확장 뱅크 사용)·BMNO(bit0~3) */
-    case 0x0E: if (x->model == X1_MODEL_TURBO && (port & 0xFC) == 0x80) kanji_write(x, port & 3, v); break;
+    case 0x0E:
+        if (port >= 0x0E00 && port <= 0x0E02) x->cart_idx[port - 0x0E00] = v;     /* ROM 카드 주소 (MAME rom_w) */
+        else if (x->model == X1_MODEL_TURBO && (port & 0xFC) == 0x80) kanji_write(x, port & 3, v);
+        break;
     case 0x10: x->pal[0] = v; break;
     case 0x11: x->pal[1] = v; break;
     case 0x12: x->pal[2] = v; break;
@@ -973,6 +982,12 @@ void x1_init(X1 *x, int model)
     x1_reset(x);
 }
 
+void x1_cart_insert(X1 *x, const uint8_t *data, uint32_t len)
+{
+    x->cart = data && len ? data : 0;
+    x->cart_len = x->cart ? len : 0;
+    x->cart_idx[0] = x->cart_idx[1] = x->cart_idx[2] = 0;
+}
 int x1_load_rom(X1 *x, int which, const uint8_t *data, size_t size)
 {
     if (which == 0 && (size == 0x1000 || size == 0x8000)) { memset(x->ipl, 0xFF, sizeof x->ipl); memcpy(x->ipl, data, size); x->roms_loaded = (x->roms_loaded & ~8) | 1 | (size == 0x8000 ? 8 : 0); return 1; }

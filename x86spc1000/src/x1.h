@@ -57,7 +57,8 @@ typedef struct X1 {
     uint8_t pcg[3][0x800];                     /* PCG 3면 (B,R,G) 256자 x 8줄 */
 
     uint8_t ram_bank;                          /* 0 = IPL ROM 이 0x0000~7FFF 에 보임, 0x10 = RAM (1D00 쓰기 → 0, 1E00 쓰기 → 0x10) */
-    uint8_t ex_bank;                           /* turbo 0B00: bit4 = 0 이면 0x0000~FFFF 전체가 64 KB 뱅크(bit0~3)로 바뀜 (0 = 기본 RAM). 리셋 때 0x10 */
+    uint8_t cart_idx[3];                       /* ROM 카드 읽기 주소 (24 비트: I/O 0E00 = 상위, 0E01 = 가운데, 0E02 = 하위). MAME x1.cpp rom_w */
+    uint8_t ex_bank;                         /* turbo 0B00: bit4 = 0 이면 0x0000~FFFF 전체가 64 KB 뱅크(bit0~3)로 바뀜 (0 = 기본 RAM). 리셋 때 0x10 */
     uint8_t kanji[0x20000];                   /* 한자 ROM 4096자 x 32바이트 (앞 16 = 왼쪽 8열 16줄, 뒤 16 = 오른쪽). kanji4+kanji2 = 앞 2048자(왼·오른쪽), kanji3+kanji1 = 뒤 2048자 */
     uint16_t kanji_latch, kanji_addr; uint8_t kanji_eksel;   /* 포트 0E80~0E83 (turbo): 주소 래치·확정 주소·선택 */
     /* turbo 하드디스크 (SASI, I/O 0FD0~0FD3). 드라이브 0~3 = ID0 LUN0·1, ID1 LUN0·1. 이미지는 프런트엔드 버퍼(256바이트 섹터, 평면) */
@@ -124,7 +125,8 @@ typedef struct X1 {
     uint32_t frame_len;                        /* 한 프레임의 T-state (CRTC 전체 줄 수 x 한 줄) */
 
     /* ---- ROM·시험 훅 (상태 저장에 넣지 않음) ---- */
-    uint8_t exram[15][65536];                  /* turbo 확장 RAM 뱅크 1~15 (상태 저장에 넣지 않음) */
+    uint8_t exram[15][65536];                 /* turbo 확장 RAM 뱅크 1~15 (상태 저장에 넣지 않음) */
+    const uint8_t *cart; uint32_t cart_len;    /* ROM 카드 내용 (프런트엔드 버퍼, 0 = 없음). 상태 저장에 넣지 않음 */
     uint8_t ipl[0x8000];                     /* ipl.rom (4 KB 를 앞에, 나머지 0xFF) */
     uint8_t ank8[0x800], ank16[0x1000];        /* ank8.rom (256 x 8), ank16.rom (256 x 16) */
     int roms_loaded;                           /* 비트: 1 ipl, 2 ank8, 4 ank16, 8 = IPL 이 32 KB (turbo) */
@@ -149,6 +151,9 @@ void x1_set_joy2(uint8_t v);               /* 조이스틱 2 = PSG 포트 B (R15
 /* which: 3~6 = kanji1~4.rom (각 32768 바이트, turbo 한자 ROM — 넷이 다 있으면 roms_loaded bit 4 비트 0x10)
  * which: 0 ipl.rom (4096 또는 32768 바이트), 1 ank8.rom (2048), 2 ank16.rom (4096). 성공 1 */
 int  x1_load_rom(X1 *x, int which, const uint8_t *data, size_t size);
+/* ROM 카드 (MAME x1_cart 와 같은 읽기 방식): I/O 0E00·0E01·0E02 에 24 비트 주소를 쓰고 0E03 을 읽으면 그 바이트. 카드가 없으면 0 (MAME).
+ * 카드 범위를 넘으면 FF (MAME generic_slot 가정 — 규격 확인 못 함). data 는 호출한 쪽 버퍼를 그대로 씀, 0 = 빼기 */
+void x1_cart_insert(X1 *x, const uint8_t *data, uint32_t len);
 int  x1_step(X1 *x);                           /* 명령 1개 + 장치 진행. 소요 T-state */
 void x1_run_frame(X1 *x);                     /* CRTC 한 프레임(수직 한 바퀴)만큼 */
 void x1_run_cycles(X1 *x, uint32_t cycles);    /* T-state 만큼 (프런트엔드 박자: 한 프레임 = 66,667 → 소리 800 샘플) */

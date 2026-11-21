@@ -95,6 +95,7 @@ static void dump_text(const X1 *x)
 int main(int argc, char **argv)
 {
     int dipv = -1; uint8_t *hdbuf[2] = { 0, 0 }; size_t hdlen[2] = { 0, 0 }; const char *hdsave = 0;
+    const char *cartp = 0;
     const char *ipl = 0, *ank8 = 0, *ank16 = 0, *kdir = 0, *hdp[2] = { 0, 0 }, *da = 0, *db = 0, *ppm = 0, *tape = 0;
     int frames = 300, turbo = 0, tapeinv = 0, pcwatch = -1, romentry = 0, trace_n = 0, pcsample = 0, nopcatch = 0, shots[16], nshots = 0; unsigned dump_a = 0, dump_n = 0;
     struct { int code, frame, hold; } keys[512]; int nkeys = 0;
@@ -115,6 +116,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--fdc")) fdc_only = 1;
         else if (!strcmp(argv[i], "--iohi") && i + 1 < argc) { if (sscanf(argv[++i], "%x-%x", &io_hlo, &io_hhi) < 2) io_hhi = io_hlo; }
         else if (!strcmp(argv[i], "--turbo")) turbo = 1;
+        else if (!strcmp(argv[i], "--cart") && i + 1 < argc) cartp = argv[++i];                 /* ROM 카드 (I/O 0E00~0E03) */
         else if (!strcmp(argv[i], "--tape") && i + 1 < argc) tape = argv[++i];
         else if (!strcmp(argv[i], "--tapeinv")) tapeinv = 1;
         else if (!strcmp(argv[i], "--romentry")) romentry = 1;
@@ -147,6 +149,7 @@ int main(int argc, char **argv)
     if (ank8) { b = slurp(ank8, &n); if (!b || !x1_load_rom(&x, 1, b, n)) { fprintf(stderr, "ank8.rom 크기가 맞지 않음\n"); return 1; } }
     if (ank16) { b = slurp(ank16, &n); if (!b || !x1_load_rom(&x, 2, b, n)) { fprintf(stderr, "ank16.rom 크기가 맞지 않음\n"); return 1; } }
     if (kdir) for (int k = 1; k <= 4; k++) { char kp[512]; snprintf(kp, sizeof kp, "%s/kanji%d.rom", kdir, k); b = slurp(kp, &n); if (!b || !x1_load_rom(&x, 2 + k, b, n)) { fprintf(stderr, "kanji%d.rom 을 못 읽음\n", k); return 1; } }
+    if (cartp) { b = slurp(cartp, &n); if (!b) { fprintf(stderr, "ROM 카드를 못 읽음: %s\n", cartp); return 1; } x1_cart_insert(&x, b, (uint32_t)n); }
     if (dipv >= 0) x.dip = (uint8_t)dipv;
     for (int h = 0; h < 2; h++) if (hdp[h]) { b = slurp(hdp[h], &n); hdbuf[h] = b; hdlen[h] = n; if (!b || !x1_hd_insert(&x, h, b, (uint32_t)n)) { fprintf(stderr, "hd image error: %s\n", hdp[h]); return 1; } }
     if (da) { b = load_disk(da, &n); if (!b) return 1; x1_disk_insert(&x, 0, b, (uint32_t)n, 0); }
