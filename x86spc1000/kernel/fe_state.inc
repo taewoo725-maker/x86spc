@@ -59,6 +59,38 @@ static int next_free_name(const char *dir, const char *prefix, const char *ext, 
 /* ---------------- 상태 저장 ---------------- */
 static int state_save_to_x(const char *path, int cfg_only);
 static int state_save_to(const char *path) { return state_save_to_x(path, 0); }
+/* 0.10.4: 기종을 바꿀 때 쓰는 이어하기 파일(States\Resume)만 0 바이트 반복을 줄여 씀 — 상태의 80% 이상이 0 이라 USB 에 쓰는 양이 1/4~1/7 로 (기종 선택 뒤 느리던 것).
+ * 꼴: "X86SPCZ1" + 원래 길이(4바이트) + 본문. 본문: 0 이 아닌 바이트는 그대로, 0 은 (0, 반복 수 LEB128). 줄지 않으면 예전 꼴 그대로 씀. 읽을 때는 두 꼴 다 받음 */
+#define ST_ZMAGIC "X86SPCZ1"
+#define ST_ZMAX (6u << 20)                                  /* 줄인 파일의 최대 크기 (작업 메모리 10~16 MiB 자리, 화면 그림자 앞) */
+static int st_compress;
+static uint32_t st_rle(const uint8_t *s, uint32_t n, uint8_t *o, uint32_t cap)
+{
+    uint32_t w = 0;
+    for (uint32_t i = 0; i < n;) {
+        if (s[i]) { if (w >= cap) return 0; o[w++] = s[i++]; continue; }
+        uint32_t j = i; while (j < n && !s[j]) j++;
+        uint32_t r = j - i; i = j;
+        if (w + 6 > cap) return 0;
+        o[w++] = 0;
+        while (r >= 0x80) { o[w++] = (uint8_t)(r | 0x80); r >>= 7; }
+        o[w++] = (uint8_t)r;
+    }
+    return w;
+}
+static int st_unrle(const uint8_t *s, uint32_t n, uint8_t *o, uint32_t raw)    /* 성공 0 */
+{
+    uint32_t w = 0;
+    for (uint32_t i = 0; i < n;) {
+        if (s[i]) { if (w >= raw) return -1; o[w++] = s[i++]; continue; }
+        i++;
+        uint32_t r = 0; int sh = 0;
+        for (;;) { if (i >= n || sh > 28) return -1; uint8_t c = s[i++]; r |= (uint32_t)(c & 0x7F) << sh; sh += 7; if (!(c & 0x80)) break; }
+        if (r > raw - w) return -1;
+        memset(o + w, 0, r); w += r;
+    }
+    return w == raw ? 0 : -1;
+}
 static int state_save_to_x(const char *path, int cfg_only)   /* cfg_only = 8.0.117 기종 상태 저장 2: 실행 중인 MSX 상태(CPU·RAM·VDP …)는 빼고 기종·매체·속도만 */
 {
     if (!st_ready()) return -1;
@@ -89,6 +121,17 @@ static int state_save_to_x(const char *path, int cfg_only)   /* cfg_only = 8.0.1
         if (!(k = spc_st_save(M, b + len, ST_BLOB_MAX - len))) return -1;
         len += k;
     }
+    if (st_compress && len > 64) {
+        uint8_t *o = b + ST_BLOB_MAX;
+        uint32_t cap = len < ST_ZMAX ? len : ST_ZMAX;
+        uint32_t z = st_rle(b, len, o + 12, cap - 12);
+        if (z) {
+            memcpy(o, ST_ZMAGIC, 8);
+            o[8] = (uint8_t)len; o[9] = (uint8_t)(len >> 8); o[10] = (uint8_t)(len >> 16); o[11] = (uint8_t)(len >> 24);
+            if (P.create(path, 0) || P.write_file(path, o, z + 12)) return -1;
+            return 0;
+        }
+    }
     if (P.create(path, 0) || P.write_file(path, b, len)) return -1;
     return 0;
 }
@@ -106,6 +149,13 @@ static int state_load_from(const char *path, char *err, int errlen)
     uint8_t *b = P.scratch;
     uint32_t size = 0, hv = 0, hl = 0;
     if (P.read_file(path, b, ST_BLOB_MAX, &size) || size < ST_HEAD_AT || size > ST_BLOB_MAX) { copy_str(err, errlen, "read"); return -1; }
+    if (size >= 12 && !memcmp(b, ST_ZMAGIC, 8)) {            /* 줄여 쓴 이어하기 파일: 위쪽 자리로 옮기고 b 로 풀기 */
+        uint32_t raw = (uint32_t)b[8] | (uint32_t)b[9] << 8 | (uint32_t)b[10] << 16 | (uint32_t)b[11] << 24;
+        if (raw < ST_HEAD_AT || raw > ST_BLOB_MAX || size - 12 > ST_ZMAX) { copy_str(err, errlen, "read"); return -1; }
+        memmove(b + ST_BLOB_MAX, b + 12, size - 12);
+        if (st_unrle(b + ST_BLOB_MAX, size - 12, b, raw)) { copy_str(err, errlen, "read"); return -1; }
+        size = raw;
+    }
     const uint8_t *hp = memcmp(b, ST_MAGIC, 8) ? 0 : st_find(b + 8, size - 8, "FEHD", &hv, &hl);
     if (!hp || hv != ST_FEHD_VER || hl > sizeof(StHeader)) { copy_str(err, errlen, "not a state file"); return -1; }
     StHeader *h = &st_hh;
@@ -593,7 +643,9 @@ static void resume_save(void)
     if (P.create("0:\\States", 1) || P.create(RESUME_DIR, 1)) return;
     char p[300];
     resume_path(p, sizeof p);
+    st_compress = 1;
     state_save_to_x(p, !resume_full());
+    st_compress = 0;
 }
 
 static int resume_try(const char *path)
