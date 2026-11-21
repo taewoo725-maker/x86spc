@@ -2440,7 +2440,7 @@ static void do_action(int a)
     case A_HD_INSERT: case A_XHD1_INSERT: case A_XHD2_INSERT: case A_XHD3_INSERT:
         if (x1b_is_turbo()) { hd_target = a == A_HD_INSERT ? 0 : (a - A_XHD1_INSERT) / 2 + 1; open_browser(13); } break;
     case A_HD_EJECT: case A_XHD1_EJECT: case A_XHD2_EJECT: case A_XHD3_EJECT: hd_eject_unit(a == A_HD_EJECT ? 0 : (a - A_XHD1_EJECT) / 2 + 1); break;
-    case A_CART_INSERT: if (M->spc_on == 3) open_browser(27); break;          /* X1·X1 turbo ROM 카드 */
+    case A_CART_INSERT: if (x1b_is_turbo()) open_browser(27); break;          /* X1 turbo ROM 카드 (일반 X1 은 메뉴에서 숨김) */
     case A_CART_EJECT: cart_eject_user(); break;
     case A_DISKA_WP: case A_DISKB_WP: {
         int d = a == A_DISKB_WP;
@@ -2512,8 +2512,8 @@ static int action_state(int a)
     case A_EJECT_ALL: { int any = M->tape ? 1 : 0; for (int n = 0; n < 5; n++) if (0) any = 1; if (disk_ok() && (disk_size[0] || disk_size[1])) any = 1; return any; }   /* 5.3.31 */
     case A_TAPE_INSERT: case A_TAPE_NEW: return tape_slot() ? 1 : 0;   /* 5.2.36 */
     case A_HD_INSERT: case A_XHD1_INSERT: case A_XHD2_INSERT: case A_XHD3_INSERT: return x1b_is_turbo() ? 1 : 0;
-    case A_CART_INSERT: return M->spc_on == 3 ? 1 : 0;
-    case A_CART_EJECT: return M->spc_on == 3 && cart_path[0] ? 1 : 0;
+    case A_CART_INSERT: return x1b_is_turbo() ? 1 : 0;
+    case A_CART_EJECT: return x1b_is_turbo() && cart_path[0] ? 1 : 0;
     case A_HD_EJECT: return x1b_is_turbo() && hd_path[0][0] ? 1 : 0;
     case A_XHD1_EJECT: case A_XHD2_EJECT: case A_XHD3_EJECT: return x1b_is_turbo() && hd_path[(a - A_XHD1_EJECT) / 2 + 1][0] ? 1 : 0;
     case A_INFO_HD: case A_INFO_HD2: return vhd_any() ? 0 : 3;   /* 3.9.10: 가상 하드를 쓰는 동안은 비활성 */
@@ -2782,7 +2782,7 @@ static int item_state(const MenuItem *it)
     if (it->label == S_NET_NONE) return 0;               /* 흐리게 (안내만) */
     if (it->label == S_CASSETTE) return tape_slot() ? 1 : 0;   /* 없는 자리는 흐리게 */
     if (it->label == S_HARDDISK) return x1b_is_turbo() ? 1 : -1;     /* X1 turbo 만 (다른 기종은 메뉴에서 숨김) */
-    if (it->label == S_CART3) return M->spc_on == 3 ? 1 : -1;         /* X1·X1 turbo 만 */
+    if (it->label == S_CART3) return x1b_is_turbo() ? 1 : -1;         /* X1 turbo 만 (다른 기종은 메뉴에서 숨김) */
     if (it->label == S_DISK_A) return disk_drives() >= 1 ? 1 : 0;
     if (it->label == S_DISK_B) return disk_drives() >= 2 ? 1 : 0;
     if (it->sub) return 1;
@@ -3931,7 +3931,7 @@ static void cart_eject_user(void)                       /* 사용자가 뺌: 기
 static void cart_insert_file(const char *path, const char *name, int quiet)
 {
     uint32_t n = 0;
-    if (M->spc_on != 3) return;
+    if (!x1b_is_turbo()) return;                         /* X1 turbo 만 (코어는 일반 X1 도 받지만 메뉴·ini 복원은 turbo 만) */
     if (!P.read_file || P.read_file(path, cart_buf, CART_MAX, &n) || !n || n > CART_MAX) { if (!quiet) toast(T(S_LOAD_ERROR), name); return; }
     x1b_cart_insert(cart_buf, n);
     copy_str(cart_path, sizeof cart_path, path);
@@ -3942,7 +3942,7 @@ static void cart_insert_file(const char *path, const char *name, int quiet)
 }
 static void cart_restore(void)                          /* 기억해 둔 카드를 다시 꽂음 (X1·X1 turbo 일 때만, 다시 켜지 않음) */
 {
-    if (M->spc_on != 3 || !cart_keep[0] || cart_path[0]) return;
+    if (!x1b_is_turbo() || !cart_keep[0] || cart_path[0]) return;
     char p[FE_PATH_MAX]; copy_str(p, sizeof p, cart_keep);
     cart_insert_file(p, path_base(p), 1);
 }

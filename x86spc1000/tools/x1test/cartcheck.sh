@@ -22,4 +22,7 @@ out=$(CARTINFO_F=40 run SPC-1000); chk "SPC-1000" "$out" "CART: []"
 grep -q "CartPath=" $R/x86spc.ini && echo "SPC-1000 을 거친 뒤에도 CartPath 유지" || { echo "FAIL CartPath 사라짐"; ok=0; }
 # 4) 기종 전환 X1turbo → SPC-1000 → (ini) X1turbo : 전환 도중 떼였다가 돌아오면 다시 꽂힘
 out=$(FEACT="mach:SPC-1000" FEACT_F=45 FEACT2="mach:X1turbo" FEACT2_F=90 CARTINFO_F=150 run X1turbo); chk "기종 갔다 옴" "$out" "CART: [$P]"
+# 5) 일반 X1 에서는 메뉴에서 숨기고 꽂지도 않음 (ROM 카드는 X1 turbo 만): 꽂으라고 해도 안 꽂힘, CartPath 는 그대로
+out=$(FECART="$P" FECART_F=20 CARTINFO_F=40 run X1); chk "일반 X1" "$out" "CART: []"
+grep -q "CartPath=" $R/x86spc.ini && echo "일반 X1 을 거친 뒤에도 CartPath 유지" || { echo "FAIL 일반 X1 에서 CartPath 사라짐"; ok=0; }
 [ $ok = 1 ] && echo "cartcheck: ok" || echo "cartcheck: FAIL"
