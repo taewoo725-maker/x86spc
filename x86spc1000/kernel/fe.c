@@ -6988,6 +6988,9 @@ static uint32_t snd_loud_ms;                         /* 마지막으로 소리�
 static int ini_defer(uint32_t now)
 {
     if (run_state != RUN_ON) return 0;
+    /* 0.10.4: 메뉴를 막 열었을 때(마지막 키 신호 2초 안)는 계속 미룸. 게임 중 미뤄 둔 USB 쓰기(DIAG.TXT·x86spc.ini 등)가 메뉴를 여는 순간 한꺼번에 나가
+     * 첫 메뉴가 2초 넘게 늦게 뜨던 것 (KEY_X0.9.2 기록: F10 → 프레임 간격 2462 ms, Esc 뒤 x86spc.ini 쓰기 2339 ms) */
+    if (ui_active() && (int32_t)(now - key_ev_ms) < 2000) return 1;
     if (ui_active() && !live_ui()) return 0;
     return snd_loud_ms && now - snd_loud_ms < 1000;
 }
