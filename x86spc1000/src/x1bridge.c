@@ -250,9 +250,25 @@ static void keys_to_x1(const SpcFront *m)
 }
 
 /* ------------------------------------------------------------------ 한 프레임 */
+static int g_keymode;                                                /* 조이스틱 → 키 입력: 0 끔, 1 방향키+Space·Enter, 2 숫자패드 8 2 4 6 + Space·Enter */
+void x1b_set_keymode(int v) { g_keymode = v; }
+
 void x1b_run_frame(SpcFront *m)
 {
+    uint8_t kbd_save[sizeof m->kbd];
+    int injected = 0;
+    if (g_keymode && (m->joy[0] | m->joy[1])) {                      /* 패드를 키보드로: 눌린 방향·버튼을 가상 키 매트릭스에 눌림(0)으로 겹침 */
+        uint8_t j = (uint8_t)(m->joy[0] | m->joy[1]);
+        static const int8_t cur[4][2] = { {3,1},{4,1},{2,1},{1,1} };   /* ↑ ↓ ← → */
+        static const int8_t pad[4][2] = { {10,4},{10,3},{10,6},{10,1} };   /* 숫자패드 8 2 4 6 */
+        memcpy(kbd_save, m->kbd, sizeof kbd_save);
+        injected = 1;
+        for (int d = 0; d < 4; d++) if (j & (1 << d)) { const int8_t *k = g_keymode == 2 ? pad[d] : cur[d]; ((SpcFront *)m)->kbd[k[0]] &= (uint8_t)~(1u << k[1]); }
+        if (j & 16) m->kbd[1] &= (uint8_t)~(1u << 2);                  /* 버튼 1 = Space */
+        if (j & 32) m->kbd[1] &= (uint8_t)~(1u << 3);                  /* 버튼 2 = Enter */
+    }
     keys_to_x1(m);
+    if (injected) memcpy(m->kbd, kbd_save, sizeof kbd_save);
     {   /* 조이스틱(비트 0 위 1 아래 2 왼쪽 3 오른쪽 4 A 5 B) → PSG 포트 A·B (눌림 = 1: 0 위 1 아래 2 왼쪽 3 오른쪽 5 단추1 6 단추2).
          * X1 은 단자가 둘: 조이스틱 1 = PSG R14, 조이스틱 2 = R15 */
         uint8_t out[2];

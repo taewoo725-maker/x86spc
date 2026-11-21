@@ -24,6 +24,7 @@ static const char *sel_lab_vsrc(int i) { return i == 0 ? T(S_VSRC_AUTO) : i <= V
 static int sel_n_vsrc(void) { return VSRC_N + 1 + (M && 0 ? 2 : 0); }   /* 화면 소스: 자동 + src/vsrc.h 의 소스들 */
 static int sel_get_vsrc(void) { return vsrc_pref + 1; }
 static void sel_set_vsrc(int v) { vsrc_pref = v - 1; force_redraw = 1; margin_bd = -1; settings_changed(); }
+static const char *sel_lab_keymode(int i) { return i == 0 ? "끔" : i == 1 ? "방향키 + Space·Enter" : "숫자패드 8 2 4 6 + Space·Enter"; }
 static int sel_get_vsync(void) { return 0 % 3; }
 static void sel_set_vsync(int v) { (void)v; settings_changed(); }
 
@@ -39,6 +40,7 @@ static const FeSel fe_sel[] = {
     FESEL(20,  &joy_mode[0],   S_PORT1,      4, 0,             S_JOY_NONE, S_JOY_KEYS, S_JOY_PAD1, S_JOY_PAD2),
     FESEL(21,  &joy_mode[1],   S_PORT2,      4, 0,             S_JOY_NONE, S_JOY_KEYS, S_JOY_PAD1, S_JOY_PAD2),
     { .id = 160, .get = sel_get_vsrc, .set = sel_set_vsrc, .name = S_VSRC, .n = VSRC_N + 3, .count = sel_n_vsrc, .label = sel_lab_vsrc },               /* 화면 소스 (vsrc_pref, -1 = 자동). 줄은 V9990 이 꽂혀야 켜짐 */
+    { .id = 275, .var = &x1_keymode, .name = S_X1_KEYMODE, .n = 3, .label = sel_lab_keymode },                                  /* X1: 조이스틱 → 키 입력 */
     { .id = 50, .get = sel_get_vsync, .set = sel_set_vsync, .name = S_VSYNC, .n = 3, .label = sel_lab_vsync },                    /* 주사 주파수 (0) */
 };
 static const FeSel *sel_find(int id)
