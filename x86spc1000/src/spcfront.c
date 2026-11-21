@@ -8,6 +8,7 @@
  */
 #include "spcfront.h"
 #include "spcbridge.h"
+#include "x1bridge.h"
 #include <string.h>
 
 /* ---- 플랫폼이 정하는 값·진단 (프런트엔드·UEFI 가 읽고 씀) ---- */
@@ -57,7 +58,8 @@ int spc_ch_active(const SpcFront *m, int ch)
 
 /* ---- SPC 기계 구동 (spcbridge) ---- */
 void spc_reset(SpcFront *m) { if (m->spc_on) spcbridge_reset(m); }
-void spc_soft_reset(SpcFront *m) { if (m->spc_on) spcbridge_reset(m); }       /* SPC: 소프트 리셋도 처음부터 */
+/* 소프트 리셋: SPC-1000·1500 은 처음부터(하드 리셋과 같은 기계 리셋), X1·X1 turbo 는 CPU 만 리셋하고 IPL ROM 을 다시 보이게(RAM·화면 유지 = IPL 리셋) */
+void spc_soft_reset(SpcFront *m) { if (!m->spc_on) return; if (m->spc_on == 3) x1b_ipl_reset(); else spcbridge_reset(m); }
 void spc_key(SpcFront *m, int row, int bit, int pressed) { if (m->spc_on) spcbridge_key(m, row, bit, pressed); }   /* (행, 비트) = (키보드 라인, 비트) */
 void spc_run_frame(SpcFront *m) { if (m->spc_on) spcbridge_run_frame(m); }
 void spc_tape_insert(SpcFront *m, uint8_t *buf, uint32_t size, uint32_t cap)

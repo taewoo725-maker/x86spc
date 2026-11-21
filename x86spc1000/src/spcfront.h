@@ -71,7 +71,7 @@ typedef struct SpcFront {
 /* 카세트 테이프 넣기 (buf 크기 cap, 지금 내용 size). 빼기는 buf = NULL */
 void spc_tape_insert(SpcFront *m, uint8_t *buf, uint32_t size, uint32_t cap);
 void spc_reset(SpcFront *m);                 /* 하드 리셋: RAM 지움 */
-void spc_soft_reset(SpcFront *m);            /* 소프트 리셋: RAM 유지 */
+void spc_soft_reset(SpcFront *m);            /* 소프트 리셋: SPC-1000·1500 은 처음부터(하드 리셋과 같은 기계 리셋), X1·X1 turbo 는 CPU 만 리셋 = IPL 리셋(RAM·화면 유지) */
 void spc_run_frame(SpcFront *m);
 /* 상태 저장 (2.10): YM2413 레지스터 읽기, 덮어쓴 상태의 슬롯 표·YM2413 되살리기 */
 /* PC 시계를 RTC에 (1980-01-01 0시부터 초). 2.14 */

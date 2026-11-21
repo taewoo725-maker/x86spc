@@ -506,6 +506,8 @@ int main(void)
             if (!pf) { FILE *q = fopen(getenv("PRNFILE"), "rb"); if (q) { pf = malloc(1 << 20); pn = (long)fread(pf, 1, 1 << 20, q); fclose(q); } }
         }
         if (getenv("FESPEEDF")) { int sf = atoi(getenv("FESPEEDF")); if (f >= sf && f < sf + 3) printf("speed_pct@%d = %d (0 = 제한 없음)\n", f, fe_speed_pct()); }   /* 프레임 sf 부터 3번: 지금 목표 속도 (카세트 모터가 돌면 0 이어야 함) */
+        if (getenv("FEPOKE")) { unsigned a, v; int pf; if (sscanf(getenv("FEPOKE"), "%x:%x@%d", &a, &v, &pf) == 3 && f == pf) spc_mem_write(&m, (uint16_t)a, (uint8_t)v); }   /* 시험: 그 프레임에 메모리 한 바이트 쓰기 (주소:값@프레임, 16진·10진) */
+        if (getenv("FEPEEK")) { unsigned a; int pf; if (sscanf(getenv("FEPEEK"), "%x@%d", &a, &pf) == 2 && f == pf) printf("PEEK %04X@%d = %02X\n", a, f, spc_mem_read(&m, (uint16_t)a)); }   /* 시험: 그 프레임에 메모리 한 바이트 읽어 출력 */
         if (getenv("FETAPE") && f == 2) {   /* 4.0.34: 테이프 넣기 시험 */
             static uint8_t tb[1u << 20]; FILE *q = fopen(getenv("FETAPE"), "rb");
             if (q) { size_t n = fread(tb, 1, sizeof tb, q); fclose(q); spc_tape_insert(&m, tb, (uint32_t)n, sizeof tb); }
