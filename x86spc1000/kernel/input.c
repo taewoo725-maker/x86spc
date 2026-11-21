@@ -82,7 +82,7 @@ int input_byte(Input *in, const SpcFront *m, uint8_t c)
     if (press) {
         if (!in->ks.held[key]) {
             in->press_frame[key] = now;
-            { int r_ = keymap_press_row(&in->ks, key); in->press_row[key] = (int8_t)(r_ >= 0 && r_ <= 10 ? r_ : -1); in->press_reads[key] = r_ >= 0 && r_ <= 10 ? m->kbd_row_reads[r_] : 0; }
+            { int r_ = keymap_press_row(&in->ks, key), ok_ = r_ >= 0 && r_ < (int)(sizeof m->kbd_row_reads / sizeof m->kbd_row_reads[0]); in->press_row[key] = (int8_t)(ok_ ? r_ : -1); in->press_reads[key] = ok_ ? m->kbd_row_reads[r_] : 0; }   /* 읽기 횟수 배열 크기(13)까지 — X1 숫자패드(11행)·F6~F10(12행)도 읽혔을 때 뗌 */
             if (!is_modifier(key)) in->last_new_press = now;
         }
         keymap_event(&in->ks, key, 1);                  /* 이미 눌린 키(자동 반복)는 무시됨 */

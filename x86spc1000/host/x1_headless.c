@@ -58,6 +58,7 @@ static uint8_t *load_disk(const char *path, size_t *n)
 }
 
 static int io_limit, io_count, fdc_only, io_hlo = -1, io_hhi = -1, io_from;
+static uint8_t *late_disk; static size_t late_len; static int late_frame = -1;
 static void on_io(void *u, int w, uint16_t port, uint8_t v)
 {
     X1 *x = (X1 *)u;
@@ -131,6 +132,7 @@ int main(int argc, char **argv)
             const char *t = argv[++i]; int fr = atoi(t); const char *c = strchr(t, ':');
             for (c = c ? c + 1 : ""; *c && nkeys < 512; c++, fr += 6) { keys[nkeys].code = *c == '|' ? 0x0D : (unsigned char)*c; keys[nkeys].frame = fr; keys[nkeys].hold = 3; nkeys++; }
         }
+        else if (!strcmp(argv[i], "--late-disk") && i + 1 < argc) { char *at = strrchr(argv[++i], '@'); if (at) { *at = 0; late_frame = atoi(at + 1); size_t ln = 0; late_disk = load_disk(argv[i], &ln); late_len = ln; if (!late_disk) return 1; } }
         else if (!strcmp(argv[i], "--key") && i + 1 < argc && nkeys < 512) {
             int code = 0, fr = 0, hold = 3;
             if (sscanf(argv[++i], "%x@%d+%d", &code, &fr, &hold) >= 2) { keys[nkeys].code = code; keys[nkeys].frame = fr; keys[nkeys].hold = hold; nkeys++; }
@@ -164,6 +166,7 @@ int main(int argc, char **argv)
             if (sf) { fprintf(sf, "P6\n%d %d\n255\n", X1_FB_W, X1_FB_H); for (int i = 0; i < X1_FB_W * X1_FB_H; i++) { fputc((sfb[i] >> 16) & 255, sf); fputc((sfb[i] >> 8) & 255, sf); fputc(sfb[i] & 255, sf); } fclose(sf); }
         }
         if (pcsample && f % pcsample == 0) printf("PC@%d %04X ram_bank=%02X iff1=%d\n", f, x.cpu.pc, x.ram_bank, x.cpu.iff1);
+        if (late_disk && f == late_frame) { x1_disk_insert(&x, 0, late_disk, (uint32_t)late_len, 0); printf("late disk inserted at frame %d\n", f); }   /* --late-disk 파일@프레임: 부팅 메뉴가 뜬 뒤에 디스크를 꽂는 경우 (메뉴의 디스크 삽입과 같음) */
         for (int k = 0; k < nkeys; k++) {
             if (f == keys[k].frame) x1_key(&x, keys[k].code, 1);
             if (f == keys[k].frame + keys[k].hold) x1_key(&x, keys[k].code, 0);

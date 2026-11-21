@@ -169,7 +169,7 @@ static int joy_ports(void) { return mach_id_of(machine_name) >= 2 ? 2 : 1; }   /
 static char rc_path[MACH_N][3][8][FE_PATH_MAX], rc_name[MACH_N][3][8][64];
 static int recent_kind_of(int k) { return k < 4 || k == 7 ? 0 : k < 6 ? 1 : 2; }   /* 메뉴 번호(0~7, 3.6.7: 7 = 카트리지 5) → 목록 종류 */
 static void recent_add(int kind, const char *path, const char *name);
-static int joy_mode[2];
+static int joy_mode[2] = { 1, 0 };           /* 조이스틱 1 기본 = 키보드(방향키·Space·M). 전에는 "없음"이라 갤러그처럼 키보드가 아니라 조이스틱을 읽는 게임에서 방향키가 안 먹었음. 저장된 값(ini·기종별 .opt)이 있으면 그 값 */
 static int x1_keymode;                      /* X1: 조이스틱 → 키 입력 (0 끔, 1 방향키 + Space·Enter, 2 숫자패드 8 2 4 6 + Space·Enter; ini X1KeyMode) */
 static int x1_joy_rev, x1_joy_rapid;        /* X1: 조이스틱 버튼 1·2 바꾸기, 버튼 1 연사 (ini X1JoyRev·X1JoyRapid) */
 static uint8_t joy_keys[2][6] = { { 0xC8, 0xD0, 0xCB, 0xCD, 0x39, 0x32 }, { 0x11, 0x1F, 0x1E, 0x20, 0x22, 0x23 } };   /* 2.9: 포트별 키 */
@@ -3622,7 +3622,7 @@ static void probe_type(int e)
         uint32_t zl = 0, zu[4], zd[4]; char nm1[4][48];
         if (!P.read_file(path, P.scratch, 8u << 20, &zl) && zl && zl <= (8u << 20)
             && zip_names_ex(P.scratch, zl, "rom|mx1|mx2|ri", nm1, zu, zd, 4) <= 0) {
-            if (zip_names_ex(P.scratch, zl, "dsk|di1|di2|360|720", nm1, zu, zd, 4) > 0) { x->zdisk = 1; x->size = zu[0]; x->type_known = 1; return; }
+            if (zip_names_ex(P.scratch, zl, M->spc_on == 3 ? "d88|2d|dsk" : "dsk|di1|di2|360|720", nm1, zu, zd, 4) > 0) { x->zdisk = 1; x->size = zu[0]; x->type_known = 1; return; }
             if (zip_names_ex(P.scratch, zl, "", nm1, zu, zd, 4) > 0) { x->zdisk = 2; zext_of(nm1[0], x->zx); x->size = zu[0]; x->type_known = 1; return; }   /* 롬도 디스크도 아닌 파일뿐 → 안 파일 확장자·크기 */
         }
     }
@@ -3633,7 +3633,8 @@ static char zin_path[PATH_MAX_FE], zin_key[FE_KEY_MAX], zin_disp0[PATH_MAX_FE];
 static char zin_nm[64][48];
 static const char *zin_exts(void)
 {
-    return browse_bas() ? "txt|asc|bas" : browse_tape() ? "cas|tap" : browse_hd() ? "hdf|vhd|hdi|hdd|nhd|thd|img" : browse_disk() ? (M->spc_on ? "dsk|d88|di1|di2|360|720" : "dsk|di1|di2|360|720") : "rom|mx1|mx2|ri";
+    /* 디스크 창: X1 은 d88·2d·dsk (전에는 SPC 목록이라 .2d 만 든 zip — X1 게임 zip 299개 중 105개 — 이 디스크로 안 보여 "이 창에서는 열 수 없는 파일입니다" 가 났음) */
+    return browse_bas() ? "txt|asc|bas" : browse_tape() ? "cas|tap" : browse_hd() ? "hdf|vhd|hdi|hdd|nhd|thd|img" : browse_disk() ? (M->spc_on == 3 ? "d88|2d|dsk" : M->spc_on ? "dsk|d88|di1|di2|360|720" : "dsk|di1|di2|360|720") : "rom|mx1|mx2|ri";
 }
 /* 4.0.34: zip에 이 창 종류 파일이 둘 이상이면 zip 안으로 들어가 고르게 함. 1 = 들어갔음 (아니면 평소처럼 바로 넣음) */
 static int zin_enter(int e, int force)   /* force(Alt+Enter) = 하나뿐이어도 안을 보여 줌 (롬 창이면 디스크 파일도 보임) */

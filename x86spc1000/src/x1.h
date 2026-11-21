@@ -144,6 +144,7 @@ void x1_reset(X1 *x);
 void x1_nmi_reset(X1 *x);                  /* NMI 리셋: Z80 NMI → 0066h (RAM·장치 그대로) */
 void x1_ipl_reset(X1 *x);                  /* IPL 리셋: CPU 만 리셋 + IPL ROM 0000h 에 다시 매핑 (RAM·장치 그대로) */
 void x1_cmt_cmd(X1 *x, uint8_t cmd);       /* 데이터 레코더 명령: 1 정지, 2 재생, 3 빨리감기, 4 되감기 (소프트웨어 명령 E9 와 같은 뜻) */
+uint8_t x1_get_joy2(void);                 /* 시험용: 지금 조이스틱 2 값 */
 void x1_set_joy2(uint8_t v);               /* 조이스틱 2 = PSG 포트 B (R15). 비트 배치는 joy 와 같음 */
 /* which: 3~6 = kanji1~4.rom (각 32768 바이트, turbo 한자 ROM — 넷이 다 있으면 roms_loaded bit 4 비트 0x10)
  * which: 0 ipl.rom (4096 또는 32768 바이트), 1 ank8.rom (2048), 2 ank16.rom (4096). 성공 1 */

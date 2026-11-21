@@ -316,6 +316,7 @@ static uint8_t fdc_read(X1 *x, int reg)
             s = (uint8_t)((s & ~0x02) | ((x->cpu.cycles % 800000) < 16000 ? 0x02 : 0));   /* 타입 I: 색인 펄스 */
             if (x->cpu.cycles < x->fdc_busy_until) s |= 0x01;                              /* 아직 이동 중 */
         }
+        if (x->disk[x->fdc_drv & 3]) s &= 0x7F;                 /* 디스크 없이 낸 명령이 남긴 NOT READY(bit 7)를 지움: 나중에 디스크를 꽂아도 옛 값이 굳어 있으면 IPL 의 F 키 부팅이 디스크를 못 봄. 지우기만 함 — 디스크가 없는 드라이브에 새로 NOT READY 를 켜면 B 드라이브를 확인하는 게임 100여 개의 동작이 달라졌음(회귀 시험) */
         return s;
     }
     case 1: return x->fdc_trk;
@@ -481,6 +482,7 @@ static void ppi_write(X1 *x, int reg, uint8_t v)
 /* ------------------------------------------------------------------ PSG (1B00 데이터, 1C00 주소) */
 static uint8_t x1_joy2_state;                               /* 조이스틱 2 (눌림 = 1, 조이스틱 1 과 같은 비트 배치). 입력이라 상태 파일에는 넣지 않음 */
 void x1_set_joy2(uint8_t v) { x1_joy2_state = v; }
+uint8_t x1_get_joy2(void) { return x1_joy2_state; }
 static uint8_t psg_data_read(X1 *x)
 {
     int r = x->psg_sel & 15;

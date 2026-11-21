@@ -42,6 +42,7 @@ typedef struct {
     int hd[4];                     /* turbo 하드 0~3: 256바이트 섹터 수 (0 = 없음) */
 } X1Status;
 void x1b_status(X1Status *s);
+int x1b_inputs(uint8_t gk[3], uint8_t *joy1, uint8_t *joy2, uint16_t *keycode);   /* 시험용: 코어가 보는 입력 (게임 키 3바이트·조이스틱 1·2·키 코드) */
 void x1b_nmi_reset(void);      /* 앞면 패널 NMI 리셋 (X1 전 기종) */
 void x1b_ipl_reset(void);      /* 앞면 패널 IPL 리셋 (X1 turbo) */
 void x1b_cmt_cmd(int cmd);     /* 데이터 레코더 버튼: 1 정지, 2 재생, 3 빨리감기, 4 되감기 */

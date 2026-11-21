@@ -173,6 +173,14 @@ void x1b_status(X1Status *s)
     s->cols = x->crtc[1];
     s->lines = (x->crtc[6]) * (x->crtc[9] + 1);
 }
+/* 시험용: 지금 X1 코어가 보고 있는 입력 (게임 키 E3 의 세 바이트, 조이스틱 1·2, 마지막 키 코드) */
+int x1b_inputs(uint8_t gk[3], uint8_t *joy1, uint8_t *joy2, uint16_t *keycode)
+{
+    if (!g_on) return 0;
+    for (int i = 0; i < 3; i++) gk[i] = g_x1.gamekey[i];
+    *joy1 = g_x1.joy; *joy2 = x1_get_joy2(); *keycode = g_x1.key_code;
+    return 1;
+}
 void x1b_nmi_reset(void) { if (g_on) x1_nmi_reset(&g_x1); }
 void x1b_ipl_reset(void) { if (g_on) x1_ipl_reset(&g_x1); }
 void x1b_cmt_cmd(int cmd) { if (g_on) x1_cmt_cmd(&g_x1, (uint8_t)cmd); }
