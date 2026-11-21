@@ -2990,12 +2990,28 @@ EFI_STATUS efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
     uint64_t frame_tsc = tsc_hz * 59736 / 3579545;
     uint64_t target = rdtsc(), sec_start = target, busy = 0;
     int frames = 0, last_nk = nk, lock_n = 0;
+    uint64_t est_c = 0; int lock_prev = 0;                  /* 0.10.7 늦게 읽기: 최근 프레임 계산 시간(최대값이 천천히 줄어듦)·지난 프레임이 화면 맞추기 박자였는지 */
     for (;;) {
+        /* 0.10.7: 화면 맞추기(vsync) 박자일 때는 키를 읽고 계산하는 일을 다음 화면 시작 직전으로 미룸. 전에는 화면이 나간 직후에 키를 읽고 계산한 뒤
+         * 다음 화면까지 쉬어서, 쉬는 동안 누른 키는 한 프레임 뒤에야 읽혔음 (입력→화면 평균 30 ms → 약 16 ms) */
+        if (lock_prev && vs_last_ret && vs_hz100) {
+            uint64_t per = tsc_hz * 100 / vs_hz100, budget = est_c + est_c / 2 + tsc_per_ms * 3 / 2;
+            if (budget < per) {
+                uint64_t tgt = vs_last_ret + per - budget;
+                while (rdtsc() < tgt) {
+                    input_poll(1);
+                    if (ps_eff() && ps_mwx > 0 && rdtsc() + tsc_per_ms / 4 < tgt) { uint64_t left = tgt - rdtsc(); ps_mwx_wait(left > tsc_per_ms ? (uint32_t)tsc_per_ms : (uint32_t)left); ps_hlts++; }
+                    else if (ps_eff() && ps_can_hlt(tgt)) { __asm__ volatile("hlt"); ps_hlts++; }
+                    else __asm__ volatile("pause");
+                }
+            }
+        }
         uint64_t f0 = rdtsc();
         kbc_poll();
         input_poll(0);
         fe_pf_add(5, rdtsc() - f0);
         fe_frame();
+        { uint64_t c = rdtsc() - f0; est_c = c > est_c ? c : est_c - est_c / 64; }
         if (g_back) {                                   /* 바뀐 줄만 화면으로 */
             if ((vs_port || vs_dsl) && fe_speed_pct() > 0) { uint64_t w0 = rdtsc();
                 if (ps_eff() && ps_mwx < 0) ps_mwx_detect();
@@ -3027,6 +3043,7 @@ EFI_STATUS efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
         uint32_t fhz = (uint32_t)(357954500ull / fe_frame_tstates());   /* MSX 프레임 Hz x 100 */
         int lock = sp == 100 && g_back && (vs_port || vs_dsl) && vs_hz100 && (vs_hz100 > fhz ? vs_hz100 - fhz : fhz - vs_hz100) * 1000u < fhz * 15u;
         if (lock) lock_n++;
+        lock_prev = lock;
         if (sp == 0 || lock) { usb_watch(); target = rdtsc(); }   /* lock: 화면 맞추기(vs_wait)가 박자 — 두 시계(화면 60.00 Hz, MSX 59.92 Hz)가 엇갈려 가끔 한 장씩 밀리던 것 */
         else {
             frame_tsc = tsc_hz * fe_frame_tstates() / 3579545;   /* 2.14: PAL 기종은 50 Hz */
