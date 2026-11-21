@@ -14,6 +14,7 @@
 /* turbo 하드디스크 (SASI): 파일을 열어 둔 플랫폼의 512바이트 섹터 읽기·쓰기를 256바이트 섹터로 이어 줌. secs512 = 512바이트 섹터 수 */
 int  x1b_hd_attach(int unit, uint32_t secs512, int (*rd)(int, uint32_t, uint8_t *), int (*wr)(int, uint32_t, const uint8_t *));
 void x1b_hd_eject(int unit);
+void x1b_cart_insert(const uint8_t *data, uint32_t len);   /* ROM 카드 꽂기 (data 는 프런트엔드 버퍼를 그대로 씀), 0 = 빼기 */
 void x1b_hd_dip(int hd_boot);                                       /* 1 = DIP 스위치를 "자동 부팅 = SASI 하드"로 (켠 뒤 적용), 0 = 5" 2D */
 int  x1b_is_turbo(void);
 int  x1b_dip(void);                                                 /* 시험용: 지금 DIP 값 */

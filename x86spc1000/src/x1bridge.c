@@ -145,6 +145,7 @@ int x1b_hd_attach(int unit, uint32_t secs512, int (*rd)(int, uint32_t, uint8_t *
     x1_hd_attach(&g_x1, unit, secs512 * 2u, hd_io, 0);
     return 1;
 }
+void x1b_cart_insert(const uint8_t *data, uint32_t len) { if (g_on) x1_cart_insert(&g_x1, data, len); }
 void x1b_hd_eject(int unit) { if (g_on) x1_hd_attach(&g_x1, unit, 0, hd_io, 0); g_hd_cu = -1; }
 void x1b_hd_dip(int hd_boot) { if (g_on) g_x1.dip = hd_boot ? 0x0F : 0x01; }
 int x1b_dip(void) { return g_on ? g_x1.dip : -1; }

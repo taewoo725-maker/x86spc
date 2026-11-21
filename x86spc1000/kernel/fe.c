@@ -277,6 +277,12 @@ static int hd_target;
 static char hd_keep[4][FE_PATH_MAX];                  /* 마지막으로 꽂은 하드 이미지 경로 (ini 에 저장, 켤 때·X1 turbo 로 돌아올 때 다시 꽂음). 사용자가 꺼낼 때만 지움 */
 static char hd_dir[FE_PATH_MAX] = FE_HDD, hd_dir_disp[FE_PATH_MAX] = FE_DISP_STORE " > HARDDISK", hd_sel[FE_KEY_MAX];
 static int hd_top = -1;
+/* X1·X1 turbo ROM 카드 (한 장, MAME x1_cart 와 같은 방식 — src/x1.c). 파일 하나를 통째로 메모리에 올림. 켤 때마다·기종 바꿀 때 ini 에 적힌 것을 다시 꽂음 */
+#define CART_MAX (4u << 20)
+static char cart_path[FE_PATH_MAX], cart_name[64], cart_keep[FE_PATH_MAX];
+static char cart_dir[FE_PATH_MAX] = FE_ROMS, cart_dir_disp[FE_PATH_MAX] = FE_DISP_STORE " > ROMS", cart_sel[FE_KEY_MAX];
+static int cart_top = -1;
+static uint8_t cart_buf[CART_MAX];
 static void hd_flush(void);
 static int browse_full = 1;                 /* 디스크 인터페이스 64/65, 0 = 일반 롬팩 */
 
@@ -2089,7 +2095,7 @@ enum {
     A_PROPS_EMU, A_PROPS_MIX, A_MIDI_MIX, A_PROPS_KB, A_NET, A_NET_WIFI, A_NET_WIRED, A_PROPS_VIDEO, A_PROPS_EFFECTS, A_PROPS_SOUND, A_PROPS_MIDI, A_POP_JOY, A_POP_MOUSE, A_IMAGE_MAKE, A_HELP, A_DISK_COPY,
     A_DISKA_INSERT, A_DISKB_INSERT, A_DISKA_EJECT, A_DISKB_EJECT, A_DISKA_WP, A_DISKB_WP,
     A_INFO_DISKA, A_INFO_DISKB, A_TAPE_INSERT, A_TAPE_EJECT, A_TAPE_REWIND, A_INFO_TAPE,
-    A_HD_INSERT, A_HD_EJECT, A_INFO_HD, A_HD2_INSERT, A_HD2_EJECT, A_INFO_HD2, A_XHD1_INSERT, A_XHD1_EJECT, A_XHD2_INSERT, A_XHD2_EJECT, A_XHD3_INSERT, A_XHD3_EJECT,
+    A_HD_INSERT, A_HD_EJECT, A_INFO_HD, A_HD2_INSERT, A_HD2_EJECT, A_INFO_HD2, A_XHD1_INSERT, A_XHD1_EJECT, A_XHD2_INSERT, A_XHD2_EJECT, A_XHD3_INSERT, A_XHD3_EJECT, A_CART_INSERT, A_CART_EJECT,
     A_MACHINE, A_MACHINE_EDIT, A_SC_EDIT, A_KEYMAP_EDIT,
     A_QUICK_LOAD, A_QUICK_SAVE, A_STATE_LOAD, A_STATE_SAVE, A_AUDIO_REC, A_SCREENSHOT,
     A_DISKA_NEXT, A_DISKB_NEXT,
@@ -2166,6 +2172,9 @@ static void power_on(void);
 static void hd_eject(void);
 static void hd_insert_unit(int u, const char *path, const char *name, int quiet);
 static void hd_restore(void);
+static void cart_eject_user(void);
+static void cart_detach(void);
+static void cart_restore(void);
 static void hd_detach(int u);
 static const char *path_base(const char *p);
 static void fw_toggle(void)       /* 4.0.1: 프런트(펌웨어) 스위치 — 속성의 펌웨어 스위치와 같은 것 */
@@ -2431,6 +2440,8 @@ static void do_action(int a)
     case A_HD_INSERT: case A_XHD1_INSERT: case A_XHD2_INSERT: case A_XHD3_INSERT:
         if (x1b_is_turbo()) { hd_target = a == A_HD_INSERT ? 0 : (a - A_XHD1_INSERT) / 2 + 1; open_browser(13); } break;
     case A_HD_EJECT: case A_XHD1_EJECT: case A_XHD2_EJECT: case A_XHD3_EJECT: hd_eject_unit(a == A_HD_EJECT ? 0 : (a - A_XHD1_EJECT) / 2 + 1); break;
+    case A_CART_INSERT: if (M->spc_on == 3) open_browser(27); break;          /* X1·X1 turbo ROM 카드 */
+    case A_CART_EJECT: cart_eject_user(); break;
     case A_DISKA_WP: case A_DISKB_WP: {
         int d = a == A_DISKB_WP;
         disk_wp[d] = !disk_wp[d];
@@ -2501,6 +2512,8 @@ static int action_state(int a)
     case A_EJECT_ALL: { int any = M->tape ? 1 : 0; for (int n = 0; n < 5; n++) if (0) any = 1; if (disk_ok() && (disk_size[0] || disk_size[1])) any = 1; return any; }   /* 5.3.31 */
     case A_TAPE_INSERT: case A_TAPE_NEW: return tape_slot() ? 1 : 0;   /* 5.2.36 */
     case A_HD_INSERT: case A_XHD1_INSERT: case A_XHD2_INSERT: case A_XHD3_INSERT: return x1b_is_turbo() ? 1 : 0;
+    case A_CART_INSERT: return M->spc_on == 3 ? 1 : 0;
+    case A_CART_EJECT: return M->spc_on == 3 && cart_path[0] ? 1 : 0;
     case A_HD_EJECT: return x1b_is_turbo() && hd_path[0][0] ? 1 : 0;
     case A_XHD1_EJECT: case A_XHD2_EJECT: case A_XHD3_EJECT: return x1b_is_turbo() && hd_path[(a - A_XHD1_EJECT) / 2 + 1][0] ? 1 : 0;
     case A_INFO_HD: case A_INFO_HD2: return vhd_any() ? 0 : 3;   /* 3.9.10: 가상 하드를 쓰는 동안은 비활성 */
@@ -2568,7 +2581,8 @@ MENU(m_hd1, { S_INSERT, A_XHD1_INSERT, 0, 0 }, { S_EJECT, A_XHD1_EJECT, 0, 0 });
 MENU(m_hd2, { S_INSERT, A_XHD2_INSERT, 0, 0 }, { S_EJECT, A_XHD2_EJECT, 0, 0 });
 MENU(m_hd3, { S_INSERT, A_XHD3_INSERT, 0, 0 }, { S_EJECT, A_XHD3_EJECT, 0, 0 });
 MENU(m_hds, { S_HD_0, 0, &m_hd0, 0 }, { S_HD_1, 0, &m_hd1, 0 }, { S_HD_2, 0, &m_hd2, 0 }, { S_HD_3, 0, &m_hd3, 0 });
-MENU(m_media_spc, { S_DISK_A, 0, &m_diska, 0 }, { S_DISK_B, 0, &m_diskb, 0 }, SEP, { S_CASSETTE, 0, &m_tape, 0 }, { S_HARDDISK, 0, &m_hds, 0 }, SEP, { S_EJECT_ALL, A_EJECT_ALL, 0, 0 });
+MENU(m_cart1, { S_INSERT, A_CART_INSERT, 0, 0 }, { S_EJECT, A_CART_EJECT, 0, 0 });      /* X1·X1 turbo ROM 카드 (S_CART3 글자를 재활용) */
+MENU(m_media_spc, { S_DISK_A, 0, &m_diska, 0 }, { S_DISK_B, 0, &m_diskb, 0 }, SEP, { S_CASSETTE, 0, &m_tape, 0 }, { S_HARDDISK, 0, &m_hds, 0 }, { S_CART3, 0, &m_cart1, 0 }, SEP, { S_EJECT_ALL, A_EJECT_ALL, 0, 0 });
 MENU(m_file_spc,
      { S_OV_MEDIA, 0, &m_media_spc, "RCtrl+RShift+D" }, SEP,
      { S_QUICK_SAVE, A_QUICK_SAVE, 0, "F8" }, { S_QUICK_LOAD, A_QUICK_LOAD, 0, "F7" },
@@ -2661,6 +2675,7 @@ static const char *mach_menu_label(int id)
     case S_DISK_B: return db[m];
     case S_CASSETTE: return cas[m];
     case S_HARDDISK: return "SASI 하드디스크";
+    case S_CART3: return "ROM 카드";
     case S_KEYMAP_EDITOR: return kmp[m];
     case S_INPUT_DEV: return inp[m];
     default: return 0;
@@ -2767,6 +2782,7 @@ static int item_state(const MenuItem *it)
     if (it->label == S_NET_NONE) return 0;               /* 흐리게 (안내만) */
     if (it->label == S_CASSETTE) return tape_slot() ? 1 : 0;   /* 없는 자리는 흐리게 */
     if (it->label == S_HARDDISK) return x1b_is_turbo() ? 1 : -1;     /* X1 turbo 만 (다른 기종은 메뉴에서 숨김) */
+    if (it->label == S_CART3) return M->spc_on == 3 ? 1 : -1;         /* X1·X1 turbo 만 */
     if (it->label == S_DISK_A) return disk_drives() >= 1 ? 1 : 0;
     if (it->label == S_DISK_B) return disk_drives() >= 2 ? 1 : 0;
     if (it->sub) return 1;
@@ -3292,10 +3308,11 @@ static void vb_scan(void);
 static void vb_row_info(int it, uint32_t xt, uint32_t xs, uint32_t xe, uint32_t y, uint32_t rh, int sel);
 static void vb_draw_pop(uint32_t X, uint32_t W, uint32_t py0);
 static int browse_tape(void) { return browse_slot == 12; }
-static int browse_hd(void) { return browse_slot == 13 || browse_slot == 17; }   /* 17 = 슬레이브 (3.4.3) */
+static int browse_cart(void) { return browse_slot == 27; }                       /* X1·X1 turbo ROM 카드 고르기 (하드 창과 같은 모양, 쓰임만 다름) */
+static int browse_hd(void) { return browse_slot == 13 || browse_slot == 17 || browse_slot == 27; }   /* 17 = 슬레이브 (3.4.3), 27 = ROM 카드 */
 static int browse_bas(void) { return browse_slot == 14 || browse_slot == 15; }   /* 3.2.7 BASIC 텍스트 (14 넣기, 15 저장) */
 static int browse_bsave(void) { return browse_slot == 15; }
-static int browse_kind(void) { return browse_bas() ? MK_BASIC : browse_tape() ? MK_TAPE : browse_hd() ? MK_HD : browse_disk() ? MK_DISK : MK_ROM; }   /* 이 파일 창의 미디어 종류 (src/media.h) */
+static int browse_kind(void) { return browse_cart() ? MK_ROM : browse_bas() ? MK_BASIC : browse_tape() ? MK_TAPE : browse_hd() ? MK_HD : browse_disk() ? MK_DISK : MK_ROM; }   /* 이 파일 창의 미디어 종류 (src/media.h) */
 static char bas_fname[64] = "PROGRAM.txt";     /* 3.2.7 저장 창의 파일 이름 */
 static int bas_typed, bas_over;                 /* 이름을 친 뒤인지, 덮어쓰기 한 번 물었는지 */
 static int bas_mode_save;                       /* 3.2.9 BASIC TXT변환 창: 0 넣기, 1 저장 (마지막 것 기억) */
@@ -3329,7 +3346,7 @@ static const char *tape_home(void) { static char b[64]; copy_str(b, sizeof b, FE
 static const char *disk_home(void) { static char b[64]; copy_str(b, sizeof b, FE_DISK "\\"); str_append(b, sizeof b, mach_sub[mach_id()]); return b; }
 static void browse_home(char *path, int pm, char *disp, int dm)
 {
-    const char *p = browse_vhd() ? FE_VMF : browse_tape() ? tape_home() : browse_hd() ? FE_HDD : browse_bas() ? FE_BAS : browse_dir() ? DIR_DEF : browse_imgdir() ? FE_DISK : browse_disk() ? disk_home() : FE_ROMS;
+    const char *p = browse_vhd() ? FE_VMF : browse_tape() ? tape_home() : browse_cart() ? FE_ROMS : browse_hd() ? FE_HDD : browse_bas() ? FE_BAS : browse_dir() ? DIR_DEF : browse_imgdir() ? FE_DISK : browse_disk() ? disk_home() : FE_ROMS;
     copy_str(path, pm, p);
     copy_str(disp, dm, "Drive 1 (boot)");
     const char *q = p + 3;                              /* "0:\" 다음부터 폴더마다 " > 이름" */
@@ -3364,6 +3381,7 @@ static void browse_remember(void)
     const char *k = (menu_sel < nlist && list[menu_sel] >= 0) ? (entries[list[menu_sel]].key[0] ? entries[list[menu_sel]].key : entries[list[menu_sel]].name) : "";
     if (browse_tape()) { copy_str(tape_dir, sizeof tape_dir, cur_path); copy_str(tape_dir_disp, sizeof tape_dir_disp, cur_disp); copy_str(tape_sel, sizeof tape_sel, k); tape_top = menu_top; }
     else if (browse_bas()) { copy_str(bas_dir, sizeof bas_dir, cur_path); copy_str(bas_dir_disp, sizeof bas_dir_disp, cur_disp); copy_str(bas_sel, sizeof bas_sel, k); bas_top = menu_top; }
+    else if (browse_cart()) { copy_str(cart_dir, sizeof cart_dir, cur_path); copy_str(cart_dir_disp, sizeof cart_dir_disp, cur_disp); copy_str(cart_sel, sizeof cart_sel, k); cart_top = menu_top; }
     else if (browse_hd()) { copy_str(hd_dir, sizeof hd_dir, cur_path); copy_str(hd_dir_disp, sizeof hd_dir_disp, cur_disp); copy_str(hd_sel, sizeof hd_sel, k); hd_top = menu_top; }
     else if (browse_imgdir()) { copy_str(img_dir, sizeof img_dir, cur_path); copy_str(img_dir_disp, sizeof img_dir_disp, cur_disp); }
     else if (browse_dir()) { copy_str(dir_dir, sizeof dir_dir, cur_path); copy_str(dir_dir_disp, sizeof dir_dir_disp, cur_disp); copy_str(dir_sel, sizeof dir_sel, k); dir_top = menu_top; }
@@ -3692,7 +3710,7 @@ static char zin_nm[64][48];
 static const char *zin_exts(void)
 {
     /* 디스크 창: X1 은 d88·2d·dsk (전에는 SPC 목록이라 .2d 만 든 zip — X1 게임 zip 299개 중 105개 — 이 디스크로 안 보여 "이 창에서는 열 수 없는 파일입니다" 가 났음) */
-    return browse_bas() ? "txt|asc|bas" : browse_tape() ? "cas|tap" : browse_hd() ? "hdf|vhd|hdi|hdd|nhd|thd|img" : browse_disk() ? (M->spc_on == 3 ? "d88|2d|dsk" : M->spc_on ? "dsk|d88|di1|di2|360|720" : "dsk|di1|di2|360|720") : "rom|mx1|mx2|ri";
+    return browse_cart() ? "rom|bin" : browse_bas() ? "txt|asc|bas" : browse_tape() ? "cas|tap" : browse_hd() ? "hdf|vhd|hdi|hdd|nhd|thd|img" : browse_disk() ? (M->spc_on == 3 ? "d88|2d|dsk" : M->spc_on ? "dsk|d88|di1|di2|360|720" : "dsk|di1|di2|360|720") : "rom|mx1|mx2|ri";
 }
 /* 4.0.34: zip에 이 창 종류 파일이 둘 이상이면 zip 안으로 들어가 고르게 함. 1 = 들어갔음 (아니면 평소처럼 바로 넣음) */
 static int zin_enter(int e, int force)   /* force(Alt+Enter) = 하나뿐이어도 안을 보여 줌 (롬 창이면 디스크 파일도 보임) */
@@ -3767,6 +3785,7 @@ static void open_browser(int slot)
     /* 매체 종류마다 마지막 폴더와 마지막으로 고른 항목 */
     if (browse_tape()) { copy_str(cur_path, sizeof cur_path, tape_dir); copy_str(cur_disp, sizeof cur_disp, tape_dir_disp); }
     else if (browse_bas()) { if (P.create && !strcmp(bas_dir, FE_BAS)) P.create(bas_dir, 1); copy_str(cur_path, sizeof cur_path, bas_dir); copy_str(cur_disp, sizeof cur_disp, bas_dir_disp); }
+    else if (browse_cart()) { copy_str(cur_path, sizeof cur_path, cart_dir); copy_str(cur_disp, sizeof cur_disp, cart_dir_disp); }
     else if (browse_hd()) { copy_str(cur_path, sizeof cur_path, hd_dir); copy_str(cur_disp, sizeof cur_disp, hd_dir_disp); }
     else if (browse_imgdir()) { copy_str(cur_path, sizeof cur_path, img_dir); copy_str(cur_disp, sizeof cur_disp, img_dir_disp); }
     else if (browse_dir()) { copy_str(cur_path, sizeof cur_path, dir_dir); copy_str(cur_disp, sizeof cur_disp, dir_dir_disp); }
@@ -3792,13 +3811,13 @@ static void open_browser(int slot)
     dialog = 1;
     input_init(&in);
     brw_loaded[0] = 0;                                  /* 4.0.34: 열 때마다 처음 창부터 */
-    load_dir(browse_imgdir() ? 0 : browse_dir() ? dir_sel : browse_vhd() ? vbr_sel : browse_bas() ? bas_sel : browse_tape() ? tape_sel : browse_hd() ? hd_sel : browse_disk() ? disk_sel : rom_sel);
+    load_dir(browse_imgdir() ? 0 : browse_dir() ? dir_sel : browse_vhd() ? vbr_sel : browse_bas() ? bas_sel : browse_tape() ? tape_sel : browse_cart() ? cart_sel : browse_hd() ? hd_sel : browse_disk() ? disk_sel : rom_sel);
     if (list_error) {                                   /* 기억한 폴더가 없어졌으면 기준 폴더로 (4.0.13: 뿌리가 아니라 각자의 기준 폴더) */
         browse_home(cur_path, sizeof cur_path, cur_disp, sizeof cur_disp);
         load_dir(0);
     }
     if (list_error && P.create) { P.create(cur_path, 1); load_dir(0); }   /* 기준 폴더가 아예 없으면 만듦 */
-    int top = browse_imgdir() ? 0 : browse_dir() ? dir_top : browse_vhd() ? vbr_top : browse_bas() ? bas_top : browse_tape() ? tape_top : browse_hd() ? hd_top : browse_disk() ? disk_top : rom_top;       /* 마지막 스크롤 위치 (고른 항목이 보이는 범위에서) */
+    int top = browse_imgdir() ? 0 : browse_dir() ? dir_top : browse_vhd() ? vbr_top : browse_bas() ? bas_top : browse_tape() ? tape_top : browse_cart() ? cart_top : browse_hd() ? hd_top : browse_disk() ? disk_top : rom_top;       /* 마지막 스크롤 위치 (고른 항목이 보이는 범위에서) */
     if (top >= 0 && top <= menu_sel && top < nlist) menu_top = top;
     full_redraw();
 }
@@ -3895,6 +3914,40 @@ static void hd_insert_unit(int u, const char *path, const char *name, int quiet)
     settings_changed();
     if (!quiet && (!was || u == 0)) power_on();         /* DIP 가 바뀌었으니 다시 켜서 하드로 부팅 */
 }
+/* ---- X1·X1 turbo ROM 카드 ---- */
+static void cart_detach(void)                           /* 기종을 바꿀 때 등: 떼되 기억(cart_keep)은 유지 */
+{
+    x1b_cart_insert(0, 0);
+    cart_path[0] = cart_name[0] = 0;
+}
+static void cart_eject_user(void)                       /* 사용자가 뺌: 기억도 지움. 카드는 켠 상태에서 빼도 되지만 소프트가 이미 읽은 것은 그대로 */
+{
+    if (!cart_path[0]) return;
+    cart_detach();
+    if (cart_keep[0]) cart_keep[0] = 0;
+    settings_changed();
+}
+/* quiet = 켤 때·기종 바꿀 때 다시 꽂기·시험 (알림 없음, 다시 켜지 않음). 아니면 꽂은 뒤 다시 켜서 소프트가 카드를 처음부터 보게 함 */
+static void cart_insert_file(const char *path, const char *name, int quiet)
+{
+    uint32_t n = 0;
+    if (M->spc_on != 3) return;
+    if (!P.read_file || P.read_file(path, cart_buf, CART_MAX, &n) || !n || n > CART_MAX) { if (!quiet) toast(T(S_LOAD_ERROR), name); return; }
+    x1b_cart_insert(cart_buf, n);
+    copy_str(cart_path, sizeof cart_path, path);
+    copy_str(cart_name, sizeof cart_name, name);
+    copy_str(cart_keep, sizeof cart_keep, path);
+    settings_changed();
+    if (!quiet) { toast("ROM 카드", name); power_on(); }
+}
+static void cart_restore(void)                          /* 기억해 둔 카드를 다시 꽂음 (X1·X1 turbo 일 때만, 다시 켜지 않음) */
+{
+    if (M->spc_on != 3 || !cart_keep[0] || cart_path[0]) return;
+    char p[FE_PATH_MAX]; copy_str(p, sizeof p, cart_keep);
+    cart_insert_file(p, path_base(p), 1);
+}
+void fe_insert_cart(const char *path) { cart_insert_file(path, path, 1); }   /* 시험 틀용 */
+const char *fe_test_cart_path(void) { return cart_path; }                     /* 시험 틀용 */
 int fe_test_dip(void) { return x1b_dip(); }   /* 시험 틀용 */
 const char *fe_test_hd_path(int u) { return u >= 0 && u < 4 ? hd_path[u] : ""; }   /* 시험 틀용 */
 void fe_insert_hd(const char *path) { hd_insert_unit(0, path, path, 0); }   /* 시험 틀용 */
@@ -4013,6 +4066,7 @@ static void insert_selected_in(int e)
         recent_add(2, path, tn);
         return;
     }
+    if (browse_cart()) { dialog_done(); cart_insert_file(path, entries[e].name, 0); return; }   /* X1·X1 turbo ROM 카드 */
     if (browse_hd()) { dialog_done(); hd_insert_unit(hd_target, path, entries[e].name, 0); return; }   /* X1 turbo 하드디스크 */
     if (browse_disk()) {
         dialog_done();
@@ -4289,6 +4343,7 @@ static void draw_browser(void)
     char title[96] = "", chip[24] = "";
     if (browse_tape()) str_append(title, sizeof title, T(S_SELECT_TAPE));
     else if (browse_bas()) str_append(title, sizeof title, T(S_SELECT_BAS));
+    else if (browse_cart()) str_append(title, sizeof title, "ROM 카드 고르기");
     else if (browse_hd()) str_append(title, sizeof title, T(S_SELECT_HD));
     else if (browse_disk()) { str_append(title, sizeof title, T(S_SELECT_DISK)); str_append(title, sizeof title, browse_slot == 11 ? " B" : " A"); }
     else if (browse_imgdir()) str_append(title, sizeof title, T(S_SELECT_IMGDIR));
@@ -4297,7 +4352,7 @@ static void draw_browser(void)
     else { char d[4] = { ' ', (char)('1' + browse_slot), 0, 0 }; str_append(title, sizeof title, T(S_SELECT_ROM)); str_append(title, sizeof title, d); }
     num_append(chip, sizeof chip, (uint32_t)dir_total(), 0, ' '); if (cx_big && cx_cut) str_append(chip, sizeof chip, "+");
     str_append(chip, sizeof chip, lang == 0 ? "개 항목" : lang == 2 ? " 項目" : " items");
-    const char *filter = browse_vhd() ? T(S_VHD_SUB) : browse_imgdir() ? T(S_IMGDIR_SUB) : browse_dir() ? T(S_DIR_FILTER) : browse_bas() ? T(S_BAS_FILTER) : browse_tape() ? ext_filter_text(T(S_TAPE_FILTER), MK_TAPE) : browse_hd() ? T(S_HD_FILTER) : browse_disk() ? ext_filter_text(T(S_DISK_FILTER), MK_DISK) : T(S_ROM_FILTER);
+    const char *filter = browse_vhd() ? T(S_VHD_SUB) : browse_imgdir() ? T(S_IMGDIR_SUB) : browse_dir() ? T(S_DIR_FILTER) : browse_bas() ? T(S_BAS_FILTER) : browse_tape() ? ext_filter_text(T(S_TAPE_FILTER), MK_TAPE) : browse_cart() ? "rom · bin" : browse_hd() ? T(S_HD_FILTER) : browse_disk() ? ext_filter_text(T(S_DISK_FILTER), MK_DISK) : T(S_ROM_FILTER);
     int card_full = browse_full || force_redraw;            /* 3.9.5: 카드를 새로 그렸는데 두 줄만 그려 폴더가 사라져 보이던 것 고침 */
     if (card_full) { ui_full_card(title, filter, chip, 0); browse_full = 0; }
     UiRect b = { o.x + S, dlg_body_y(), o.w - 2 * S, 0 };
@@ -5069,7 +5124,7 @@ static void update_has_fw(void)
 static int switch_machine(const char *name, char *err, int errlen)
 {
     if (strcmp(name, machine_name)) resume_save();     /* 4.0.34: 떠나는 기종의 상태를 그 기종 이름으로 저장 */
-    if (mach_id_of(name) != mach_id()) { tape_eject(); disk_eject(0); disk_eject(1); hd_eject(); }   /* 기종이 달라지면 꽂아 둔 테이프·디스크는 뺀다 (다른 기종 미디어는 못 읽음) */
+    if (mach_id_of(name) != mach_id()) { tape_eject(); disk_eject(0); disk_eject(1); hd_eject(); cart_detach(); }   /* 기종이 달라지면 꽂아 둔 테이프·디스크는 뺀다 (다른 기종 미디어는 못 읽음) */
     static MachineProfile prof;
     uint32_t tape_keep = M->tape_size;                  /* 4.0.34: 기종을 바꾸면 M을 새로 만들어 테이프 길이가 0이 되던 것 (RUN"CAS:" 장치 오류) */
     if (machine_load(M, P.read_file, name, &prof, err, errlen)) return -1;
@@ -5082,6 +5137,7 @@ static int switch_machine(const char *name, char *err, int errlen)
     if (tape_path[0]) spc_tape_insert(M, tape_buf, tape_keep, TAPE_MAX);   /* 처음 위치부터 */
     disks_reinsert();
     hd_restore();                                       /* X1 turbo 로 돌아오면 하드를 다시 꽂음 */
+    cart_restore();                                     /* X1·X1 turbo 로 돌아오면 ROM 카드를 다시 꽂음 */
     run_state = RUN_ON;
     spc_reset(M);
     kbd_apply();
@@ -7283,6 +7339,7 @@ static void settings_flush(void)
     ini_put(b, "DirInsDir", dir_dir); ini_put(b, "DirInsDirName", dir_dir_disp); ini_put(b, "DirInsSel", dir_sel); ini_num(b, "DirInsTop", dir_top);   /* 3.8.1 */
     ini_put(b, "VhdDirPos", vbr_dir); ini_put(b, "VhdDirPosName", vbr_dir_disp); ini_put(b, "VhdSel", vbr_sel); ini_num(b, "VhdTop", vbr_top);
     for (int u = 0; u < 4; u++) if (hd_keep[u][0]) { char k[8] = "HdPath0"; k[6] = (char)('0' + u); ini_put(b, k, hd_keep[u]); }   /* X1 turbo 하드디스크 (고정 장치라 기억) */
+    if (cart_keep[0]) ini_put(b, "CartPath", cart_keep);   /* X1·X1 turbo ROM 카드 */
     ini_put(b, "RomDir", rom_path);
     ini_put(b, "RomDirName", rom_disp);
     recent_save(b);                                     /* 2.12: 최근 파일 (맨 뒤: 넘쳐도 앞 설정은 남게) */
@@ -7357,6 +7414,7 @@ static void ini_parse_lines(char *line)                /* 4.0.34: ini 본문(또
             else if (!strcmp(k, "VideoOut")) video_out = 0;                 /* 4.0.71: 화면·소리 출력은 항상 기본으로 시작 (저장값 무시) */
 
             else if (!strncmp(k, "HdPath", 6) && k[6] >= '0' && k[6] <= '3' && !k[7]) copy_str(hd_keep[k[6] - '0'], sizeof hd_keep[0], v);
+            else if (!strcmp(k, "CartPath")) copy_str(cart_keep, sizeof cart_keep, v);
             else if (!strcmp(k, "DiskA")) copy_str(disk_path[0], sizeof disk_path[0], v);
             else if (!strcmp(k, "DiskB")) copy_str(disk_path[1], sizeof disk_path[1], v);
             else if (!strcmp(k, "DiskAName")) copy_str(disk_name[0], sizeof disk_name[0], v);
@@ -7542,6 +7600,7 @@ void fe_restore(void)
     update_has_fw();
     for (int d = 0; d < 2; d++) { disk_path[d][0] = 0; disk_name[d][0] = 0; }
     hd_restore();                                       /* X1 turbo 하드디스크는 마지막으로 꽂은 것을 다시 꽂음 (DIP 도 하드 부팅으로) */
+    cart_restore();                                     /* X1·X1 turbo ROM 카드도 마지막 것을 다시 꽂음 */
     if (any) { spc_reset(M); fw_boot_ctrl(); }
     kbd_apply();
     rtc_sync(1);
