@@ -1158,14 +1158,19 @@ uint32_t plat_kbc_ticks(void) { return kraw_ticks; }
 static void kbc_poll(void)
 {
     if (!have_8042) return;
-    UINTN old = BS->RaiseTPL(16);                                   /* 타이머와 같이 읽지 않게 */
-    kbc_read_hw();
-    BS->RestoreTPL(old);
-    while (kraw_tail != kraw_head) {
-        uint16_t w = kraw[kraw_tail];
-        kraw_tail = (uint16_t)((kraw_tail + 1) & 511);
-        if (w & 0x100) aux_byte((uint8_t)w);                        /* 3.0: 마우스 묶음 */
-        else fe_push_key((uint8_t)w);
+    int last_prefix = 0;                                            /* 방금 넘긴 키보드 바이트가 E0/E1 앞 바이트 */
+    for (int round = 0; round < 12; round++) {                      /* 0.10.6: 앞 바이트만 오고 짝이 아직이면 최대 ~1.1 ms 기다림 */
+        UINTN old = BS->RaiseTPL(16);                               /* 타이머와 같이 읽지 않게 */
+        kbc_read_hw();
+        BS->RestoreTPL(old);
+        while (kraw_tail != kraw_head) {
+            uint16_t w = kraw[kraw_tail];
+            kraw_tail = (uint16_t)((kraw_tail + 1) & 511);
+            if (w & 0x100) aux_byte((uint8_t)w);                    /* 3.0: 마우스 묶음 */
+            else { fe_push_key((uint8_t)w); last_prefix = ((uint8_t)w == 0xE0 || (uint8_t)w == 0xE1); }
+        }
+        if (!last_prefix) break;
+        BS->Stall(100);
     }
 }
 
