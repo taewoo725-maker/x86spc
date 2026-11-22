@@ -58,6 +58,16 @@ int x1b_disk_insert(int d, uint8_t *data, uint32_t size, int wp)
     x1_disk_insert(&g_x1, d & 1, o, p, 1);
     return 1;
 }
+int x1b_disk_is_2hd(int d)                                                  /* 0.13.6: 드라이브 d 의 D88 형식: -1 = 디스크 없음, 1 = 2HD(미디어 종류 0x20, 또는 첫 트랙이 26섹터), 0 = 그 밖(2D) — turbo 의 DIP 자동 부팅 장치를 고를 때 */
+{
+    if (!g_on) return -1;
+    const uint8_t *b = g_x1.disk[d & 1]; uint32_t n = g_x1.disk_len[d & 1];
+    if (!b || n < 0x2B0 + 16) return -1;
+    if (b[0x1B] == 0x20) return 1;
+    uint32_t o = (uint32_t)b[0x20] | (uint32_t)b[0x21] << 8 | (uint32_t)b[0x22] << 16 | (uint32_t)b[0x23] << 24;
+    if (o + 16 > n) return 0;
+    return (b[o + 4] | (b[o + 5] << 8)) == 26 && b[o + 3] == 1;
+}
 void x1b_disk_eject(int d) { if (g_on) x1_disk_insert(&g_x1, d & 1, 0, 0, 0); }
 int x1b_disk_dirty(int d) { return g_on && g_x1.disk_dirty[d & 1] && g_x1.disk[d & 1] != g_conv[d & 1]; }
 void x1b_disk_clean(int d) { if (g_on) g_x1.disk_dirty[d & 1] = 0; }

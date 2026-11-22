@@ -60,6 +60,7 @@ int  x1b_fdd_present(void);
 int  x1b_disk_insert(int d, uint8_t *data, uint32_t size, int wp);
 int  x1b_disk_insert_d88(int d, uint8_t *data, uint32_t size);
 int  x1b_is_d88(const uint8_t *data, uint32_t size);      /* D88 머리의 디스크 크기가 파일 크기와 같은가 */
+int  x1b_disk_is_2hd(int d);                                         /* D88 형식: -1 없음, 1 = 2HD(26섹터×256B), 0 = 2D 등 */
 void x1b_disk_eject(int d);
 int  x1b_disk_dirty(int d);
 void x1b_disk_clean(int d);
