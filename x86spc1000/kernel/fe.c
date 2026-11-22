@@ -1820,9 +1820,9 @@ static uint32_t pres_line32[4096];
  * 공유 상태(그린 영역 목록·여백 판 다시 그리기)는 줄마다 표(pd_*)에 적어 두었다가 메인이 줄 순서대로 반영 → 혼자 그릴 때와 결과가 같음 */
 #define PRES_NCHUNK 6
 #include "fe_log.h"                                   /* 8.0.129 분야별 로그 스위치 (log_area[], 옛 이름 매크로) */
-int log_diag = 1, log_crumb = 0;                        /* log_crumb: 8.0.87 기본 끔 (명령마다 USB 쓰기라 느림) */
+int log_diag = 0, log_crumb = 0;   /* 0.13.11: 진단 스위치는 모두 기본 끔 */                       /* log_crumb: 8.0.87 기본 끔 (명령마다 USB 쓰기라 느림) */
 /* 순서 = fe_log.h 열거형: USB KBD SND MOUSE JOY TP VID WIFI LAN COLOR. 키보드·소리·화면은 예전 기본(켬) 그대로, 새 분야는 끔 */
-int log_area[LA_N] = { 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0 };
+int log_area[LA_N] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };   /* 0.13.11: 모두 기본 끔 (전에는 키보드·소리·화면이 켜짐) */
 int mp_present = 1; int mp_mwait_ini = 1; extern int spc_mp_midi;                                     /* 8.0.23: ini MpPresent (0 = 메인 혼자 그림) */
 static uint32_t pres_par_n;                             /* 일꾼과 나눠 그린 프레임 수 (DIAG) */
 typedef struct { uint32_t line32[4096]; uint8_t adj_e[VDP_W], adj_o[VDP_W], adj_b[VDP_W]; int emu_on, plany, adj_on, adj_v; uint8_t bd; uint32_t y0, y1; } PresCtx;
