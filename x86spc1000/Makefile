@@ -120,7 +120,7 @@ tests/carts/expected.txt: tests/carts/make_carts.py
 build/psgtest: src/psg.c src/psg.h tests/psgtest.c | build
 	$(CC) $(CFLAGS) -o $@ src/psg.c tests/psgtest.c
 
-LHASRC  = $(addprefix third_party/lhasa/,pm1_decoder.c pm2_decoder.c lh1_decoder.c lz5_decoder.c lzs_decoder.c)   # 8.0.44 LHA·PMA 해독기 (lhasa)
+LHASRC  = $(addprefix third_party/lhasa/,pm1_decoder.c pm2_decoder.c lh1_decoder.c lz5_decoder.c lzs_decoder.c) third_party/lzma/LzmaDec.c third_party/lzma/Lzma2Dec.c   # 8.0.44 LHA·PMA 해독기 (lhasa)
 LHAOBJ  = $(notdir $(LHASRC:.c=.o))
 LHABOBJ = $(addprefix build/,$(LHAOBJ))
 FEHOST  = kernel/fe.c kernel/diag.c kernel/smbios.c kernel/keymap.c kernel/kbdmaps.c kernel/input.c kernel/machine.c kernel/sha1.c kernel/romdb.c kernel/png.c kernel/zipx.c kernel/arcx.c $(LHASRC) kernel/basictxt.c kernel/jpegw.c \

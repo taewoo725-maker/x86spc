@@ -181,7 +181,10 @@ def make_arj(files, method):
 if __name__ == '__main__':
     d = sys.argv[1]; os.makedirs(d, exist_ok=True)
     random.seed(7)
-    text = (open('/home/claude/msxemu8/README.md', 'rb').read()[:30000] or b'hello ' * 100)
+    try:
+        text = open('/home/claude/msxemu8/README.md', 'rb').read()[:30000] or b'hello ' * 100
+    except OSError:
+        text = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'README.md'), 'rb').read()[:30000] or b'hello ' * 100
     rnd = bytes(random.randrange(256) for _ in range(3000))
     skew = bytes(random.choice([0]*200 + list(range(1, 40)) + [200, 201, 202]) for _ in range(6000))
     zeros = b'\0' * 5000

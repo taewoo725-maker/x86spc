@@ -3278,7 +3278,7 @@ static int file_type_sz(const char *n, uint32_t size)
     if (ext_is(n, "rom", "mx1", "mx2") || ext_is(n, "ri", 0, 0)) return FT_ROM;
     if (ext_is(n, "dsk", "di1", "di2") || ext_is(n, "360", "720", "d88")) return size > DISK_MAX ? FT_DISKIMG : (size && size <= 368640u) ? FT_DISK360 : size > 737280u ? FT_DISK144 : FT_DISK720;   /* 1.44 MB 넘는 디스크 = 하드, 360 KB 이하 = 5.25인치, 720 KB 넘으면 1.44 MB(2HD) */
     if (ext_is(n, "hdd", "ide", 0)) return FT_HD;
-    if (ext_is(n, "zip", "arj", "pma") || ext_is(n, "lzh", "lha", "lzs")) return FT_ZIP;   /* 8.0.44: .ARJ·.PMA 도 zip 처럼 안을 들여다봄 (zipx.c → arcx.c) */
+    if (ext_is(n, "zip", "arj", "pma") || ext_is(n, "lzh", "lha", "lzs") || ext_is(n, "7z", "7z", "7z")) return FT_ZIP;   /* 0.13.0: .7z 도 (arcx.c) */   /* 8.0.44: .ARJ·.PMA 도 zip 처럼 안을 들여다봄 (zipx.c → arcx.c) */
     if (ext_is(n, "cas", "tap", "wav")) return FT_TAPE;   /* x86spc: SPC-1000 테이프 .cas(머리 16바이트) / .tap(0x30·0x31 비트열) */
     if (ext_is(n, "sta", 0, 0)) return FT_STATE;
     if (ext_is(n, "sf2", 0, 0)) return FT_SOUND;
@@ -3624,7 +3624,8 @@ static void go_up(void)
 }
 
 /* 3.2.0 MED-05: 롬 파일 읽기 — .zip이면 작업 메모리(앞 10 MiB, 상태 저장 자리)에 읽고 안의 첫 롬을 꺼냄 */
-static int is_zip(const char *p) { int n = (int)strlen(p); if (n <= 4 || p[n - 4] != '.') return 0; int a = p[n - 3] | 32, b = p[n - 2] | 32, c = p[n - 1] | 32; return (a == 'z' && b == 'i' && c == 'p') || (a == 'a' && b == 'r' && c == 'j') || (a == 'p' && b == 'm' && c == 'a') || (a == 'l' && b == 'z' && (c == 'h' || c == 's')) || (a == 'l' && b == 'h' && c == 'a'); }   /* 8.0.44: .arj·.pma·.lzh·.lha·.lzs 도 같은 길 */
+static int is_zip(const char *p) { int n = (int)strlen(p); if (n > 3 && p[n - 3] == '.' && p[n - 2] == '7' && (p[n - 1] | 32) == 'z') return 1;   /* 0.13.0: .7z */
+    if (n <= 4 || p[n - 4] != '.') return 0; int a = p[n - 3] | 32, b = p[n - 2] | 32, c = p[n - 1] | 32; return (a == 'z' && b == 'i' && c == 'p') || (a == 'a' && b == 'r' && c == 'j') || (a == 'p' && b == 'm' && c == 'a') || (a == 'l' && b == 'z' && (c == 'h' || c == 's')) || (a == 'l' && b == 'h' && c == 'a'); }   /* 8.0.44: .arj·.pma·.lzh·.lha·.lzs 도 같은 길 */
 static int rom_nth = -1;                                /* 4.0.34: zip 안 몇 번째 롬인지 (-1 = 첫 롬) */
 
 /* 4.0.129: 롬을 슬롯 버퍼(2 MiB)에, 넘으면 큰 버퍼(cart_big, 슬롯 하나만)에 읽는다. 돌려주는 값 = 읽은 곳 (NULL = 실패) */

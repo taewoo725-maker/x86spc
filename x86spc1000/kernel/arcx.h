@@ -6,7 +6,7 @@
 #ifndef X86SPC_ARCX_H
 #define X86SPC_ARCX_H
 #include "zipx.h"
-int arc_kind(const uint8_t *d, uint32_t len);          /* 0 = ARJ·PMA 아님, 1 = ARJ, 2 = PMA */
+int arc_kind(const uint8_t *d, uint32_t len);          /* 0 = ARJ·PMA·7z 아님, 1 = ARJ, 2 = PMA(LHA), 3 = 7z (0.13.0) */
 int arc_extract(const uint8_t *a, uint32_t alen, const char *exts, uint8_t *out, uint32_t max, uint32_t *size, char *name, int namemax);
 int arc_extract_nth(const uint8_t *a, uint32_t alen, const char *exts, int nth, uint8_t *out, uint32_t max, uint32_t *size, char *name, int namemax, int *total);
 int arc_names_ex(const uint8_t *a, uint32_t alen, const char *exts, char (*names)[48], uint32_t *usize, uint32_t *dos, int max);

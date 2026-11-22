@@ -38,6 +38,8 @@ user-supplied content.
   * TimGM6mb SoundFont             GPL-2.0    third_party/timgm6mb/ (data)
   * Munt mt32emu (MT-32 / CM-32L, UEFI build, 5.0.180~)
                                    LGPL-2.1+  third_party/mt32emu/COPYING.LESSER.txt
+  * LZMA SDK 18.05 (LzmaDec, Lzma2Dec; .7z reading, 0.13.0), Igor Pavlov
+                                   public domain  third_party/lzma/README.txt
   * Nuked-SC55 (Roland SC-55 / SC-55mkII, UEFI build, 5.2.60~), nukeykt
                                    GPL-2.0-or-later
                                               third_party/nukedsc55/LICENSE

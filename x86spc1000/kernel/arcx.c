@@ -1,7 +1,7 @@
 /* 만든이: KimTaeWoo */
 /* 도와준이: Lee.J.H */
 /* x86spc - Copyright (C) 2026 Kim Taewoo. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE) */
-/* arcx.c - 8.0.44 .ARJ·.PMA 묶음 파일 읽기. 설명은 arcx.h
+/* arcx.c - 8.0.44 .ARJ·.PMA 묶음 파일 읽기 (0.13.0: .7z 도). 설명은 arcx.h
  *
  * 묶음 안 파일 목록(머리글)을 한 번 훑어 표로 만들고, zipx.c 와 같은 모양의 함수 여섯 개를 그 표로 구현한다.
  * 푸는 쪽:
@@ -10,6 +10,8 @@
  * 풀 때 쓰는 작업 자리는 이 파일의 정적 변수뿐 (한 번에 하나만 풂). */
 #include "arcx.h"
 #include "../third_party/lhasa/lha_decoder.h"
+#include "../third_party/lzma/LzmaDec.h"
+#include "../third_party/lzma/Lzma2Dec.h"
 #include <string.h>
 
 static uint32_t rd16(const uint8_t *p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8); }
@@ -26,6 +28,7 @@ static int lha_method_ok(const uint8_t *m)
 int arc_kind(const uint8_t *d, uint32_t len)
 {
     if (len >= 4 && d[0] == 0x60 && d[1] == 0xEA) return 1;
+    if (len >= 32 && d[0] == '7' && d[1] == 'z' && d[2] == 0xBC && d[3] == 0xAF && d[4] == 0x27 && d[5] == 0x1C) return 3;   /* 0.13.0: .7z */
     if (len >= 26 && d[2] == '-' && d[6] == '-' && (d[3] == 'p' || d[3] == 'l') && d[20] <= 2 && lha_method_ok(d + 2)) return 2;   /* LHA 머리글: .LZH·.LHA·.PMA */
     return 0;
 }
@@ -36,6 +39,7 @@ typedef struct {
     const uint8_t *name; uint16_t nlen;
     uint8_t kind, method, dir, bad;         /* bad = 암호·조각 등 못 푸는 것 */
     uint32_t data, csize, usize, dos, crc;
+    uint8_t crcd;                           /* 7z: crc 가 있는지 */
 } ArcEnt;
 static ArcEnt tab[ARC_MAX];
 static int tabn;
@@ -177,10 +181,12 @@ static int scan_lha(const uint8_t *d, uint32_t len)
     return 0;
 }
 
+static int scan_7z(const uint8_t *d, uint32_t len);
+static int unpack_7z(const uint8_t *a, const ArcEnt *e, uint8_t *out, uint32_t max);
 static int scan(const uint8_t *d, uint32_t len)
 {
     int k = arc_kind(d, len);
-    return k == 1 ? scan_arj(d, len) : k == 2 ? scan_lha(d, len) : ZIPX_BAD;
+    return k == 1 ? scan_arj(d, len) : k == 2 ? scan_lha(d, len) : k == 3 ? scan_7z(d, len) : ZIPX_BAD;
 }
 
 /* ---- ARJ 풀기 (방법 1~4) ---- */
@@ -470,6 +476,7 @@ static int pm_decode(const ArcEnt *e, const uint8_t *a, uint8_t *out, uint32_t m
 /* 항목 하나 풀기: 0 = 성공 */
 static int unpack(const uint8_t *a, const ArcEnt *e, uint8_t *out, uint32_t max)
 {
+    if (e->kind == 3) return unpack_7z(a, e, out, max);
     if (e->usize > max) return ZIPX_BIG;
     if (e->bad) return ZIPX_METHOD;
     if (e->kind == 1) {
@@ -492,6 +499,311 @@ static int unpack(const uint8_t *a, const ArcEnt *e, uint8_t *out, uint32_t max)
         } else return ZIPX_METHOD;
         if (crc16_lha(out, e->usize) != (uint16_t)e->crc) return ZIPX_BAD;
     }
+    return 0;
+}
+
+/* ---- 7z (.7z) 읽기: 컨테이너는 직접 읽고(7zFormat.txt), 풀기는 LZMA SDK 18.05(third_party/lzma, 공개 도메인)의 LzmaDec·Lzma2Dec 로 한다.
+ * 지원: 머리글 압축(0x17)·솔리드, 폴더 하나에 해독기 하나인 것 — Copy · LZMA · LZMA2. BCJ 같은 필터·여러 해독기·암호·여러 조각은 ZIPX_METHOD.
+ * 폴더(묶음 한 덩어리) 전체를 한 번에 sz_out 에 풀고 거기서 파일 하나를 떼어 줌 (솔리드는 앞부분부터 풀어야 하므로). 풀린 크기가 SZ_OUT_MAX 를 넘으면 ZIPX_BIG. */
+#define SZ_OUT_MAX (16u << 20)
+#define SZ_FMAX 512                                    /* 폴더 수 */
+#define SZ_SMAX 4096                                   /* 스트림(파일) 수 */
+#define SZ_NAMES (192u << 10)                          /* 이름 저장 자리 (UTF-8) */
+static uint8_t sz_out[SZ_OUT_MAX];                     /* 폴더 풀기 결과 = 머리글 풀기 결과 (머리글은 훑은 뒤 필요 없음) */
+static uint8_t sz_arena[1u << 20]; static uint32_t sz_arena_n;
+static void *sz_alloc(ISzAllocPtr p, size_t n) { (void)p; n = (n + 15) & ~(size_t)15; if (n > sizeof sz_arena - sz_arena_n) return 0; void *r = sz_arena + sz_arena_n; sz_arena_n += (uint32_t)n; return r; }
+static void sz_free(ISzAllocPtr p, void *a) { (void)p; (void)a; }
+static const ISzAlloc sz_alloc_t = { sz_alloc, sz_free };
+
+typedef struct { const uint8_t *p, *end; int err; } SzRd;
+static uint8_t sz_r8(SzRd *r) { if (r->p >= r->end) { r->err = 1; return 0; } return *r->p++; }
+static uint64_t sz_rnum(SzRd *r)                       /* 7z 수: 첫 바이트 앞쪽 1 의 개수 = 뒤따르는 바이트 수 */
+{
+    uint8_t first = sz_r8(r), mask = 0x80; uint64_t v = 0;
+    for (int i = 0; i < 8; i++) {
+        if (!(first & mask)) return v | ((uint64_t)(first & (mask - 1u)) << (8 * i));
+        v |= (uint64_t)sz_r8(r) << (8 * i); mask >>= 1;
+    }
+    return v;
+}
+static uint32_t sz_r32(SzRd *r) { uint32_t v = 0; for (int i = 0; i < 4; i++) v |= (uint32_t)sz_r8(r) << (8 * i); return v; }
+static void sz_skip(SzRd *r, uint64_t n) { if (n > (uint64_t)(r->end - r->p)) { r->err = 1; r->p = r->end; } else r->p += n; }
+static void sz_bits(SzRd *r, uint8_t *v, uint32_t n)   /* 비트 벡터 (앞쪽 비트부터), v[i] = 0/1 */
+{
+    uint8_t b = 0, m = 0;
+    for (uint32_t i = 0; i < n; i++) { if (!m) { b = sz_r8(r); m = 0x80; } v[i] = (b & m) ? 1 : 0; m >>= 1; }
+}
+static void sz_digests(SzRd *r, uint32_t n, uint32_t *crc, uint8_t *def)
+{
+    if (n > SZ_SMAX) { r->err = 1; return; }
+    if (sz_r8(r)) for (uint32_t i = 0; i < n; i++) def[i] = 1; else sz_bits(r, def, n);
+    for (uint32_t i = 0; i < n; i++) if (def[i]) crc[i] = sz_r32(r); else crc[i] = 0;
+}
+
+static struct { uint64_t pack_off, pack_size, unpack_size; uint32_t crc, nout, npk; uint8_t crcd, method, props[5], plen; } sz_f[SZ_FMAX];
+static uint32_t sz_nf, sz_npack, sz_alen;
+static uint64_t sz_packpos, sz_packsz[SZ_FMAX];
+static struct { uint32_t f, off, size, crc; uint8_t crcd; } sz_s[SZ_SMAX];
+static uint32_t sz_ns;
+static char sz_names[SZ_NAMES]; static uint32_t sz_names_n;
+
+static void sz_pack_info(SzRd *r)
+{
+    sz_packpos = sz_rnum(r); uint64_t n = sz_rnum(r);
+    if (n > SZ_FMAX) { r->err = 1; return; }
+    sz_npack = (uint32_t)n;
+    for (;;) {
+        uint8_t id = sz_r8(r);
+        if (r->err || id == 0) break;
+        if (id == 0x09) for (uint32_t i = 0; i < sz_npack; i++) sz_packsz[i] = sz_rnum(r);
+        else if (id == 0x0A) { uint32_t c[SZ_FMAX]; uint8_t d[SZ_FMAX]; sz_digests(r, sz_npack, c, d); }
+        else { r->err = 1; break; }
+    }
+}
+static void sz_folder(SzRd *r, uint32_t fi)
+{
+    uint64_t nc = sz_rnum(r);
+    uint32_t tin = 0, tout = 0, idc = 0; uint64_t id0 = 0; int complex0 = 0, psz0 = 0; uint8_t pr[5] = { 0 };
+    if (nc == 0 || nc > 8) { r->err = 1; return; }
+    for (uint32_t c = 0; c < nc && !r->err; c++) {
+        uint8_t fl = sz_r8(r); uint32_t ids = fl & 15; uint64_t id = 0; uint32_t nin = 1, nout = 1;
+        if (ids > 8) { r->err = 1; return; }
+        for (uint32_t i = 0; i < ids; i++) id = (id << 8) | sz_r8(r);
+        if (fl & 0x10) { nin = (uint32_t)sz_rnum(r); nout = (uint32_t)sz_rnum(r); }
+        if (fl & 0x20) {
+            uint64_t ps = sz_rnum(r);
+            for (uint64_t i = 0; i < ps; i++) { uint8_t b = sz_r8(r); if (c == 0 && i < 5) pr[i] = b; }
+            if (c == 0) psz0 = (int)(ps > 255 ? 255 : ps);
+        }
+        if (c == 0) { id0 = id; complex0 = (fl & 0x10) != 0; idc = ids; }
+        tin += nin; tout += nout;
+    }
+    if (tout == 0 || tout > 64 || tin > 64) { r->err = 1; return; }
+    uint32_t nb = tout - 1;
+    for (uint32_t i = 0; i < nb; i++) { sz_rnum(r); sz_rnum(r); }
+    uint32_t np = tin - nb;
+    if (np > 1) for (uint32_t i = 0; i < np; i++) sz_rnum(r);
+    (void)idc;
+    sz_f[fi].nout = tout; sz_f[fi].npk = np;
+    sz_f[fi].method = 3;                                  /* 모르는 것 */
+    if (nc == 1 && !complex0) {
+        if (id0 == 0) sz_f[fi].method = 0;                                    /* Copy */
+        else if (id0 == 0x030101 && psz0 == 5) { sz_f[fi].method = 1; memcpy(sz_f[fi].props, pr, 5); sz_f[fi].plen = 5; }     /* LZMA */
+        else if (id0 == 0x21 && psz0 == 1) { sz_f[fi].method = 2; sz_f[fi].props[0] = pr[0]; sz_f[fi].plen = 1; }          /* LZMA2 */
+    }
+}
+static void sz_streams_info(SzRd *r, int *have_sub)
+{
+    uint32_t nunp[SZ_FMAX];
+    *have_sub = 0; sz_nf = 0; sz_ns = 0;
+    for (;;) {
+        uint8_t id = sz_r8(r);
+        if (r->err || id == 0) break;
+        if (id == 0x06) sz_pack_info(r);
+        else if (id == 0x07) {
+            if (sz_r8(r) != 0x0B) { r->err = 1; break; }
+            uint64_t n = sz_rnum(r);
+            if (n > SZ_FMAX || sz_r8(r) != 0) { r->err = 1; break; }
+            sz_nf = (uint32_t)n;
+            memset(sz_f, 0, sizeof sz_f[0] * sz_nf);
+            for (uint32_t i = 0; i < sz_nf && !r->err; i++) sz_folder(r, i);
+            for (;;) {
+                uint8_t t = sz_r8(r);
+                if (r->err || t == 0) break;
+                if (t == 0x0C) {
+                    for (uint32_t i = 0; i < sz_nf; i++) { uint64_t last = 0; for (uint32_t k = 0; k < sz_f[i].nout; k++) last = sz_rnum(r); sz_f[i].unpack_size = last; }   /* 마지막 출력 = 폴더의 최종 출력 (해독기 하나면 그것) */
+                } else if (t == 0x0A) {
+                    uint32_t c[SZ_FMAX]; uint8_t d[SZ_FMAX];
+                    sz_digests(r, sz_nf, c, d);
+                    for (uint32_t i = 0; i < sz_nf; i++) { sz_f[i].crc = c[i]; sz_f[i].crcd = d[i]; }
+                } else { r->err = 1; break; }
+            }
+        } else if (id == 0x08) {
+            *have_sub = 1;
+            for (uint32_t i = 0; i < sz_nf; i++) nunp[i] = 1;
+            uint8_t t = sz_r8(r);
+            if (t == 0x0D) { for (uint32_t i = 0; i < sz_nf; i++) { uint64_t v = sz_rnum(r); if (v > SZ_SMAX) { r->err = 1; return; } nunp[i] = (uint32_t)v; } t = sz_r8(r); }
+            sz_ns = 0;
+            for (uint32_t i = 0; i < sz_nf && !r->err; i++) {                 /* 크기: 폴더마다 (개수-1)개, 마지막은 나머지 */
+                if (!nunp[i]) continue;
+                uint64_t sum = 0; uint32_t off = 0;
+                for (uint32_t j = 0; j < nunp[i]; j++) {
+                    uint64_t sz;
+                    if (j + 1 < nunp[i]) { if (t != 0x09) { r->err = 1; return; } sz = sz_rnum(r); sum += sz; }
+                    else { if (sum > sz_f[i].unpack_size) { r->err = 1; return; } sz = sz_f[i].unpack_size - sum; }
+                    if (sz_ns >= SZ_SMAX || sz > 0xFFFFFFFFu) { r->err = 1; return; }
+                    sz_s[sz_ns].f = i; sz_s[sz_ns].off = off; sz_s[sz_ns].size = (uint32_t)sz; sz_s[sz_ns].crcd = 0; sz_s[sz_ns].crc = 0;
+                    off += (uint32_t)sz; sz_ns++;
+                }
+            }
+            if (t == 0x09) t = sz_r8(r);
+            { uint32_t need = 0, idx = 0;                                       /* 아직 모르는 CRC: 폴더에 스트림이 하나이고 폴더 CRC 가 있으면 그것을 씀 */
+              for (uint32_t i = 0; i < sz_nf; i++) { if (nunp[i] == 1 && sz_f[i].crcd) continue; need += nunp[i]; }
+              uint32_t c[SZ_SMAX]; uint8_t d[SZ_SMAX]; memset(d, 0, sizeof d);
+              if (t == 0x0A) { sz_digests(r, need, c, d); t = sz_r8(r); }
+              uint32_t si = 0, k = 0;
+              for (uint32_t i = 0; i < sz_nf; i++) {
+                  for (uint32_t j = 0; j < nunp[i]; j++, si++) {
+                      if (nunp[i] == 1 && sz_f[i].crcd) { sz_s[si].crc = sz_f[i].crc; sz_s[si].crcd = 1; }
+                      else { if (k < need && d[k]) { sz_s[si].crc = c[k]; sz_s[si].crcd = 1; } k++; }
+                  }
+              }
+              (void)idx; }
+            if (t != 0) r->err = 1;
+        } else { r->err = 1; break; }
+    }
+    if (!*have_sub && !r->err) {                                                   /* 부분 스트림 정보가 없으면 폴더마다 스트림 하나 */
+        sz_ns = 0;
+        for (uint32_t i = 0; i < sz_nf && sz_ns < SZ_SMAX; i++, sz_ns++) {
+            if (sz_f[i].unpack_size > 0xFFFFFFFFu) { r->err = 1; break; }
+            sz_s[sz_ns].f = i; sz_s[sz_ns].off = 0; sz_s[sz_ns].size = (uint32_t)sz_f[i].unpack_size; sz_s[sz_ns].crc = sz_f[i].crc; sz_s[sz_ns].crcd = sz_f[i].crcd;
+        }
+    }
+    uint64_t pk = 32 + sz_packpos; uint32_t pi = 0;                                  /* 폴더마다 묶인 조각의 위치 */
+    for (uint32_t i = 0; i < sz_nf && !r->err; i++) {
+        if (sz_f[i].npk != 1 || pi >= sz_npack) { sz_f[i].method = 3; pi += sz_f[i].npk; continue; }
+        sz_f[i].pack_off = pk; sz_f[i].pack_size = sz_packsz[pi];
+        pk += sz_packsz[pi]; pi++;
+    }
+}
+
+/* 폴더 하나를 sz_out 에 풂: 0 = 성공 */
+static int sz_unpack_folder(const uint8_t *a, uint32_t f)
+{
+    if (f >= sz_nf || sz_f[f].method == 3) return ZIPX_METHOD;
+    uint64_t us = sz_f[f].unpack_size;
+    if (us > SZ_OUT_MAX) return ZIPX_BIG;
+    if (sz_f[f].pack_off > sz_alen || sz_f[f].pack_size > sz_alen - sz_f[f].pack_off) return ZIPX_BAD;
+    const uint8_t *src = a + sz_f[f].pack_off;
+    SizeT dl = (SizeT)us, sl = (SizeT)sz_f[f].pack_size;
+    ELzmaStatus st;
+    sz_arena_n = 0;
+    if (sz_f[f].method == 0) { if (sl != dl) return ZIPX_BAD; memcpy(sz_out, src, dl); return 0; }
+    SRes r = sz_f[f].method == 1 ? LzmaDecode(sz_out, &dl, src, &sl, sz_f[f].props, 5, LZMA_FINISH_ANY, &st, &sz_alloc_t)
+                                 : Lzma2Decode(sz_out, &dl, src, &sl, sz_f[f].props[0], LZMA_FINISH_ANY, &st, &sz_alloc_t);
+    if (r == SZ_ERROR_MEM) return ZIPX_BIG;
+    if (r != SZ_OK || dl != (SizeT)us) return ZIPX_BAD;
+    if (sz_f[f].crcd && crc32_of(sz_out, (uint32_t)us) != sz_f[f].crc) return ZIPX_BAD;
+    return 0;
+}
+
+static uint32_t sz_filetime_dos(uint64_t ft)           /* FILETIME(1601, 100 ns) → DOS 날짜<<16 | 시간 */
+{
+    if (!ft) return 0;
+    uint64_t s = ft / 10000000ull;
+    if (s < 11644473600ull + 315532800ull) return 0;    /* 1980 이전 */
+    return unix_to_dos((uint32_t)(s - 11644473600ull));
+}
+
+static int scan_7z(const uint8_t *d, uint32_t len)
+{
+    tabn = 0; sz_nf = 0; sz_ns = 0; sz_names_n = 0; sz_alen = len;
+    if (len < 32) return ZIPX_BAD;
+    uint32_t crc0 = rd32(d + 8);
+    if (crc32_of(d + 12, 20) != crc0) return ZIPX_BAD;
+    uint64_t off = (uint64_t)rd32(d + 12) | ((uint64_t)rd32(d + 16) << 32), sz = (uint64_t)rd32(d + 20) | ((uint64_t)rd32(d + 24) << 32);
+    uint32_t hcrc = rd32(d + 28);
+    if (sz == 0) return 0;                                         /* 빈 묶음 */
+    if (off > len - 32 || sz > len - 32 - off) return ZIPX_BAD;
+    const uint8_t *h = d + 32 + off;
+    if (crc32_of(h, (uint32_t)sz) != hcrc) return ZIPX_BAD;
+    SzRd rd = { h, h + sz, 0 };
+    uint8_t id = sz_r8(&rd);
+    int have_sub;
+    if (id == 0x17) {                                              /* 머리글이 압축되어 있음: 풀어서 sz_out 에 */
+        sz_streams_info(&rd, &have_sub);
+        if (rd.err || sz_nf < 1) return ZIPX_BAD;
+        int r = sz_unpack_folder(d, 0);
+        if (r) return r;
+        uint32_t hl = (uint32_t)sz_f[0].unpack_size;
+        sz_nf = 0; sz_ns = 0;
+        rd.p = sz_out; rd.end = sz_out + hl; rd.err = 0;
+        id = sz_r8(&rd);
+    }
+    if (id != 0x01) return ZIPX_BAD;
+    uint32_t nfiles = 0;
+    static uint8_t empty_s[SZ_SMAX + 8], empty_f[SZ_SMAX + 8]; static uint32_t nameoff[SZ_SMAX + 8]; static uint64_t mt[SZ_SMAX + 8]; static uint8_t mt_def[SZ_SMAX + 8];
+    memset(empty_s, 0, sizeof empty_s); memset(empty_f, 0, sizeof empty_f); memset(mt_def, 0, sizeof mt_def);
+    int have_files = 0;
+    for (;;) {
+        id = sz_r8(&rd);
+        if (rd.err) return ZIPX_BAD;
+        if (id == 0) break;
+        if (id == 0x02) { for (;;) { uint8_t t = sz_r8(&rd); if (rd.err || !t) break; sz_skip(&rd, sz_rnum(&rd)); } }
+        else if (id == 0x03) return ZIPX_METHOD;                   /* 추가 스트림 정보: 안 씀 */
+        else if (id == 0x04) { sz_streams_info(&rd, &have_sub); if (rd.err) return ZIPX_BAD; }
+        else if (id == 0x05) {
+            have_files = 1;
+            uint64_t nf = sz_rnum(&rd);
+            if (nf > SZ_SMAX) return ZIPX_BIG;
+            nfiles = (uint32_t)nf;
+            uint32_t nempty = 0;
+            for (;;) {
+                uint8_t t = sz_r8(&rd);
+                if (rd.err) return ZIPX_BAD;
+                if (t == 0) break;
+                uint64_t psz = sz_rnum(&rd);
+                if (psz > (uint64_t)(rd.end - rd.p)) return ZIPX_BAD;
+                const uint8_t *next = rd.p + psz;
+                if (t == 0x0E) { sz_bits(&rd, empty_s, nfiles); nempty = 0; for (uint32_t i = 0; i < nfiles; i++) nempty += empty_s[i]; }
+                else if (t == 0x0F) sz_bits(&rd, empty_f, nempty);
+                else if (t == 0x11) {
+                    if (sz_r8(&rd) != 0) return ZIPX_METHOD;
+                    for (uint32_t i = 0; i < nfiles; i++) {
+                        nameoff[i] = sz_names_n;
+                        for (;;) {                                    /* UTF-16LE → UTF-8 */
+                            if (rd.end - rd.p < 2) return ZIPX_BAD;
+                            uint32_t c = rd.p[0] | ((uint32_t)rd.p[1] << 8); rd.p += 2;
+                            if (c == 0) break;
+                            if (c >= 0xD800 && c < 0xDC00 && rd.end - rd.p >= 2) { uint32_t c2 = rd.p[0] | ((uint32_t)rd.p[1] << 8); if (c2 >= 0xDC00 && c2 < 0xE000) { rd.p += 2; c = 0x10000 + ((c - 0xD800) << 10) + (c2 - 0xDC00); } }
+                            uint8_t u[4]; int un = c < 0x80 ? (u[0] = (uint8_t)c, 1) : c < 0x800 ? (u[0] = (uint8_t)(0xC0 | (c >> 6)), u[1] = (uint8_t)(0x80 | (c & 63)), 2)
+                                : c < 0x10000 ? (u[0] = (uint8_t)(0xE0 | (c >> 12)), u[1] = (uint8_t)(0x80 | ((c >> 6) & 63)), u[2] = (uint8_t)(0x80 | (c & 63)), 3)
+                                : (u[0] = (uint8_t)(0xF0 | (c >> 18)), u[1] = (uint8_t)(0x80 | ((c >> 12) & 63)), u[2] = (uint8_t)(0x80 | ((c >> 6) & 63)), u[3] = (uint8_t)(0x80 | (c & 63)), 4);
+                            if (sz_names_n + (uint32_t)un + 1 >= SZ_NAMES) return ZIPX_BIG;
+                            for (int k = 0; k < un; k++) sz_names[sz_names_n++] = (char)u[k];
+                        }
+                        sz_names[sz_names_n++] = 0;
+                    }
+                } else if (t == 0x14) {
+                    if (sz_r8(&rd)) sz_skip(&rd, 0), memset(mt_def, 1, nfiles); else sz_bits(&rd, mt_def, nfiles);
+                    if (sz_r8(&rd) == 0) for (uint32_t i = 0; i < nfiles; i++) if (mt_def[i]) { uint64_t v = 0; for (int k = 0; k < 8; k++) v |= (uint64_t)sz_r8(&rd) << (8 * k); mt[i] = v; }
+                }
+                if (rd.err) return ZIPX_BAD;
+                rd.p = next;
+            }
+        } else return ZIPX_BAD;
+    }
+    if (!have_files) return 0;
+    uint32_t si = 0, ei = 0;
+    for (uint32_t i = 0; i < nfiles; i++) {
+        ArcEnt *e = &tab[tabn];
+        const char *nm = sz_names + nameoff[i];
+        uint32_t nl = 0; while (nm[nl]) nl++;
+        int dir = 0, bad = 0; uint32_t usize = 0, fo = 0, doff = 0, crc = 0; uint8_t crcd = 0, method = 0;
+        if (empty_s[i]) { dir = !empty_f[ei]; ei++; }
+        else {
+            if (si >= sz_ns) return ZIPX_BAD;
+            usize = sz_s[si].size; fo = sz_s[si].f; doff = sz_s[si].off; crc = sz_s[si].crc; crcd = sz_s[si].crcd;
+            method = sz_f[fo].method; bad = method == 3; si++;
+        }
+        if (tabn >= ARC_MAX) continue;                             /* 표가 차면 나머지는 버림 (스트림 순서는 위에서 이미 셈) */
+        e->name = (const uint8_t *)nm; e->nlen = (uint16_t)(nl > 65535 ? 65535 : nl);
+        e->kind = 3; e->method = method; e->dir = (uint8_t)dir; e->bad = (uint8_t)bad;
+        e->data = doff; e->csize = fo; e->usize = usize; e->dos = mt_def[i] ? sz_filetime_dos(mt[i]) : 0; e->crc = crc; e->crcd = crcd;
+        tabn++;
+    }
+    return 0;
+}
+static int unpack_7z(const uint8_t *a, const ArcEnt *e, uint8_t *out, uint32_t max)
+{
+    if (e->usize > max) return ZIPX_BIG;
+    if (e->bad) return ZIPX_METHOD;
+    if (e->dir || !e->usize) return 0;
+    int r = sz_unpack_folder(a, e->csize);
+    if (r) return r;
+    if (e->data > sz_f[e->csize].unpack_size || e->usize > sz_f[e->csize].unpack_size - e->data) return ZIPX_BAD;
+    if (e->crcd && crc32_of(sz_out + e->data, e->usize) != e->crc) return ZIPX_BAD;
+    memcpy(out, sz_out + e->data, e->usize);
     return 0;
 }
 

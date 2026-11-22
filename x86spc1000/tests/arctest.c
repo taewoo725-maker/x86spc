@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static uint8_t buf[8u << 20], out[8u << 20];
+static uint8_t buf[64u << 20], out[20u << 20];
 static int listcb(void *c, const ZipEnt *e) { (void)c; printf("   list: %s%s %u %04u-%02u-%02u %02u:%02u\n", e->name, e->dir ? "/" : "", e->size, e->year, e->mon, e->day, e->hour, e->min); return 0; }
 
 int main(int argc, char **argv)

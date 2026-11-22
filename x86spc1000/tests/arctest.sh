@@ -5,12 +5,13 @@ set -e
 cd "$(dirname "$0")/.."
 make -s build/arctest >/dev/null
 rm -rf build/arjt; python3 tests/arjenc.py build/arjt >/dev/null
-./build/arctest tests/data/arc/*.pma tests/data/arc/*.lz[hs] tests/data/arc/bla.arj build/arjt/m0.arj build/arjt/m1.arj build/arjt/m4.arj > build/arctest.log 2>&1 || { tail -20 build/arctest.log; echo "arctest: FAIL"; exit 1; }
+rm -rf build/szt; python3 tests/szenc.py build/szt >/dev/null
+./build/arctest tests/data/arc/*.pma tests/data/arc/*.lz[hs] tests/data/arc/bla.arj build/arjt/m0.arj build/arjt/m1.arj build/arjt/m4.arj build/szt/copy.7z build/szt/lzma.7z build/szt/lzma2.7z build/szt/one.7z > build/arctest.log 2>&1 || { tail -20 build/arctest.log; echo "arctest: FAIL"; exit 1; }
 # 뒤틀린 파일로 죽지 않는지 (ASAN·UBSAN)
 python3 - <<'PY'
 import random, subprocess, sys, glob
 random.seed(5)
-srcs = glob.glob("tests/data/arc/*.pma") + glob.glob("tests/data/arc/*.lz[hs]") + ['build/arjt/m1.arj', 'build/arjt/m4.arj']
+srcs = glob.glob("tests/data/arc/*.pma") + glob.glob("tests/data/arc/*.lz[hs]") + ['build/arjt/m1.arj', 'build/arjt/m4.arj', 'build/szt/lzma.7z', 'build/szt/lzma2.7z', 'build/szt/copy.7z']
 for it in range(80):
     d = bytearray(open(random.choice(srcs), 'rb').read())
     for _ in range(random.choice([1, 3, 10])): d[random.randrange(len(d))] = random.randrange(256)
@@ -21,4 +22,4 @@ for it in range(80):
     if 'Sanitizer' in e or 'runtime error' in e or r.returncode < 0:
         print(e[:500]); sys.exit(1)
 PY
-echo "arctest: ok (PMA pm0/pm1/pm2, LZH lh1/4/5/6/7/lz5/lzs, ARJ 0/1/4, fuzz)"
+echo "arctest: ok (PMA pm0/pm1/pm2, LZH lh1/4/5/6/7/lz5/lzs, ARJ 0/1/4, 7z Copy/LZMA/LZMA2, fuzz)"
