@@ -476,6 +476,7 @@ int main(void)
         if (getenv("FMINFO_F") && f == atoi(getenv("FMINFO_F"))) printf("FM: %d\n", fe_test_fm());
         if (getenv("FEHD") && f == (getenv("FEHD_F") ? atoi(getenv("FEHD_F")) : 30)) fe_insert_hd(getenv("FEHD"));   /* X1 turbo 하드디스크 꽂기 시험 */
         if (getenv("FEDISK2") && f == (getenv("FEDISK2_F") ? atoi(getenv("FEDISK2_F")) : 400)) { struct timespec t0_, t1_; clock_gettime(CLOCK_MONOTONIC, &t0_); fe_insert_disk(0, getenv("FEDISK2")); clock_gettime(CLOCK_MONOTONIC, &t1_); printf("insert2 took %.2f ms\n", (t1_.tv_sec - t0_.tv_sec) * 1e3 + (t1_.tv_nsec - t0_.tv_nsec) / 1e6); }   /* 시험: 두 번째 삽입 (꺼냈다 다시 꽂기) */
+        if (getenv("FEDISKB") && f == (getenv("FEDISKB_F") ? atoi(getenv("FEDISKB_F")) : 2)) fe_insert_disk(1, getenv("FEDISKB"));   /* 0.13.7: B 드라이브에 꽂기 (디스크 두 장 게임) */
         if (getenv("FEDISK") && f == (getenv("FEDISK_F") ? atoi(getenv("FEDISK_F")) : 2)) fe_insert_disk(0, getenv("FEDISK"));   /* 3.5.5: 프런트엔드로 넣기 (저장까지 시험) */
         if (f == 1 && getenv("DISKA")) {                /* 3.4.2: 시험용 A 드라이브 디스크 (호스트 경로, 첫 프레임 뒤) */
             static uint8_t db[2u << 20];
