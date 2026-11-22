@@ -119,9 +119,9 @@ static int build_tape(const char *snapf, const char *sitesf, const char *name, c
         unsigned b = a; while (b < 65536 && cover[b]) b++;
         while (a < b) { unsigned m = b - a > 4096 ? 4096 : b - a; if (nch >= 60) { fprintf(stderr, "RAM 조각이 너무 많음\n"); return 1; } ch[nch].a = a; ch[nch].n = m; nch++; a += m; }
     }
-    for (int i = 0; i < nch; i++) if (ch[i].a < 0xD600 && ch[i].a + ch[i].n > 0xD000) { fprintf(stderr, "게임 RAM 이 shim 스테이징(D000~D5FF)과 겹침: %04X+%u (이 게임은 못 바꿈)\n", ch[i].a, ch[i].n); return 1; }
+    for (int i = 0; i < nch; i++) if (ch[i].a < 0xD700 && ch[i].a + ch[i].n > 0xD000) { fprintf(stderr, "게임 RAM 이 shim 스테이징(D000~D6FF)과 겹침: %04X+%u (이 게임은 못 바꿈)\n", ch[i].a, ch[i].n); return 1; }
     /* ---- shim 에 상태표 */
-    uint8_t shim[0x600]; memcpy(shim, SHIM, sizeof shim);
+    uint8_t shim[0x700]; memcpy(shim, SHIM, sizeof shim);
     uint16_t sr[10] = { (uint16_t)af2, (uint16_t)bc2, (uint16_t)de2, (uint16_t)hl2, (uint16_t)ix, (uint16_t)iy, (uint16_t)bc, (uint16_t)de, (uint16_t)hl, (uint16_t)af };
     memcpy(shim + SH_STREG, sr, 20); shim[SH_STSP] = (uint8_t)sp; shim[SH_STSP + 1] = (uint8_t)(sp >> 8); shim[SH_STPC] = (uint8_t)pc; shim[SH_STPC + 1] = (uint8_t)(pc >> 8);
     memcpy(shim + SH_STVDP, vdp, 8); memcpy(shim + SH_STPSG, psg, 14); shim[SH_EIPATCH] = iff1 ? 0xFB : 0x00;
@@ -131,11 +131,11 @@ static int build_tape(const char *snapf, const char *sitesf, const char *name, c
     memcpy(code + cl, c1, sizeof c1); cl += sizeof c1; code[cl++] = 0x06; code[cl++] = (uint8_t)npairs;
     static const uint8_t c2[] = { 0xC5, 0xCD, 0x27, 0x00, 0xCD, 0x2A, 0x00, 0xCD, 0x00, 0xD1, 0xC1, 0x10, 0xF3 };
     memcpy(code + cl, c2, sizeof c2); cl += sizeof c2;
-    static const uint8_t c3[] = { 0xF3, 0x21, 0x00, 0xD0, 0x11, 0x00, 0x00, 0x01, 0x00, 0x06, 0xED, 0xB0, 0xC3 };
+    static const uint8_t c3[] = { 0xF3, 0x21, 0x00, 0xD0, 0x11, 0x00, 0x00, 0x01, 0x00, 0x07, 0xED, 0xB0, 0xC3 };
     memcpy(code + cl, c3, sizeof c3); cl += sizeof c3; code[cl++] = (uint8_t)SH_START2; code[cl++] = (uint8_t)(SH_START2 >> 8);
     static const uint8_t jp[] = { 0xC3, 0xD6, 0x13 };
     header_block(name, 3, 0x1462, code, cl, 0xFF); bits_block(jp, 3, 0);
-    header_block("SHIM", 0x600, 0xD000, code, cl, 0xFF); bits_block(shim, 0x600, 0);
+    header_block("SHIM", 0x700, 0xD000, code, cl, 0xFF); bits_block(shim, 0x700, 0);
     for (int k = 0; k < 4; k++) { char nm[8]; sprintf(nm, "VRAM%d", k); header_block(nm, 0x1000, 0xD800, code, cl, k); bits_block(vram + k * 0x1000, 0x1000, 0); }
     for (int i = 0; i < nch; i++) { char nm[16]; sprintf(nm, "R%04X", ch[i].a); header_block(nm, ch[i].n, ch[i].a, code, cl, 0xFF); bits_block(ram + ch[i].a, ch[i].n, 0); }
     for (int i = 0; i < 2000; i++) pb(0);
@@ -144,7 +144,7 @@ static int build_tape(const char *snapf, const char *sitesf, const char *name, c
     fwrite("SPC-1000.CASfmt\0", 1, 16, o);
     for (size_t k = 0; k < nbits; k += 8) { int v = 0; for (int j = 0; j < 8; j++) v = (v << 1) | bits[k + j]; fputc(v, o); }
     fclose(o);
-    printf("RAM %u 바이트(%d 조각) + VRAM 16384 + shim 1536 → %s (%.0f KB)\n", ({ unsigned t = 0; for (int i = 0; i < nch; i++) t += ch[i].n; t; }), nch, outf, nbits / 8 / 1024.0);
+    printf("RAM %u 바이트(%d 조각) + VRAM 16384 + shim 1792 → %s (%.0f KB)\n", ({ unsigned t = 0; for (int i = 0; i < nch; i++) t += ch[i].n; t; }), nch, outf, nbits / 8 / 1024.0);
     printf("복원: PC=%04X SP=%04X iff1=%d  VDP %02X %02X %02X %02X %02X %02X %02X %02X\n", pc, sp, iff1, vdp[0], vdp[1], vdp[2], vdp[3], vdp[4], vdp[5], vdp[6], vdp[7]);
     return 0;
 }
