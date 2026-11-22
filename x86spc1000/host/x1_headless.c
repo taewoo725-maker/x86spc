@@ -189,7 +189,13 @@ int main(int argc, char **argv)
                 if (nopcatch) {
                     unsigned k = rn++ % 40; ring[k].pc = x.cpu.pc; ring[k].af = x.cpu.af.w; ring[k].bc = x.cpu.bc.w; ring[k].de = x.cpu.de.w; ring[k].hl = x.cpu.hl.w; ring[k].sp = x.cpu.sp.w; ring[k].op = (x.ram_bank == 0 && x.cpu.pc < 0x8000) ? x.ipl[x.cpu.pc] : x.ram[x.cpu.pc]; ring[k].rb = x.ram_bank;
                     nops = (x.ram_bank && ring[k].op == 0 && x.cpu.pc >= 0x1000) ? nops + 1 : 0;
-                    if (nops >= 8) {
+                    { static int wa = -2, wn; static uint8_t wv;   /* X1WATCHW=주소: 그 RAM 바이트가 바뀌는 순간의 PC·값 (처음 6번, --nopcatch 와 함께) */
+                      if (wa == -2) { const char *e = getenv("X1WATCHW"); wa = e ? (int)strtol(e, 0, 16) : -1; if (wa >= 0) wv = x.ram[wa]; }
+                      if (wa >= 0 && x.ram[wa] != wv && wn < 6) { wn++; printf("WATCHW %04X %02X->%02X frame=%d prevpc=%04X pc=%04X HL=%04X DE=%04X BC=%04X SP=%04X\n", wa, wv, x.ram[wa], f, ring[(rn + 38) % 40].pc, x.cpu.pc, x.cpu.hl.w, x.cpu.de.w, x.cpu.bc.w, x.cpu.sp.w); } if (wa >= 0) wv = x.ram[wa]; }
+                    static int rlo = -2, rhi;
+                    if (rlo == -2) { rlo = -1; const char *e = getenv("X1RING"); if (e && sscanf(e, "%x-%x", (unsigned *)&rlo, (unsigned *)&rhi) == 2) {} else rlo = -1; }   /* X1RING=LO-HI: PC 가 그 범위에 처음 들어올 때 이력 출력 (--nopcatch 와 함께) */
+                    int rin = rlo >= 0 && x.cpu.pc >= rlo && x.cpu.pc <= rhi && (ring[(rn + 38) % 40].pc < rlo || ring[(rn + 38) % 40].pc > rhi);
+                    if (nops >= 8 || rin) {
                         printf("NOPCATCH frame=%d: 연속 NOP 직전 이력\n", f);
                         for (unsigned j = 0; j < 40; j++) { unsigned q = (rn + j) % 40; printf("  %04X %s op=%02X AF=%04X BC=%04X DE=%04X HL=%04X SP=%04X\n", ring[q].pc, ring[q].rb ? "RAM" : "ROM", ring[q].op, ring[q].af, ring[q].bc, ring[q].de, ring[q].hl, ring[q].sp); }
                         return 0;
@@ -217,6 +223,7 @@ int main(int argc, char **argv)
         printf("vram nonzero: attr=%d text=%d kanji=%d pcg=%d gram0 B/R/G=%d/%d/%d gram1 B/R/G=%d/%d/%d scrn=%02X pri=%02X\n", na, nt, nk, np, ng[0][0], ng[0][1], ng[0][2], ng[1][0], ng[1][1], ng[1][2], x.scrn, x.pri);
     }
     dump_text(&x);
+    if (getenv("X1CELLS")) printf("cells: avram[7FF]=%02X tvram[7FF]=%02X kvram[7FF]=%02X  avram[3FF]=%02X tvram[3FF]=%02X kvram[3FF]=%02X  crtc9=%02X\n", x.avram[0x7FF], x.tvram[0x7FF], x.kvram[0x7FF], x.avram[0x3FF], x.tvram[0x3FF], x.kvram[0x3FF], x.crtc[9]);
     if (hdsave && hdbuf[0]) { FILE *hf = fopen(hdsave, "wb"); if (hf) { fwrite(hdbuf[0], 1, hdlen[0], hf); fclose(hf); } }
     if (getenv("X1KDUMP")) {                                      /* X1KDUMP=1: 속성·글자·한자 VRAM 을 행마다 16진으로 */
         int cols = x.crtc[1] ? x.crtc[1] : 80, rows = x.crtc[6] ? x.crtc[6] : 25, start = ((x.crtc[12] << 8) | x.crtc[13]) & 0x7FF;

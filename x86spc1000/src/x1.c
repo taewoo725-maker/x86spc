@@ -450,6 +450,15 @@ static uint8_t pcg_read(X1 *x, uint16_t port)
     int ysz = (x->crtc[9] + 1) < 8 ? (x->crtc[9] + 1) : 8; if (ysz < 1) ysz = 1;
     int cell = beam_cell(x, ysz);
     int idx = x->tvram[cell] * 8 + (vpos_now(x) & (ysz - 1));
+    if (x->scrn & 0x20) {                                   /* 0.13.1: 고속 모드는 읽기도 쓰기처럼 줄을 포트 주소로 */
+        int pc = pcg_cell(x);
+        int kc = x->model == X1_MODEL_TURBO && (x->roms_loaded & 0xF00) == 0xF00 && (x->kvram[0x7FF] & 0x80) && !(x->avram[pc] & 0x20) ? 0x7FF : pc;   /* 한자 칸(Advanced Fantasian: 7FF 칸에 한자 코드를 쓰고 1400~140F 를 읽어 16줄 글꼴을 가져감) */
+        if (x->model == X1_MODEL_TURBO && (x->roms_loaded & 0xF00) == 0xF00 && (x->kvram[kc] & 0x80) && addr == 0) {
+            uint8_t kv = x->kvram[kc];
+            return x->kanji[(((x->tvram[kc] | (kv << 8)) & 0xFFF) * 32 + ((kv & 0x40) ? 16 : 0) + (port & 15)) & 0x1FFFF];
+        }
+        idx = x->tvram[pc] * 8 + ((port & 0xE) >> 1);
+    }
     if (addr == 0) return x->ank8[idx & 0x7FF];
     return x->pcg[addr - 1][idx & 0x7FF];
 }
@@ -804,8 +813,7 @@ static uint8_t io_read_normal(X1 *x, uint16_t port)
         if (x->model != X1_MODEL_TURBO || !x->fm_present) return 0;
         if ((port & 0xFE) == 0x00) {
             fm_init(x);
-            uint8_t v = OPM_Read(&x->opm, port & 1);
-            return (port & 1) ? v : (uint8_t)((v & 0x7F) | 0x80);   /* 0700 읽기: bit7 = "OPM 소리 설정" DIP (MAME 기본 1) */
+            return OPM_Read(&x->opm, 1);                     /* 0.13.1: 0700·0701 어느 쪽을 읽어도 상태 레지스터(bit7 = busy). 전에는 0700 의 bit7 을 1 로 고정해서 busy 를 0700 에서 기다리는 게임(ReBirth)이 영원히 기다렸음 */
         }
         if ((port & 0xFC) == 0x04) return ctc_read(x, 4 + (port & 3));
         return 0;

@@ -64,7 +64,7 @@ int main(void)
     CHECK(x1_fm_render(&x, 800, l, r, 256) == 0, "꺼져 있으면 렌더가 0 이어야 함");
     uint8_t st = x.cpu.io_read(x.cpu.ctx, 0x0701);                                    /* 읽기만 해도 켜짐 (MAME: 칩이 늘 있음) */
     CHECK(x.fm_on && (st & 0x7F) == 0, "0701 읽기: 켜지고 상태 하위 7비트가 0 이어야 함");
-    CHECK(x.cpu.io_read(x.cpu.ctx, 0x0700) == 0xFF, "0700 읽기는 FF (bit7 DIP)");
+    CHECK(x.cpu.io_read(x.cpu.ctx, 0x0700) == x.cpu.io_read(x.cpu.ctx, 0x0701), "0700 읽기도 상태 레지스터 (0.13.1: busy 를 0700 에서 기다리는 게임)");
 
     tone(0x3A);                                                                       /* A4: 옥타브 3, 음 A(0xA) — 3.579545 MHz 칩에서 440 Hz (0x4A 가 880 Hz 임을 재서 확인) */
     int32_t pk1 = 0; double f1 = measure(40, &pk1);
