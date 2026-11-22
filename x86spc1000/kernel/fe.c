@@ -1228,6 +1228,7 @@ static int snd_is_src(int c) { return c == MIX_MIDI_INT || (c >= 0 && c < SPC_CH
 static const char *snd_name(int c)
 {
     if (c == SPC_CH_KEY && M && M->spc_on) return "CAS";   /* x86spc: 카세트 소리 */
+    if (c == SPC_CH_SFG && M && M->spc_on == 3) return "FM";   /* X1 turbo: 이 칸은 FM 음원 보드(YM2151). 원래 이름 OPP 는 MSX SFG 용 */
     if (c >= 0 && c < SPC_CH_N) return spc_ch_info[c].name;
     return c == MIX_MIDI_INT ? T(S_SND_MIDI_INT) : "MASTER";
 }
@@ -1237,6 +1238,7 @@ static const char *snd_full(int c)
     if (c == MIX_IO) return T(S_SND_DRIVE);
     if (c == MIX_MIDI_SOFT) return T(S_MIDI_BAND);      /* 단자에 꽂힌 MIDI 기계 전체 */
     if (c == SPC_CH_KEY && M && M->spc_on) return "CAS (Cassette)";
+    if (c == SPC_CH_SFG && M && M->spc_on == 3) return "FM (YM2151, CZ-8BS1)";
     if (c >= 0 && c < SPC_CH_N) return spc_ch_info[c].full;
     return c == MIX_MIDI_INT ? T(S_MIDI_INT) : "MASTER";
 }
@@ -2674,7 +2676,7 @@ static const char *mach_menu_label(int id)
     case S_EMULATION: return emu[m];
     case S_VIDEO: return vid[m];
     case S_EFFECTS: return fx[m];
-    case S_SOUND: return snd[m];
+    case S_SOUND: return x1b_fm_present() ? "소리 (AY-3-8910 · YM2151)" : snd[m];
     case S_OUTPUT: return out[m];
     case S_DISK_A: return da[m];
     case S_DISK_B: return db[m];
