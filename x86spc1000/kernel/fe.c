@@ -7930,9 +7930,12 @@ static void fe_frame_body(void)
         if ((int32_t)(now - tape_due) >= 0) { tape_flush(); tape_due = 0; }
     } else tape_due = 0;
     for (int d = 0; d < 2; d++) {                       /* 디스크: 마지막 쓰기 2초 뒤 저장 */
+        static uint32_t disk_t0[2];
         if (!disk_dirty(d)) { disk_due[d] = 0; continue; }   /* (가상 디스크가 쓴 플로피도 같은 길) */
-        if (!disk_due[d]) disk_due[d] = now + 2000;
-        if ((int32_t)(now - disk_due[d]) >= 0 && !disk_motor()) { disk_flush(d); disk_due[d] = 0; }
+        if (!disk_due[d]) { disk_due[d] = now + 2000; disk_t0[d] = now; }
+        /* 0.13.10: 이미지 전체를 USB 에 쓰느라 프레임이 ~80ms 멈추므로(키 로그 KEY_X0.13.6: 쓰기 79ms → 프레임 간격 94ms), 키를 치는 중(마지막 키 1.5초 안)에는 미룸. 단 처음 더러워진 지 20초가 지나면 그냥 저장 */
+        int typing = key_hw_ms && (now - key_hw_ms) < 1500 && (now - disk_t0[d]) < 20000;
+        if ((int32_t)(now - disk_due[d]) >= 0 && !disk_motor() && !typing) { disk_flush(d); disk_due[d] = 0; }
     }
     {                                                   /* 2.14: RTC를 PC 시계에 맞춤 (1초마다 확인) */
         static uint32_t rtc_last;
