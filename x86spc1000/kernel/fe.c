@@ -3384,10 +3384,13 @@ static int path_under(const char *p, const char *r)
 static char dir_dir[PATH_MAX_FE] = DIR_DEF, dir_dir_disp[PATH_MAX_FE] = FE_DISP_STORE " > DISK > DirFolder", dir_sel[FE_KEY_MAX];
 static char vbr_dir[PATH_MAX_FE] = VHD_DEF, vbr_dir_disp[PATH_MAX_FE] = FE_DISP_STORE " > VMFolder", vbr_sel[FE_KEY_MAX];
 static int dir_top = -1, vbr_top = -1;
+static int zin;                                         /* (아래에서 정의: zip 안 목록을 보는 중) */
+static char zin_key[FE_KEY_MAX];                        /* (아래 zin_path 와 함께 정의: 지금 들어가 있는 zip 의 이름) */
 static char img_dir[FE_PATH_MAX] = FE_DISK, img_dir_disp[FE_PATH_MAX] = FE_DISP_STORE " > DISK";   /* 3.8.1: 이미지 만들기 저장 폴더 (처음 DISK, 마지막으로 고른 폴더 기억) */
 static void browse_remember(void)
 {
     const char *k = (menu_sel < nlist && list[menu_sel] >= 0) ? (entries[list[menu_sel]].key[0] ? entries[list[menu_sel]].key : entries[list[menu_sel]].name) : "";
+    if (zin) k = zin_key;                                /* zip 안에서 닫거나 고를 때: 기억할 이름은 zip 안 파일이 아니라 그 zip (그러지 않으면 다음에 열 때 못 찾아 맨 처음) */
     if (browse_tape()) { copy_str(tape_dir, sizeof tape_dir, cur_path); copy_str(tape_dir_disp, sizeof tape_dir_disp, cur_disp); copy_str(tape_sel, sizeof tape_sel, k); tape_top = menu_top; }
     else if (browse_bas()) { copy_str(bas_dir, sizeof bas_dir, cur_path); copy_str(bas_dir_disp, sizeof bas_dir_disp, cur_disp); copy_str(bas_sel, sizeof bas_sel, k); bas_top = menu_top; }
     else if (browse_cart()) { copy_str(cart_dir, sizeof cart_dir, cur_path); copy_str(cart_dir_disp, sizeof cart_dir_disp, cur_disp); copy_str(cart_sel, sizeof cart_sel, k); cart_top = menu_top; }
@@ -4320,7 +4323,9 @@ static void browser_key(int key)
         else insert_selected(it);
         break;
     }
-    case 0x01: dialog_back(); break;
+    case 0x01:
+        if (zin) { zin_leave(); break; }                /* 0.12.5: zip 안 목록에서 Esc = 창을 닫지 않고 zip 에서 나와 폴더 목록의 그 zip 에 커서 (전엔 창이 닫히고 다음에 열면 맨 처음이었음) */
+        dialog_back(); break;
     default:
         if (key < 0x40 && sc_ascii[key]) {
             for (int k = 1; k <= nlist; k++) {
