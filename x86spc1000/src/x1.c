@@ -576,6 +576,7 @@ static void dma_write(X1 *x, uint8_t b)
         case DF_B_LO: d->b_addr = (uint16_t)((d->b_addr & 0xFF00) | b); break;
         case DF_B_HI: d->b_addr = (uint16_t)((d->b_addr & 0x00FF) | b << 8); break;
         case DF_VECTOR: d->vec = b; break;
+        case DF_READMASK: d->rd_mask = b; d->rd_pos = 0; break;   /* 0.13.7: 읽기 마스크 */
         case DF_INTCTL:                                      /* 인터럽트 제어: D1 블록 끝, D5 상태가 벡터를 바꿈, D3 펄스 제어 바이트, D4 벡터 바이트가 따라옴 */
             d->int_end = (uint8_t)((b >> 1) & 1); d->int_sav = (uint8_t)((b >> 5) & 1);
             if (b & 0x08) d->follow[d->nfollow++] = DF_PULSE;
@@ -621,6 +622,7 @@ static void dma_write(X1 *x, uint8_t b)
         case 0xAF: d->int_en = 0; x->irq_pend &= (uint16_t)~irq_bit[5]; break;    /* 인터럽트 금지 */
         case 0x8B: x->irq_pend &= (uint16_t)~irq_bit[5]; break;   /* 상태 바이트 재초기화: 인터럽트 대기를 지움 (turbo IPL 은 DI 로 DMA 를 쓰고 이걸로 정리) */
         case 0xBB: d->follow[d->nfollow++] = DF_READMASK; break;   /* 읽기 마스크 지정: 다음 바이트가 마스크 (레지스터가 아님) */
+        case 0xA7: d->rd_pos = 0; break;                     /* 읽기 순서를 처음부터 */
         case 0xD3: break;                                    /* 계속 */
         default: break;
         }
@@ -803,6 +805,13 @@ void x1_hd_attach(X1 *x, int drive, uint32_t secs256, int (*io)(void *, int, uin
     x->hd_mem[drive] = 0; x->hd_secs[drive] = secs256; x->hd_io = io; x->hd_user = user;
     x->sasi_phase = SP_FREE;
 }
+/* DMA 주소 카운터를 읽을 때 보이는 값. 길이를 정한 블록은 다음 주소(alpha: 읽은 값을 그대로 다음 원본으로 씀), 길이 0(DRQ 가 끝날 때까지) 블록은 마지막으로 옮긴 주소
+ * (legkage: 읽은 값 + 1 을 다음 버퍼로 씀). 두 게임이 모두 맞는 쪽으로 정함 — 실제 칩의 동작을 문서로 확인한 것은 아님 */
+static uint16_t dma_cnt_addr(const X1Dma *d, uint16_t cur, uint8_t mode)
+{
+    if (d->len == 0 && d->cnt) return (uint16_t)(mode == 1 ? cur - 1 : mode == 0 ? cur + 1 : cur);
+    return cur;
+}
 static uint8_t io_read_normal(X1 *x, uint16_t port)
 {
     if (x->model == X1_MODEL_TURBO && (port & 0xFFFC) == 0x0FD0) return sasi_read(x, port & 3);
@@ -832,7 +841,27 @@ static uint8_t io_read_normal(X1 *x, uint16_t port)
     case 0x1F:
         if ((port & 0xFC) == 0xA0 || (port & 0xFC) == 0xA8) return ctc_read(x, port & 3);
         if (x->model == X1_MODEL_TURBO && (port & 0xFF) == 0xF0) return x->dip;        /* turbo DIP 스위치: bit0 인터레이스, bit1~3 자동 부팅 장치(0 5" 2D … 7 SASI 하드, MAME 와 같음) */
-        if (x->model == X1_MODEL_TURBO && (port & 0xF0) == 0x80) return (uint8_t)(x->dma.enabled ? 0x38 : 0x3B);   /* DMA 상태 */
+        if (x->model == X1_MODEL_TURBO && (port & 0xF0) == 0x80) {                    /* DMA 읽기: 마스크로 고른 항목을 차례로 (상태 → 바이트 카운터 → A 주소 → B 주소), 마스크를 안 정했으면 상태만 */
+            X1Dma *d = &x->dma;
+            uint8_t st = (uint8_t)(d->enabled ? 0x38 : 0x3B);
+            uint8_t m = d->rd_mask & 0x7F;
+            if (!m || m == 1) return st;
+            for (int k = 0; k < 7; k++) {                                              /* rd_pos 다음 비트부터 찾음 */
+                int bit = (d->rd_pos + k) % 7;
+                if (!(m & (1 << bit))) continue;
+                d->rd_pos = (uint8_t)((bit + 1) % 7);
+                switch (bit) {
+                case 0: return st;
+                case 1: return (uint8_t)(d->cnt & 0xFF);
+                case 2: return (uint8_t)(d->cnt >> 8);
+                case 3: return (uint8_t)(dma_cnt_addr(d, d->a_cur, d->a_mode) & 0xFF);
+                case 4: return (uint8_t)(dma_cnt_addr(d, d->a_cur, d->a_mode) >> 8);
+                case 5: return (uint8_t)(dma_cnt_addr(d, d->b_cur, d->b_mode) & 0xFF);
+                default: return (uint8_t)(dma_cnt_addr(d, d->b_cur, d->b_mode) >> 8);
+                }
+            }
+            return st;
+        }
         return 0;
     default: return 0;
     }

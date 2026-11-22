@@ -223,6 +223,12 @@ int main(int argc, char **argv)
         printf("vram nonzero: attr=%d text=%d kanji=%d pcg=%d gram0 B/R/G=%d/%d/%d gram1 B/R/G=%d/%d/%d scrn=%02X pri=%02X\n", na, nt, nk, np, ng[0][0], ng[0][1], ng[0][2], ng[1][0], ng[1][1], ng[1][2], x.scrn, x.pri);
     }
     dump_text(&x);
+    if (getenv("X1GDUMP")) {                                      /* X1GDUMP=뱅크:면:주소:개수 (16진) — 그래픽 RAM 바이트 */
+        unsigned gb = 0, gp = 0, ga = 0, gn = 0;
+        if (sscanf(getenv("X1GDUMP"), "%x:%x:%x:%x", &gb, &gp, &ga, &gn) == 4)
+            for (unsigned i = 0; i < gn; i++) { if (!(i & 15)) printf("\nG%u.%u.%04X:", gb & 1, gp % 3, (ga + i) & 0x3FFF); printf(" %02X", x.gram[gb & 1][gp % 3][(ga + i) & 0x3FFF]); }
+        printf("\n");
+    }
     if (getenv("X1CELLS")) printf("cells: avram[7FF]=%02X tvram[7FF]=%02X kvram[7FF]=%02X  avram[3FF]=%02X tvram[3FF]=%02X kvram[3FF]=%02X  crtc9=%02X\n", x.avram[0x7FF], x.tvram[0x7FF], x.kvram[0x7FF], x.avram[0x3FF], x.tvram[0x3FF], x.kvram[0x3FF], x.crtc[9]);
     if (hdsave && hdbuf[0]) { FILE *hf = fopen(hdsave, "wb"); if (hf) { fwrite(hdbuf[0], 1, hdlen[0], hf); fclose(hf); } }
     if (getenv("X1KDUMP")) {                                      /* X1KDUMP=1: 속성·글자·한자 VRAM 을 행마다 16진으로 */
