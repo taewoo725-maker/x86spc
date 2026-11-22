@@ -14,6 +14,7 @@
 #include <stdint.h>
 #include <windows.h>
 #include "shim_data.h"
+#include "../../third_party/tinf/tinf.h"
 
 #define main msxsnap_main
 #include "msxsnap.c"
@@ -58,6 +59,7 @@ static int patch_for(uint8_t a, uint8_t b, uint8_t *ra, uint8_t *rb) {
 }
 
 static int build_tape(const char *snapf, const char *sitesf, const char *name, const char *outf, int patch) {
+    nbits = 0;
     static uint8_t s[57 + 65536 + 16384 + 65536];
     FILE *f = fopen(snapf, "rb"); if (!f) return 1; size_t n = fread(s, 1, sizeof s, f); fclose(f);
     if (n < sizeof s || memcmp(s, "MXSN", 4)) { fprintf(stderr, "스냅샷이 이상함\n"); return 1; }
@@ -134,42 +136,94 @@ static int count_bload(const char *path) {          /* .cas 안의 BLOAD 파일(
 }
 static void putenv_s(const char *k, const char *v) { char b[64]; snprintf(b, sizeof b, "%s=%s", k, v ? v : ""); _putenv(b); }
 
-int main(int argc, char **argv) {
-    if (argc > 1 && !strcmp(argv[1], "--snap")) return msxsnap_main(argc - 1, argv + 1);
-    const char *in = 0, *out = 0, *nm = 0; int frames = 1500, press = -1, patch = 1;
-    for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "-f") && i + 1 < argc) frames = atoi(argv[++i]);
-        else if (!strcmp(argv[i], "-p") && i + 1 < argc) press = atoi(argv[++i]);
-        else if (!strcmp(argv[i], "-n") && i + 1 < argc) nm = argv[++i];
-        else if (!strcmp(argv[i], "-k")) patch = 0;
-        else if (!in) in = argv[i]; else if (!out) out = argv[i];
+/* ---------- zip 에서 첫 .cas 꺼내기 ---------- */
+static uint32_t rd32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
+static uint32_t rd16(const uint8_t *p) { return p[0] | p[1] << 8; }
+static int unzip_cas(const char *zip, const char *outpath) {
+    FILE *f = fopen(zip, "rb"); if (!f) return 1;
+    fseek(f, 0, SEEK_END); long zn = ftell(f); fseek(f, 0, SEEK_SET);
+    uint8_t *z = malloc(zn); if (fread(z, 1, zn, f) != (size_t)zn) { fclose(f); free(z); return 1; } fclose(f);
+    long e = zn - 22; while (e >= 0 && rd32(z + e) != 0x06054b50) e--;
+    if (e < 0) { free(z); return 1; }
+    long cd = rd32(z + e + 16); int cnt = (int)rd16(z + e + 10);
+    for (int i = 0; i < cnt && cd + 46 <= zn && rd32(z + cd) == 0x02014b50; i++) {
+        unsigned meth = rd16(z + cd + 10), cs = rd32(z + cd + 20), us = rd32(z + cd + 24), nl = rd16(z + cd + 28), xl = rd16(z + cd + 30), cl = rd16(z + cd + 32), lo = rd32(z + cd + 42);
+        char nm[300]; unsigned k = nl < 299 ? nl : 299; memcpy(nm, z + cd + 46, k); nm[k] = 0;
+        size_t L = strlen(nm);
+        if (L > 4 && !_stricmp(nm + L - 4, ".cas") && lo + 30 <= (unsigned long)zn) {
+            const uint8_t *src = z + lo + 30 + rd16(z + lo + 26) + rd16(z + lo + 28); uint8_t *dst = malloc(us + 1); unsigned dl = us; int ok = 0;
+            if (meth == 0 && cs == us) { memcpy(dst, src, us); ok = 1; }
+            else if (meth == 8) { tinf_init(); ok = tinf_uncompress(dst, &dl, src, cs) == TINF_OK && dl == us; }
+            if (ok) { FILE *o = fopen(outpath, "wb"); if (o) { fwrite(dst, 1, us, o); fclose(o); free(dst); free(z); return 0; } }
+            free(dst);
+        }
+        cd += 46 + nl + xl + cl;
     }
-    if (!in) { fprintf(stderr, "사용: msx2spc 입력.cas [출력.cas] [-f 프레임(1500)] [-p 스페이스 프레임] [-n 이름] [-k]\n  MSX1 카세트(BLOAD) 게임을 SPC-1000 + VDP-UNIT 용 테이프로 바꿉니다.\n"); return 2; }
-    char outb[1024], nameb[32], tmp[1024], snap[1100], sites1[1100], sites2[1100], cmd[4096], exe[1024];
+    free(z); return 1;
+}
+
+static int g_frames = 1500, g_press = -1, g_patch = 1; static const char *g_name, *g_out; static char g_exe[1024];
+
+static int convert(const char *in0) {
+    char in[1024], outb[1100], nameb[32], tmp[1024], snap[1100], sites1[1100], sites2[1100], cmd[4096], castmp[1100] = "";
+    snprintf(in, sizeof in, "%s", in0);
+    snprintf(tmp, sizeof tmp, "%s", getenv("TEMP") ? getenv("TEMP") : ".");
+    size_t L = strlen(in);
+    if (L > 4 && !_stricmp(in + L - 4, ".zip")) {                      /* zip 이면 안의 .cas 를 임시로 꺼냄 */
+        snprintf(castmp, sizeof castmp, "%s\\msx2spc_in.cas", tmp);
+        if (unzip_cas(in, castmp)) { fprintf(stderr, "zip 안에서 .cas 를 못 찾음: %s\n", in0); return 1; }
+    }
+    const char *src = castmp[0] ? castmp : in;
+    const char *out = g_out;
     if (!out) { snprintf(outb, sizeof outb, "%s", in); char *dot = strrchr(outb, '.'); char *sl = strrchr(outb, '\\'); if (dot && (!sl || dot > sl)) *dot = 0; strcat(outb, "_spc.cas"); out = outb; }
-    if (!nm) { const char *b = strrchr(in, '\\'); const char *b2 = strrchr(in, '/'); if (b2 > b) b = b2; b = b ? b + 1 : in; int k = 0; for (; *b && k < 8; b++) if ((*b >= 'A' && *b <= 'Z') || (*b >= 'a' && *b <= 'z') || (*b >= '0' && *b <= '9')) nameb[k++] = (char)((*b >= 'a' && *b <= 'z') ? *b - 32 : *b); nameb[k] = 0; if (!k) strcpy(nameb, "MSXGAME"); nm = nameb; }
-    int nb = count_bload(in); if (nb < 1) { fprintf(stderr, "BLOAD 파일을 못 찾음 (MSX1 카세트 BLOAD 게임이 아님?): %s\n", in); return 1; }
+    const char *nm = g_name;
+    if (!nm) { const char *b = strrchr(in, '\\'); const char *b2 = strrchr(in, '/'); if (b2 > b) b = b2; b = b ? b + 1 : in; int k = 0; while (*b && !((*b >= 'A' && *b <= 'Z') || (*b >= 'a' && *b <= 'z') || (*b >= '0' && *b <= '9'))) b++;
+        for (; *b && k < 8; b++) { if ((*b >= 'A' && *b <= 'Z') || (*b >= 'a' && *b <= 'z') || (*b >= '0' && *b <= '9')) nameb[k++] = (char)((*b >= 'a' && *b <= 'z') ? *b - 32 : *b); else break; }
+        nameb[k] = 0; if (!k) strcpy(nameb, "MSXGAME"); nm = nameb; }
+    int nb = count_bload(src); if (nb < 1) { fprintf(stderr, "BLOAD 파일을 못 찾음 (MSX1 카세트 BLOAD 게임이 아님?): %s\n", in0); return 1; }
     const char *two = nb >= 2 ? " B" : "";
-    snprintf(tmp, sizeof tmp, "%s", getenv("TEMP") ? getenv("TEMP") : "."); snprintf(snap, sizeof snap, "%s\\msx2spc_a.snap", tmp); snprintf(sites1, sizeof sites1, "%s\\msx2spc_a.txt", tmp); snprintf(sites2, sizeof sites2, "%s\\msx2spc_b.txt", tmp);
-    GetModuleFileNameA(NULL, exe, sizeof exe);
-    printf("BLOAD 파일 %d 개%s. 게임을 %d 프레임 돌려 상태를 찍는 중...\n", nb, nb >= 2 ? " (둘째를 실행)" : "", frames);
-    char fr[16]; snprintf(fr, sizeof fr, "%d", frames); char pr[16]; snprintf(pr, sizeof pr, "%d", press);
-    putenv_s("RANDKEY", ""); putenv_s("PRESS", press >= 0 ? pr : "");
-    snprintf(cmd, sizeof cmd, "\"\"%s\" --snap \"%s\" %s \"%s\"%s > \"%s\" 2>\"%s.err\"\"", exe, in, fr, snap, two, sites1, sites1);
+    snprintf(snap, sizeof snap, "%s\\msx2spc_a.snap", tmp); snprintf(sites1, sizeof sites1, "%s\\msx2spc_a.txt", tmp); snprintf(sites2, sizeof sites2, "%s\\msx2spc_b.txt", tmp);
+    printf("BLOAD 파일 %d 개%s. 게임을 %d 프레임 돌려 상태를 찍는 중...\n", nb, nb >= 2 ? " (둘째를 실행)" : "", g_frames);
+    char fr[16]; snprintf(fr, sizeof fr, "%d", g_frames); char pr[16]; snprintf(pr, sizeof pr, "%d", g_press);
+    putenv_s("RANDKEY", ""); putenv_s("PRESS", g_press >= 0 ? pr : "");
+    snprintf(cmd, sizeof cmd, "\"\"%s\" --snap \"%s\" %s \"%s\"%s > \"%s\" 2>nul\"", g_exe, src, fr, snap, two, sites1);
     if (system(cmd) != 0) { fprintf(stderr, "상태를 못 찍음 — 게임이 안정되지 않음. -f 로 프레임을 늘리거나 -p 로 시작 키를 눌러 보세요.\n"); return 1; }
-    int direct = 0;                                        /* 게임이 BIOS 없이 포트를 직접 쓰는가 */
+    int direct = 0;
     { FILE *g = fopen(sites1, "r"); char ln[256]; unsigned at, port, cnt; char d[8]; while (g && fgets(ln, sizeof ln, g)) if (sscanf(ln, " PC=%x port=%x %7s x%u", &at, &port, d, &cnt) == 4 && at >= 0x4000 && at < 0xC000 && port_ok((int)port)) direct++; if (g) fclose(g); }
-    const char *use = sites1;
-    if (direct && patch) {
+    const char *use = sites1; char all[1200];
+    if (direct && g_patch) {
         printf("게임이 포트를 직접 씀(%d 곳) — 무작위 키로 12000 프레임 더 돌려 명령을 더 모으는 중...\n", direct);
         putenv_s("PRESS", ""); putenv_s("RANDKEY", "300");
-        snprintf(cmd, sizeof cmd, "\"\"%s\" --snap \"%s\" 12000 \"%s.b\"%s > \"%s\" 2>nul\"", exe, in, snap, two, sites2);
+        snprintf(cmd, sizeof cmd, "\"\"%s\" --snap \"%s\" 12000 \"%s.b\"%s > \"%s\" 2>nul\"", g_exe, src, snap, two, sites2);
         system(cmd); putenv_s("RANDKEY", "");
-        snprintf(cmd, sizeof cmd, "copy /b \"%s\"+\"%s\" \"%s.all\" >nul", sites1, sites2, sites1); system(cmd);
-        char all[1200]; snprintf(all, sizeof all, "%s.all", sites1); strcpy(sites1, all); use = sites1;
+        snprintf(all, sizeof all, "%s.all", sites1);
+        snprintf(cmd, sizeof cmd, "copy /b \"%s\"+\"%s\" \"%s\" >nul", sites1, sites2, all); system(cmd); use = all;
     }
-    int rc = build_tape(snap, patch ? use : NULL, nm, out, patch);
-    remove(snap); remove(sites2);
-    if (!rc) printf("완료: %s  (SPC-1000 에서 LOAD 로 읽기, VDP-UNIT 필요)\n", out);
+    int rc = build_tape(snap, g_patch ? use : NULL, nm, out, g_patch);
+    remove(snap); remove(sites1); remove(sites2); if (castmp[0]) remove(castmp);
+    if (!rc) printf("완료: %s\n", out);
     return rc;
+}
+
+int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "--snap")) return msxsnap_main(argc - 1, argv + 1);
+    GetModuleFileNameA(NULL, g_exe, sizeof g_exe);
+    SetConsoleOutputCP(65001);
+    const char *files[64]; int nf = 0, quiet = 0;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "-f") && i + 1 < argc) g_frames = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "-p") && i + 1 < argc) g_press = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "-n") && i + 1 < argc) g_name = argv[++i];
+        else if (!strcmp(argv[i], "-o") && i + 1 < argc) g_out = argv[++i];
+        else if (!strcmp(argv[i], "-k")) g_patch = 0;
+        else if (!strcmp(argv[i], "-q")) quiet = 1;
+        else if (nf < 64) files[nf++] = argv[i];
+    }
+    printf("msx2spc 0.13.9 - MSX1 카세트(BLOAD) 게임 → SPC-1000 + VDP-UNIT 테이프\n\n");
+    int bad = 0;
+    if (!nf) printf("사용법: 변환할 파일(.cas 또는 .zip)을 이 프로그램 위로 끌어다 놓으세요 (여러 개 가능).\n        결과는 원본 옆에 '이름_spc.cas' 로 만들어집니다. SPC-1000 에서 LOAD 로 읽고, VDP-UNIT 이 필요합니다.\n        옵션: -f 프레임(1500)  -p 스페이스 프레임  -n 이름  -o 출력  -k(포트 변환 끔)  -q(끝에 안 멈춤)\n");
+    for (int i = 0; i < nf; i++) { printf("[%d/%d] %s\n", i + 1, nf, files[i]); if (convert(files[i])) bad++; printf("\n"); }
+    if (nf) printf("%d 개 변환, %d 개 실패\n", nf - bad, bad);
+    if (!quiet) { printf("\n아무 키나 누르면 닫힙니다..."); fflush(stdout); getchar(); }
+    return bad ? 1 : 0;
 }
