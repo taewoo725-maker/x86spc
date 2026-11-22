@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <stdarg.h>
 #include <windows.h>
 #include "shim_data.h"
 #include "../../third_party/tinf/tinf.h"
@@ -20,6 +21,26 @@
 #include "msxsnap.c"
 #undef main
 
+/* ---------- 창에 로그 보내기 (printf/fprintf(stderr)/system 을 바꿔 치움) ---------- */
+static HWND hMain;
+static void gui_log(const char *fmt, ...) {
+    char b[4096]; va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, fmt, ap); va_end(ap);
+    char c[8192]; int k = 0; for (char *p = b; *p && k < 8000; p++) { if (*p == '\n' && (p == b || p[-1] != '\r')) c[k++] = '\r'; c[k++] = *p; } c[k] = 0;
+    int wl = MultiByteToWideChar(CP_UTF8, 0, c, -1, NULL, 0); wchar_t *w = malloc(wl * sizeof(wchar_t)); MultiByteToWideChar(CP_UTF8, 0, c, -1, w, wl);
+    PostMessageA(hMain, WM_APP + 1, 0, (LPARAM)w);
+}
+static const char *u8(const char *ansi) {          /* 경로(ANSI) → UTF-8 */
+    static char out[4][2048]; static int n; char *o = out[n++ & 3]; wchar_t w[1024]; MultiByteToWideChar(CP_ACP, 0, ansi, -1, w, 1024); WideCharToMultiByte(CP_UTF8, 0, w, -1, o, 2048, NULL, NULL); return o;
+}
+static int hsystem(const char *cmd) {                /* 콘솔 창 없이 cmd /c 로 실행하고 끝날 때까지 기다림 */
+    char line[8192]; snprintf(line, sizeof line, "cmd.exe /c %s", cmd);
+    STARTUPINFOA si; memset(&si, 0, sizeof si); si.cb = sizeof si; PROCESS_INFORMATION pi;
+    if (!CreateProcessA(NULL, line, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) return -1;
+    WaitForSingleObject(pi.hProcess, INFINITE); DWORD ec = 1; GetExitCodeProcess(pi.hProcess, &ec); CloseHandle(pi.hProcess); CloseHandle(pi.hThread); return (int)ec;
+}
+#define printf gui_log
+#define fprintf(f, ...) gui_log(__VA_ARGS__)
+#define system hsystem
 /* ---------- 테이프 만들기 (build_snap.py 의 C 판) ---------- */
 static uint8_t *bits; static size_t nbits, capbits;
 static void pb(int b) { if (nbits >= capbits) { capbits = capbits ? capbits * 2 : 1 << 20; bits = realloc(bits, capbits); } bits[nbits++] = (uint8_t)b; }
@@ -119,7 +140,7 @@ static int build_tape(const char *snapf, const char *sitesf, const char *name, c
     for (int i = 0; i < nch; i++) { char nm[16]; sprintf(nm, "R%04X", ch[i].a); header_block(nm, ch[i].n, ch[i].a, code, cl, 0xFF); bits_block(ram + ch[i].a, ch[i].n, 0); }
     for (int i = 0; i < 2000; i++) pb(0);
     while (nbits % 8) pb(0);
-    FILE *o = fopen(outf, "wb"); if (!o) { fprintf(stderr, "출력 파일을 못 만듦: %s\n", outf); return 1; }
+    FILE *o = fopen(outf, "wb"); if (!o) { fprintf(stderr, "출력 파일을 못 만듦: %s\n", u8(outf)); return 1; }
     fwrite("SPC-1000.CASfmt\0", 1, 16, o);
     for (size_t k = 0; k < nbits; k += 8) { int v = 0; for (int j = 0; j < 8; j++) v = (v << 1) | bits[k + j]; fputc(v, o); }
     fclose(o);
@@ -171,7 +192,7 @@ static int convert(const char *in0) {
     size_t L = strlen(in);
     if (L > 4 && !_stricmp(in + L - 4, ".zip")) {                      /* zip 이면 안의 .cas 를 임시로 꺼냄 */
         snprintf(castmp, sizeof castmp, "%s\\msx2spc_in.cas", tmp);
-        if (unzip_cas(in, castmp)) { fprintf(stderr, "zip 안에서 .cas 를 못 찾음: %s\n", in0); return 1; }
+        if (unzip_cas(in, castmp)) { fprintf(stderr, "zip 안에서 .cas 를 못 찾음: %s\n", u8(in0)); return 1; }
     }
     const char *src = castmp[0] ? castmp : in;
     const char *out = g_out;
@@ -180,7 +201,7 @@ static int convert(const char *in0) {
     if (!nm) { const char *b = strrchr(in, '\\'); const char *b2 = strrchr(in, '/'); if (b2 > b) b = b2; b = b ? b + 1 : in; int k = 0; while (*b && !((*b >= 'A' && *b <= 'Z') || (*b >= 'a' && *b <= 'z') || (*b >= '0' && *b <= '9'))) b++;
         for (; *b && k < 8; b++) { if ((*b >= 'A' && *b <= 'Z') || (*b >= 'a' && *b <= 'z') || (*b >= '0' && *b <= '9')) nameb[k++] = (char)((*b >= 'a' && *b <= 'z') ? *b - 32 : *b); else break; }
         nameb[k] = 0; if (!k) strcpy(nameb, "MSXGAME"); nm = nameb; }
-    int nb = count_bload(src); if (nb < 1) { fprintf(stderr, "BLOAD 파일을 못 찾음 (MSX1 카세트 BLOAD 게임이 아님?): %s\n", in0); return 1; }
+    int nb = count_bload(src); if (nb < 1) { fprintf(stderr, "BLOAD 파일을 못 찾음 (MSX1 카세트 BLOAD 게임이 아님?): %s\n", u8(in0)); return 1; }
     const char *two = nb >= 2 ? " B" : "";
     snprintf(snap, sizeof snap, "%s\\msx2spc_a.snap", tmp); snprintf(sites1, sizeof sites1, "%s\\msx2spc_a.txt", tmp); snprintf(sites2, sizeof sites2, "%s\\msx2spc_b.txt", tmp);
     printf("BLOAD 파일 %d 개%s. 게임을 %d 프레임 돌려 상태를 찍는 중...\n", nb, nb >= 2 ? " (둘째를 실행)" : "", g_frames);
@@ -201,29 +222,90 @@ static int convert(const char *in0) {
     }
     int rc = build_tape(snap, g_patch ? use : NULL, nm, out, g_patch);
     remove(snap); remove(sites1); remove(sites2); if (castmp[0]) remove(castmp);
-    if (!rc) printf("완료: %s\n", out);
+    if (!rc) printf("완료: %s\n", u8(out));
     return rc;
 }
 
-int main(int argc, char **argv) {
-    if (argc > 1 && !strcmp(argv[1], "--snap")) return msxsnap_main(argc - 1, argv + 1);
-    GetModuleFileNameA(NULL, g_exe, sizeof g_exe);
-    SetConsoleOutputCP(65001);
-    const char *files[64]; int nf = 0, quiet = 0;
-    for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "-f") && i + 1 < argc) g_frames = atoi(argv[++i]);
-        else if (!strcmp(argv[i], "-p") && i + 1 < argc) g_press = atoi(argv[++i]);
-        else if (!strcmp(argv[i], "-n") && i + 1 < argc) g_name = argv[++i];
-        else if (!strcmp(argv[i], "-o") && i + 1 < argc) g_out = argv[++i];
-        else if (!strcmp(argv[i], "-k")) g_patch = 0;
-        else if (!strcmp(argv[i], "-q")) quiet = 1;
-        else if (nf < 64) files[nf++] = argv[i];
+/* ---------- Windows 창 (끌어다 놓기) ---------- */
+#define ID_OPEN 101
+#define ID_FRAMES 102
+#define ID_PRESS 103
+#define ID_PATCH 104
+#define ID_LOG 105
+#define WM_LOGMSG (WM_APP + 1)
+#define WM_DONE (WM_APP + 2)
+static HWND hMain, hLog, hFrames, hPress, hPatch, hOpen;
+static char **g_queue; static int g_qn; static volatile int g_busy;
+
+static HFONT mkfont(int h, int bold) { return CreateFontW(-h, 0, 0, 0, bold ? FW_BOLD : FW_NORMAL, 0, 0, 0, HANGUL_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Malgun Gothic"); }
+
+static DWORD WINAPI worker(LPVOID p) {
+    (void)p; int bad = 0;
+    for (int i = 0; i < g_qn; i++) { gui_log("[%d/%d] %s\r\n", i + 1, g_qn, u8(g_queue[i])); if (convert(g_queue[i])) bad++; gui_log("\r\n"); free(g_queue[i]); }
+    gui_log("== %d 개 변환, %d 개 실패 ==\r\n\r\n", g_qn - bad, bad);
+    free(g_queue); g_queue = NULL; g_qn = 0;
+    PostMessageA(hMain, WM_DONE, 0, 0); return 0;
+}
+static void start_files(char **files, int n) {
+    if (g_busy || n <= 0) { for (int i = 0; i < n; i++) free(files[i]); free(files); return; }
+    char b[32]; GetWindowTextA(hFrames, b, sizeof b); g_frames = atoi(b); if (g_frames < 100) g_frames = 1500;
+    GetWindowTextA(hPress, b, sizeof b); g_press = b[0] ? atoi(b) : -1;
+    g_patch = SendMessageA(hPatch, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    g_queue = files; g_qn = n; g_busy = 1; EnableWindow(hOpen, FALSE);
+    CreateThread(NULL, 0, worker, NULL, 0, NULL);
+}
+static void drop(HDROP d) {
+    UINT n = DragQueryFileA(d, 0xFFFFFFFF, NULL, 0); char **f = calloc(n ? n : 1, sizeof *f); int k = 0;
+    for (UINT i = 0; i < n; i++) { char p[1024]; DragQueryFileA(d, i, p, sizeof p); DWORD at = GetFileAttributesA(p); if (at != INVALID_FILE_ATTRIBUTES && (at & FILE_ATTRIBUTE_DIRECTORY)) continue; f[k++] = _strdup(p); }
+    DragFinish(d); start_files(f, k);
+}
+static void open_dialog(void) {
+    static char buf[32768]; buf[0] = 0; OPENFILENAMEA o; memset(&o, 0, sizeof o); o.lStructSize = sizeof o; o.hwndOwner = hMain;
+    o.lpstrFilter = "MSX 카세트 (*.cas;*.zip)\0*.cas;*.zip\0모든 파일\0*.*\0"; o.lpstrFile = buf; o.nMaxFile = sizeof buf;
+    o.Flags = OFN_ALLOWMULTISELECT | OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+    if (!GetOpenFileNameA(&o)) return;
+    char **f = calloc(64, sizeof *f); int n = 0; const char *dir = buf, *p = buf + strlen(buf) + 1;
+    if (!*p) f[n++] = _strdup(buf);
+    else for (; *p && n < 64; p += strlen(p) + 1) { char full[1200]; snprintf(full, sizeof full, "%s\\%s", dir, p); f[n++] = _strdup(full); }
+    start_files(f, n);
+}
+static LRESULT CALLBACK wp(HWND h, UINT m, WPARAM w, LPARAM l) {
+    switch (m) {
+    case WM_CREATE: {
+        hMain = h; HFONT f = mkfont(15, 0), fb = mkfont(18, 1);
+        HWND t = CreateWindowW(L"STATIC", L"MSX 카세트 게임 → SPC-1000 변환기", WS_CHILD | WS_VISIBLE, 16, 12, 560, 26, h, 0, 0, 0); SendMessage(t, WM_SETFONT, (WPARAM)fb, 1);
+        t = CreateWindowW(L"STATIC", L"변환할 .cas 또는 .zip 파일을 이 창 위로 끌어다 놓으세요 (여러 개 가능).\r\n결과는 원본 옆에 「이름_spc.cas」 로 만들어집니다. SPC-1000 에서 LOAD 로 읽고, VDP-UNIT 이 필요합니다.", WS_CHILD | WS_VISIBLE, 16, 42, 560, 40, h, 0, 0, 0); SendMessage(t, WM_SETFONT, (WPARAM)f, 1);
+        hOpen = CreateWindowW(L"BUTTON", L"파일 선택...", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 16, 90, 110, 28, h, (HMENU)ID_OPEN, 0, 0); SendMessage(hOpen, WM_SETFONT, (WPARAM)f, 1);
+        t = CreateWindowW(L"STATIC", L"상태 프레임", WS_CHILD | WS_VISIBLE, 146, 95, 80, 20, h, 0, 0, 0); SendMessage(t, WM_SETFONT, (WPARAM)f, 1);
+        hFrames = CreateWindowW(L"EDIT", L"1500", WS_CHILD | WS_VISIBLE | WS_BORDER | ES_NUMBER, 228, 92, 56, 24, h, (HMENU)ID_FRAMES, 0, 0); SendMessage(hFrames, WM_SETFONT, (WPARAM)f, 1);
+        t = CreateWindowW(L"STATIC", L"스페이스 프레임", WS_CHILD | WS_VISIBLE, 300, 95, 100, 20, h, 0, 0, 0); SendMessage(t, WM_SETFONT, (WPARAM)f, 1);
+        hPress = CreateWindowW(L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_BORDER | ES_NUMBER, 404, 92, 56, 24, h, (HMENU)ID_PRESS, 0, 0); SendMessage(hPress, WM_SETFONT, (WPARAM)f, 1);
+        hPatch = CreateWindowW(L"BUTTON", L"포트 명령 자동 변환", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 476, 94, 150, 22, h, (HMENU)ID_PATCH, 0, 0); SendMessage(hPatch, WM_SETFONT, (WPARAM)f, 1); SendMessage(hPatch, BM_SETCHECK, BST_CHECKED, 0);
+        hLog = CreateWindowW(L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, 16, 130, 610, 290, h, (HMENU)ID_LOG, 0, 0); SendMessage(hLog, WM_SETFONT, (WPARAM)f, 1);
+        DragAcceptFiles(h, TRUE); DragAcceptFiles(hLog, TRUE);
+        return 0; }
+    case WM_SIZE: { int W = LOWORD(l), H = HIWORD(l); MoveWindow(hLog, 16, 130, W - 32, H - 146, TRUE); return 0; }
+    case WM_DROPFILES: drop((HDROP)w); return 0;
+    case WM_COMMAND: if (LOWORD(w) == ID_OPEN && !g_busy) open_dialog(); return 0;
+    case WM_LOGMSG: { wchar_t *s = (wchar_t *)l; int len = GetWindowTextLengthW(hLog); SendMessageW(hLog, EM_SETSEL, len, len); SendMessageW(hLog, EM_REPLACESEL, 0, (LPARAM)s); free(s); return 0; }
+    case WM_DONE: g_busy = 0; EnableWindow(hOpen, TRUE); return 0;
+    case WM_DESTROY: PostQuitMessage(0); return 0;
     }
-    printf("msx2spc 0.13.9 - MSX1 카세트(BLOAD) 게임 → SPC-1000 + VDP-UNIT 테이프\n\n");
-    int bad = 0;
-    if (!nf) printf("사용법: 변환할 파일(.cas 또는 .zip)을 이 프로그램 위로 끌어다 놓으세요 (여러 개 가능).\n        결과는 원본 옆에 '이름_spc.cas' 로 만들어집니다. SPC-1000 에서 LOAD 로 읽고, VDP-UNIT 이 필요합니다.\n        옵션: -f 프레임(1500)  -p 스페이스 프레임  -n 이름  -o 출력  -k(포트 변환 끔)  -q(끝에 안 멈춤)\n");
-    for (int i = 0; i < nf; i++) { printf("[%d/%d] %s\n", i + 1, nf, files[i]); if (convert(files[i])) bad++; printf("\n"); }
-    if (nf) printf("%d 개 변환, %d 개 실패\n", nf - bad, bad);
-    if (!quiet) { printf("\n아무 키나 누르면 닫힙니다..."); fflush(stdout); getchar(); }
-    return bad ? 1 : 0;
+    return DefWindowProcW(h, m, w, l);
+}
+
+int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPSTR cmd, int show) {
+    (void)hp; (void)cmd;
+    if (__argc > 1 && !strcmp(__argv[1], "--snap")) return msxsnap_main(__argc - 1, __argv + 1);
+    GetModuleFileNameA(NULL, g_exe, sizeof g_exe);
+    WNDCLASSW wc; memset(&wc, 0, sizeof wc); wc.lpfnWndProc = wp; wc.hInstance = hi; wc.hCursor = LoadCursor(NULL, IDC_ARROW); wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1); wc.lpszClassName = L"Msx2SpcWnd"; wc.hIcon = LoadIcon(NULL, IDI_APPLICATION);
+    RegisterClassW(&wc);
+    hMain = CreateWindowExW(WS_EX_ACCEPTFILES, L"Msx2SpcWnd", L"msx2spc 0.13.9 - MSX → SPC-1000 변환기", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 656, 500, NULL, NULL, hi, NULL);
+    ShowWindow(hMain, show); UpdateWindow(hMain);
+    if (__argc > 1) {                                                 /* exe 위로 파일을 놓아 시작한 경우 */
+        char **f = calloc(__argc, sizeof *f); int n = 0; for (int i = 1; i < __argc; i++) if (__argv[i][0] != '-') f[n++] = _strdup(__argv[i]);
+        start_files(f, n);
+    }
+    MSG m; while (GetMessageW(&m, NULL, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageW(&m); }
+    return 0;
 }

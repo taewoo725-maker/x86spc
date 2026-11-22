@@ -49,7 +49,8 @@ B 방식 (카세트 BLOAD 게임, 상태 스냅샷) — 갤러그·랠리엑스�
   3. 게임 RAM 이 D000~D5FF(shim 스테이징)과 겹치면 오류. 4000~FFFF 중 쓴 곳만 올린다(FD9A~FFC9 훅 영역은 항상).
 
 msx2spc.exe (Windows 변환기, 0.13.9) — B 방식을 한 번에
-  msx2spc.exe 위로 .cas 또는 .zip 파일(여러 개 가능)을 끌어다 놓으면 원본 옆에 이름_spc.cas 가 생김.
+  msx2spc.exe 는 Windows 창 프로그램: 창 위로 .cas/.zip 을 끌어다 놓거나(여러 개 가능) [파일 선택...] 으로 고르면 원본 옆에 이름_spc.cas 가 생김, 진행은 창의 로그에 표시.
+  창의 '상태 프레임'·'스페이스 프레임'·'포트 명령 자동 변환'이 아래 -f -p -k 에 해당.
   명령줄: msx2spc 입력(.cas|.zip)... [-o 출력] [-f 프레임(1500)] [-p 스페이스 프레임] [-n 이름] [-k] [-q]
   msxsnap(상태 찍기) + 포트 명령 수집(필요할 때만 12000 프레임 무작위 키) + build_snap 을 한 exe 로 묶음. BLOAD 파일이 둘이면 둘째를 실행.
   만들기: bash build_exe.sh (mingw). shim.asm 을 고치면 python mk_shimh.py 로 shim_data.h 를 다시 만든 뒤 빌드.
