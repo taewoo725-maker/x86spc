@@ -1294,6 +1294,7 @@ static const char *snd_icon_label(int c, uint32_t w)
     if (c == MIX_SCC2) return "SCC2";                    /* 5.2.157 */
     if (c == MIX_SCC && 0 >= 2) return "SCC1";
     if (c == MIX_MS) return "Moons";
+    if (c == SPC_CH_SFG && M && M->spc_on == 3) return "FM";     /* X1 turbo: FM 음원 보드 (원래 이름 OPP 는 MSX SFG 용) */
     if (c == SPC_CH_KEY && M && M->spc_on) return "CAS";
     if (c >= 0 && c < SPC_CH_N) return spc_ch_info[c].short_name;
     return c == MIX_MIDI_INT ? "GTMIDI" : snd_name(c);
