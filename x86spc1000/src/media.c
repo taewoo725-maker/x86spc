@@ -54,11 +54,12 @@ int media_ext_in(const char *list, const char *name)
     return 0;
 }
 
+#define MEDIA_ARC_EXTS "zip 7z arj pma lzh lha lzs"             /* 0.13.2: 파일 창에 보이는 압축 파일 (안을 들여다봄: zipx.c → arcx.c). 전에는 zip 만 보였음 */
 int media_shows(int kind, const char *name, int no_zip)
 {
     if (kind < 0 || kind >= MK_N) return 0;
     const MediaKindInfo *k = &spc_media_kind[kind];
-    return media_ext_in(media_exts(kind), name) || (k->zip && !(no_zip && kind == MK_BASIC) && media_ext_in("zip", name));
+    return media_ext_in(media_exts(kind), name) || (k->zip && !(no_zip && kind == MK_BASIC) && media_ext_in(MEDIA_ARC_EXTS, name));
 }
 
 int media_accepts(int kind, const char *name)
@@ -66,7 +67,7 @@ int media_accepts(int kind, const char *name)
     if (kind < 0 || kind >= MK_N) return 0;
     const MediaKindInfo *k = &spc_media_kind[kind];
     if (kind == MK_BASIC) return 1;                             /* BASIC 글 창은 무엇이든 (글로 읽어 봄) */
-    if (kind != MK_HD && media_ext_in("zip", name)) return 1;   /* zip 은 안을 보고 다시 고름 */
+    if (kind != MK_HD && media_ext_in(MEDIA_ARC_EXTS, name)) return 1;   /* zip 은 안을 보고 다시 고름 */
     return media_ext_in(media_exts(kind), name) || media_ext_in(k->extra, name);
 }
 
