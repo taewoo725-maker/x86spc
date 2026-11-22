@@ -101,8 +101,8 @@ build/spc15vid: src/z80.c src/spc1500.c src/spcfdd.c src/spc1500vid.c src/psg.c 
 build/spcvdp: src/z80.c src/spc.c src/psg.c src/spcfdd.c src/spcvdp.c src/vdp.c host/spc_vdptest.c src/spc.h src/spcvdp.h src/vdp.h src/z80.h | build
 	$(CC) $(CFLAGS) -Isrc -Ihost -o $@ src/z80.c src/spc.c src/psg.c src/spcfdd.c src/spcvdp.c src/vdp.c host/spc_vdptest.c -lm
 
-build/spctape:src/z80.c src/spc.c src/psg.c src/spcfdd.c src/mc6847.c host/spc_tapetest.c src/spc.h src/psg.h src/z80.h | build
-	$(CC) $(CFLAGS) -Isrc -o $@ src/z80.c src/spc.c src/psg.c src/spcfdd.c src/mc6847.c host/spc_tapetest.c
+build/spctape:src/z80.c src/spc.c src/psg.c src/spcfdd.c src/mc6847.c src/spcvdp.c src/vdp.c host/spc_tapetest.c src/spc.h src/psg.h src/z80.h src/spcvdp.h | build
+	$(CC) $(CFLAGS) -Isrc -Ihost -o $@ src/z80.c src/spc.c src/psg.c src/spcfdd.c src/mc6847.c src/spcvdp.c src/vdp.c host/spc_tapetest.c -lm
 
 
 build/cputest: src/z80.c tests/cputest.c src/z80.h | build

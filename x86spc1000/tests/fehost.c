@@ -466,6 +466,7 @@ int main(void)
         if (getenv("DISKSEQ") && f >= 10 && f % 10 == 0 && f <= 10 + 10 * atoi(getenv("DISKSEQ"))) { printf("disk[%d]: %s\n", (f - 10) / 10, fe_test_disk_path(0)); if (f < 10 + 10 * atoi(getenv("DISKSEQ"))) fe_test_action("disknext"); }
         if (getenv("FEACT2") && f == (getenv("FEACT2_F") ? atoi(getenv("FEACT2_F")) : 200)) fe_test_action(getenv("FEACT2"));   /* 4.0.31: 두 번째 동작 (다시 열기 시험) */
         if (getenv("FEACT") && f == (getenv("FEACT_F") ? atoi(getenv("FEACT_F")) : 5)) fe_test_action(getenv("FEACT"));   /* 3.7.0 */
+        if (getenv("FEDISP") && f == 3) { extern void spcbridge_set_display(int); spcbridge_set_display(atoi(getenv("FEDISP"))); }   /* 시험: 화면 선택 (0 자동, 1 본체, 2 카드) */
         if (getenv("FEVDP_F") && f == atoi(getenv("FEVDP_F"))) { extern void spcbridge_card_demo(void); spcbridge_card_demo(); }   /* x86spc VDP-UNIT 화면 시험 */
         if (getenv("FESAVE_F") && f == atoi(getenv("FESAVE_F"))) fe_test_quick(1);     /* x86spc: 상태 저장·불러오기 시험 (프레임 번호) */
         if (getenv("FELOAD_F") && f == atoi(getenv("FELOAD_F"))) fe_test_quick(0);
@@ -581,6 +582,7 @@ int main(void)
         printf("spr:"); for (int q = 0; q < 32; q++) printf(" #%d(%d,%d)", q, v->vram[sat + q * 4 + 1], v->vram[sat + q * 4]); printf(" R1=%02X R5=%02X R11=%02X", v->reg[1], v->reg[5], v->reg[11]);
         printf("\n");
     }
-printf("fehost: %d keys, key frame avg %.2f ms, worst %.2f ms, screen update %.1f%%/frame, dirty misses %d\n", cnt, cnt ? sum / cnt : 0, worst, dirty_px_total * 100.0 / ((double)W * H * total), dirty_bad);
+{ extern unsigned spcvdp_access_count; extern int spcbridge_card_reg(int); printf("VDPACC %u  REG", spcvdp_access_count); for (int i = 0; i < 8; i++) printf(" %02X", spcbridge_card_reg(i) & 0xFF); printf("\n"); }
+    printf("fehost: %d keys, key frame avg %.2f ms, worst %.2f ms, screen update %.1f%%/frame, dirty misses %d\n", cnt, cnt ? sum / cnt : 0, worst, dirty_px_total * 100.0 / ((double)W * H * total), dirty_bad);
     return 0;
 }

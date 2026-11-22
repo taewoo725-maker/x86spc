@@ -10,10 +10,19 @@
  */
 #include "../src/mc6847.h"
 #include "../src/spc.h"
+#include "../src/spcvdp.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+static unsigned watch_addr, watch_hi; static void (*watch_orig)(void *, uint16_t, uint8_t); static int watch_n;
+static uint64_t watch_from;                                       /* WATCHFROM=프레임: 그 프레임부터만 기록 (테이프 읽기 뒤) */
+static void watch_write(void *ctx, uint16_t a, uint8_t v)
+{
+    Spc *s = (Spc *)ctx;
+    if (a >= watch_addr && a <= watch_hi && s->frame_count >= watch_from && watch_n < 200) { watch_n++; printf("WATCHW %04X <- %02X  pc=%04X frame=%llu\n", a, v, s->cpu.pc, (unsigned long long)s->frame_count); }
+    watch_orig(ctx, a, v);
+}
 static uint8_t rombuf[65536];
 static size_t rom_n;
 static uint8_t tape_img[1 << 20];
@@ -160,6 +169,9 @@ int main(int argc, char **argv)
 
     /* 2) 읽기 */
     boot_basic(&b);
+    if (getenv("WATCHW")) { const char *w = getenv("WATCHW"); char *e; watch_addr = (unsigned)strtoul(w, &e, 16); watch_hi = *e == '-' ? (unsigned)strtoul(e + 1, 0, 16) : watch_addr; watch_from = getenv("WATCHFROM") ? (uint64_t)strtoull(getenv("WATCHFROM"), 0, 10) : 0; watch_orig = b.cpu.mem_write; b.cpu.mem_write = watch_write; }   /* 0.13.7: WATCHW=번지 — 그 번지에 쓰는 PC·값을 처음 12번 출력 */
+    static VDP vdp_card;
+    if (getenv("VDPCARD")) spcvdp_attach(&b, &vdp_card);                  /* 0.13.7: VDP-UNIT 을 꽂고 (MSX 이식판 시험) */
     spcm_tape_insert(&b, tape_img, tape_len);
     printf("[load] tape format=%s len=%u\n", b.tape_fmt == SPC_TAPE_TAP ? "tap" : "cas", tape_len);
     if (cmd) {      /* 자유 명령 모드: 명령을 입력하고 테이프가 멈출 때까지 돌린 뒤 extra 프레임 더 */
@@ -169,13 +181,29 @@ int main(int argc, char **argv)
         frames(&b, extra);
         if (cmd2) {         /* 로드가 끝난 뒤 이어서 입력할 명령 (예: RUN) */
             type_str(&b, cmd2);
-            if (getenv("PCTRACE")) { for (int f = 0; f < extra2; f += 100) { frames(&b, 100); printf("f%d HL=%04X DE=%04X BC=%04X pc=%04X bit=%llu motor=%d gmode=%02X cyc=%llu fc=%llu\n", f, b.cpu.hl.w, b.cpu.de.w, b.cpu.bc.w, b.cpu.pc, (unsigned long long)b.tape_bit, b.motor, b.gmode, (unsigned long long)b.cpu.cycles, (unsigned long long)b.frame_count); } }
+            if (getenv("MEMWATCH")) { unsigned wa = (unsigned)strtoul(getenv("MEMWATCH"), 0, 16); int step = getenv("MEMSTEP") ? atoi(getenv("MEMSTEP")) : 10; for (int f = 0; f < extra2; f += step) { frames(&b, step); printf("f%d m[%04X..+7]=%02X %02X %02X %02X %02X %02X %02X %02X\n", f, wa, b.ram[wa], b.ram[wa+1], b.ram[wa+2], b.ram[wa+3], b.ram[wa+4], b.ram[wa+5], b.ram[wa+6], b.ram[wa+7]); } }   /* 0.13.7: 메모리 몇 바이트를 일정 프레임마다 출력 */
+            else if (getenv("PCTRACE")) { for (int f = 0; f < extra2; f += 100) { frames(&b, 100); printf("f%d HL=%04X DE=%04X BC=%04X pc=%04X bit=%llu motor=%d gmode=%02X cyc=%llu fc=%llu\n", f, b.cpu.hl.w, b.cpu.de.w, b.cpu.bc.w, b.cpu.pc, (unsigned long long)b.tape_bit, b.motor, b.gmode, (unsigned long long)b.cpu.cycles, (unsigned long long)b.frame_count); } }
             else frames(&b, extra2);
             printf("[cmd2] tape bit %llu motor=%d\n", (unsigned long long)b.tape_bit, b.motor);
             if (getenv("DUMP")) { unsigned a0 = (unsigned)strtoul(getenv("DUMP"), 0, 16); for (unsigned a = a0; a < a0 + 256; a += 16) { printf("%04X:", a); for (int k = 0; k < 16; k++) printf(" %02X", b.ram[(a + k) & 0xFFFF]); printf("\n"); }
                 printf("PC=%04X SP=%04X\n", b.cpu.pc, b.cpu.sp); }
         }
-        if (getenv("STEPTRACE")) { for (int k = 0; k < 40; k++) { printf("%04X op=%02X HL=%04X DE=%04X BC=%04X A=%02X cyc=%llu\n", b.cpu.pc, b.ram[b.cpu.pc], b.cpu.hl.w, b.cpu.de.w, b.cpu.bc.w, b.cpu.af.b.h, (unsigned long long)b.cpu.cycles); spcm_step(&b); } }
+        if (getenv("STEPRING")) {   /* 0.13.7: STEPRING=PC — 그 PC 에 닿기 직전 48 개 명령(PC·SP·A·HL)을 출력 */
+            unsigned from = (unsigned)strtoul(getenv("STEPRING"), 0, 16); struct { uint16_t pc, sp, hl; uint8_t a, op; } ring[48]; unsigned rn = 0;
+            for (long k = 0; k < 40000000; k++) {
+                if (b.cpu.pc == from && k > 100) {
+                    for (unsigned j = 0; j < 48; j++) { unsigned q = (rn + j) % 48; printf("RING %04X op=%02X SP=%04X HL=%04X A=%02X\n", ring[q].pc, ring[q].op, ring[q].sp, ring[q].hl, ring[q].a); }
+                    printf("RING -> %04X SP=%04X\n", b.cpu.pc, b.cpu.sp.w);
+                    break;
+                }
+                unsigned q = rn++ % 48; ring[q].pc = b.cpu.pc; ring[q].sp = b.cpu.sp.w; ring[q].hl = b.cpu.hl.w; ring[q].a = b.cpu.af.b.h; ring[q].op = b.ram[b.cpu.pc];
+                spcm_step(&b);
+            }
+        }
+        if (getenv("STEPTRACE")) { int skip = getenv("STEPSKIP") ? atoi(getenv("STEPSKIP")) : 0, nst = getenv("STEPN") ? atoi(getenv("STEPN")) : 40;   /* 0.13.7: STEPSKIP 개는 조용히 건너뛰고 STEPN 개를 출력 */
+            if (getenv("STEPFROM")) { unsigned from = (unsigned)strtoul(getenv("STEPFROM"), 0, 16); for (long k = 0; k < 20000000 && b.cpu.pc != from; k++) spcm_step(&b); }   /* 그 PC 에 닿을 때까지 조용히 진행 */
+            for (int k = 0; k < skip; k++) spcm_step(&b);
+            for (int k = 0; k < nst; k++) { printf("%04X op=%02X HL=%04X DE=%04X BC=%04X A=%02X cyc=%llu\n", b.cpu.pc, b.ram[b.cpu.pc], b.cpu.hl.w, b.cpu.de.w, b.cpu.bc.w, b.cpu.af.b.h, (unsigned long long)b.cpu.cycles); spcm_step(&b); } }
         if (getenv("PCHIST")) { static unsigned hist[256]; for (long k = 0; k < 30000000; k++) { hist[b.cpu.pc >> 8]++; spcm_step(&b); } for (int i = 0; i < 256; i++) if (hist[i]) printf("page %02X: %u\n", i, hist[i]); }
         if (cmd3) { type_str(&b, cmd3); frames(&b, 3000); }
         print_screen(&b);

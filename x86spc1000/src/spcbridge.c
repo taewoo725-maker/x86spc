@@ -105,6 +105,7 @@ void spcbridge_vdp_user(int on)
     if (g_card_cfg) card_plug(g_vdp_user);
 }
 int spcbridge_vdp_exists(void) { return g_card_cfg; }
+int spcbridge_card_reg(int i) { return g_card_on && i >= 0 && i < 8 ? g_card.reg[i] : -1; }   /* 시험용: VDP-UNIT 레지스터 R0~R7 (꽂혀 있지 않으면 -1) */
 int spcbridge_vdp_present(const SpcFront *m) { return m->spc_on && g_card_on; }
 void spcbridge_set_display(int mode) { g_disp = mode < 0 || mode > 2 ? 0 : mode; }
 int spcbridge_get_display(void) { return g_disp; }

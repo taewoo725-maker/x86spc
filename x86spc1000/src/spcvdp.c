@@ -4,15 +4,18 @@
 /* spcvdp.c - SPC-1000 VDP-UNIT (TMS9928A 확장 카드). 설명은 spcvdp.h */
 #include "spcvdp.h"
 
+unsigned spcvdp_access_count;                                   /* 시험용: 카드 포트(C800/C801) 접근 횟수 (VDP 를 쓰는 프로그램을 가려냄) */
 static uint8_t vu_rd(void *user, int mode)
 {
     VDP *v = (VDP *)user;
+    spcvdp_access_count++;
     return mode ? vdp_read_status(v) : vdp_read_data(v);
 }
 
 static void vu_wr(void *user, int mode, uint8_t val)
 {
     VDP *v = (VDP *)user;
+    spcvdp_access_count++;
     if (mode) vdp_write_ctrl(v, val); else vdp_write_data(v, val);
 }
 
