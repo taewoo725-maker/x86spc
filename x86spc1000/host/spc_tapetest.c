@@ -179,6 +179,7 @@ int main(int argc, char **argv)
         int rr = run_tape_op(&b, maxf, 0);
         printf("[cmd] tape op finished at frame %d, tape bit %llu / motor=%d pc=%04X\n", rr, (unsigned long long)b.tape_bit, b.motor, b.cpu.pc);
         frames(&b, extra);
+        if (getenv("JOY")) { b.joy = (uint8_t)atoi(getenv("JOY")); frames(&b, 30); b.joy = 0; }   /* 0.13.9: 조이스틱 버튼을 30 프레임 누름 (이식판 시험) */
         if (cmd2) {         /* 로드가 끝난 뒤 이어서 입력할 명령 (예: RUN) */
             type_str(&b, cmd2);
             if (getenv("MEMWATCH")) { unsigned wa = (unsigned)strtoul(getenv("MEMWATCH"), 0, 16); int step = getenv("MEMSTEP") ? atoi(getenv("MEMSTEP")) : 10; for (int f = 0; f < extra2; f += step) { frames(&b, step); printf("f%d m[%04X..+7]=%02X %02X %02X %02X %02X %02X %02X %02X\n", f, wa, b.ram[wa], b.ram[wa+1], b.ram[wa+2], b.ram[wa+3], b.ram[wa+4], b.ram[wa+5], b.ram[wa+6], b.ram[wa+7]); } }   /* 0.13.7: 메모리 몇 바이트를 일정 프레임마다 출력 */
@@ -205,6 +206,9 @@ int main(int argc, char **argv)
             for (int k = 0; k < skip; k++) spcm_step(&b);
             for (int k = 0; k < nst; k++) { printf("%04X op=%02X HL=%04X DE=%04X BC=%04X A=%02X cyc=%llu\n", b.cpu.pc, b.ram[b.cpu.pc], b.cpu.hl.w, b.cpu.de.w, b.cpu.bc.w, b.cpu.af.b.h, (unsigned long long)b.cpu.cycles); spcm_step(&b); } }
         if (getenv("PCHIST")) { static unsigned hist[256]; for (long k = 0; k < 30000000; k++) { hist[b.cpu.pc >> 8]++; spcm_step(&b); } for (int i = 0; i < 256; i++) if (hist[i]) printf("page %02X: %u\n", i, hist[i]); }
+        if (getenv("RAMOUT")) { FILE *q = fopen(getenv("RAMOUT"), "wb"); if (q) { fwrite(b.ram, 1, 65536, q); fclose(q); } }   /* 0.13.9: RAM 64K 덤프 */
+        if (getenv("PCTOP")) { static unsigned h2[65536]; for (long k = 0; k < 30000000; k++) { h2[b.cpu.pc]++; spcm_step(&b); } for (int n = 0; n < (getenv("PCTOPN") ? atoi(getenv("PCTOPN")) : 24); n++) { unsigned bi = 0, bc = 0; for (unsigned a = 0; a < 65536; a++) if (h2[a] > bc) { bc = h2[a]; bi = a; } if (!bc) break; printf("top %04X: %u\n", bi, bc); h2[bi] = 0; } }   /* 0.13.9: 가장 많이 실행된 번지 24 개 */
+        if (getenv("VRAMOUT")) { FILE *q = fopen(getenv("VRAMOUT"), "wb"); if (q) { fwrite(vdp_card.vram, 1, 16384, q); fclose(q); } }   /* 0.13.9: VDP-UNIT VRAM 덤프 */
         if (cmd3) { type_str(&b, cmd3); frames(&b, 3000); }
         print_screen(&b);
         printf("[cmd] pc=%04X gmode=%02X ipl=%d frame=%llu\n", b.cpu.pc, b.gmode, b.ipl, (unsigned long long)b.frame_count);

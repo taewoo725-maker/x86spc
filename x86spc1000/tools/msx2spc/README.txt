@@ -1,36 +1,60 @@
-msx2spc — MSX1 카트리지 롬을 SPC-1000 + VDP-UNIT 용 테이프(.tap)로 이식하는 도구 (0.13.7)
+msx2spc — MSX1 게임(롬·카세트)을 SPC-1000 + VDP-UNIT 용 컬러 테이프로 이식하는 도구 (0.13.9)
 
-  build_goonies.py  <롬> <출력.tap>   첫 번째 이식 (The Goonies, Konami 32 KB 롬). 아직 이식 규칙이 게임마다 손으로 적혀 있음.
-  shim.asm                           MSX BIOS 대용 코드 (pasmo --bin shim.asm shim.bin, 1280 바이트 = 0x0500)
+두 가지 방식
+  A) 롬(카트리지) 게임: build_goonies.py <롬> <출력.tap>  (The Goonies, Konami 32 KB 롬). 이식 규칙이 게임마다 손으로 적혀 있음.
+  B) 카세트(BLOAD) 게임: 상태 스냅샷 방식 — 갤러그·랠리엑스·프로거. 아래 "B 방식".
 
-이식이 하는 일
+공통 — shim.asm (MSX BIOS 대용 코드, pasmo --bin shim.asm shim.bin, 1536 바이트 = 0x0600)
+  MSX BIOS 진입점은 3 바이트 간격이라 진입점에는 JP 만, 본문은 0160 이후.
+    WRTVDP(0047) RDVRM(004A) WRTVRM(004D) SETRD(0050) SETWRT(0053) FILVRM(0056) LDIRMV(0059) LDIRVM(005C)
+    WRTPSG(0093) RDPSG(0096) GTSTCK(00D5) GTTRIG(00D8) RSLREG(0138) RDVDP(013E) SNSMAT(0141), ENASLT(0024)=RET
+  VDP 는 VDP-UNIT 포트 C800(데이터)/C801(레지스터·상태), PSG 는 AY 4000(주소)/4001(데이터).
+  SPC 의 AY 클럭(2.0 MHz)이 MSX(1.79 MHz)보다 높아 톤·노이즈·엔벨로프 주기를 1.125 배로 보정, R14·R15(입출력) 쓰기는 버림.
+  조이스틱: PSG R14 (SPC: bit0 버튼1 1 오른 2 왼 3 위 4 아래 5 버튼2 → MSX 배치로 바꿔서 돌려줌). SNSMAT 는 8 행(스페이스·방향키)만 이 조이스틱으로.
+  인터럽트: SPC-1000 FSYNC(60 Hz) → 0038 → MSX H.KEYI(FD9A)·H.TIMI(FD9F) 훅 호출 (VDP-UNIT 은 본체 IRQ 에 연결되지 않음).
+    **VDP R1 그림자(R1SH, 04FE)**: WRTVDP 가 R1 을 쓸 때 기억해 두고, bit5(VDP 인터럽트 허용)가 0 이면 ISR 이 훅을 부르지 않는다.
+    (MSX 는 R1 로 인터럽트가 막혀 있는데 SPC 는 60 Hz 가 계속 와서, 스택을 스프라이트 버퍼로 쓰는 갤러그의 스프라이트 표가 깨졌음.)
+  포트 직접 접근 변환 (RST 08/10/18/20, 본문 0500~): BIOS 없이 포트를 직접 쓰는 게임용. 2 바이트 명령을 RST + 1 바이트로 바꿈.
+    OUT (98),A → CF 00   IN A,(98) → D7 00   OUT (99),A → DF 00
+    그 밖은 E7 선택자: 0 IN A,(99)  1 OUT (A0),A  2 OUT (A1),A  3 OUTI  4 OUT (C),A  5 OUT (C),B  6 OUT (AA),A  7 IN A,(A2)  8 IN A,(A9)
+    (A0 PSG 주소 / A1 PSG 데이터 → PSGW 로 톤 보정, A2 읽기 = 조이스틱, AA·A9 = 키보드 행 선택·읽기 → SNSMAT)
+    RST 20 은 스택에 AF·BC·DE·HL 을 저장하고 IN 의 결과(A) 말고는 플래그·레지스터를 그대로 돌려준다.
+
+A 방식 (롬) — 이식이 하는 일
   1. 롬을 4000~BFFF 에 그대로 올린다 (SPC-1000 은 전부 RAM 이라 롬 모양 자리가 따로 없다).
-  2. 대체 BIOS(shim)를 0000 에 둔다. MSX BIOS 진입점은 3 바이트 간격이라 진입점에는 JP 만, 본문은 0160 이후.
-       WRTVDP(0047) RDVRM(004A) WRTVRM(004D) SETRD(0050) SETWRT(0053) FILVRM(0056) LDIRMV(0059) LDIRVM(005C)
-       WRTPSG(0093) RDPSG(0096) GTSTCK(00D5) GTTRIG(00D8) RSLREG(0138) RDVDP(013E) SNSMAT(0141), ENASLT(0024)=RET
-     VDP 는 VDP-UNIT 포트 C800(데이터)/C801(레지스터·상태), PSG 는 AY 4000(주소)/4001(데이터).
-     SPC 의 AY 클럭(2.0 MHz)이 MSX(1.79 MHz)보다 높아 톤·노이즈·엔벨로프 주기를 1.125 배로 보정, R14·R15(입출력) 쓰기는 버림.
-     조이스틱: PSG R14 (SPC: bit0 버튼1 1 오른 2 왼 3 위 4 아래 5 버튼2 → MSX 배치로 바꿔서 돌려줌).
-     인터럽트: SPC-1000 FSYNC(60 Hz) → 0038 → MSX H.KEYI(FD9A)·H.TIMI(FD9F) 훅 호출 (VDP-UNIT 은 본체 IRQ 에 연결되지 않음).
-  3. 롬 안에서 SPC 에서는 다르게 동작하는 명령을 고친다 (이 부분이 게임마다 다른 곳, 변환기로 만들 때 자동으로 찾아야 하는 것):
+  2. 롬 안에서 SPC 에서는 다르게 동작하는 명령을 고친다 (게임마다 다른 곳):
        a) VDP 포트에 쓰는 OUT (C),A — SPC 에서는 주소 상위 바이트가 B 라서 카드에 안 닿음.
-          반복문 통째(OUT (C),A 가 B 번 도는 루프)를 shim 의 빠른 루틴 vdp_blk/vdp_fill 호출로 바꾼다 (Goonies: 46B4, 46C0).
-          한 명령씩 CALL 로 바꾸면 프레임당 1240 바이트 × 70T 가 되어 느려진다.
-       b) 롬에 쓰는 명령 — MSX 카트리지는 ROM 이라 쓰기가 무시되지만 SPC 는 RAM 이라 실제로 바뀜.
-          Goonies: 40BA RES 6,(HL) (화면이 영영 꺼짐), 4022 LD (411Ch),HL, 4050 LD (4129h),HL (JP 주소를 0 으로 → 게임이 재시작) → 전부 NOP.
-          찾는 법: 정적으로 22/32/ED 43·53·63·73/DD·FD 22 nn nn 의 nn 이 4000~BFFF 인 것(데이터 우연 일치가 섞이니 코드 근처만) + 실행하며 쓰기 감시
-          (spctape 의 WATCHW=4000-BFFF WATCHFROM=프레임, 분석용 하니스에서는 msxtrace 와 같은 방법).
-  4. 테이프: BASIC 의 LOAD 로 읽는다. 첫 파일은 기계어 3 바이트(JP 13D6)이고, 헤더 블록 안(0x4A, 번지 13E0)에 부트 코드를 넣는다.
+          반복문 통째를 shim 의 빠른 루틴 vdp_blk/vdp_fill 호출로 바꾼다 (Goonies: 46B4, 46C0).
+       b) 롬에 쓰는 명령 — MSX 카트리지는 ROM 이라 쓰기가 무시되지만 SPC 는 RAM 이라 실제로 바뀜 → NOP (Goonies: 40BA, 4022, 4050).
+          찾는 법: 정적으로 22/32/ED 43·53·63·73/DD·FD 22 nn nn 의 nn 이 4000~BFFF 인 것 + 실행하며 쓰기 감시 (spctape WATCHW=4000-BFFF).
+  3. 테이프: BASIC 의 LOAD 로 읽는다. 첫 파일은 기계어 3 바이트(JP 13D6)이고, 헤더 블록 안(0x4A, 번지 13E0)에 부트 코드를 넣는다.
      부트 코드가 ROM 의 테이프 루틴 0027(헤더 블록)·002A(데이터 블록)를 불러 롬 앞 16 KB → 4000, 뒤 16 KB → 8000, shim → C000 을 읽고,
      DI 상태에서 shim 을 0000 으로 LDIR 한 뒤 START(0430)로 간다. 모든 헤더 블록에 같은 부트 코드를 넣어야 한다
      (뒤 헤더가 같은 버퍼 1396 을 덮어써서 코드가 지워지기 때문). TwinBee·Gunfright 이식판과 같은 방식.
-  5. 블록 구조는 docs/02 §16.3: 리더·싱크·본문(시작비트+8비트)·체크섬(데이터 비트의 1 개수)·끝 1·갭 256·사본.
+
+B 방식 (카세트 BLOAD 게임, 상태 스냅샷) — 갤러그·랠리엑스·프로거
+  1. msxsnap.c (gcc -O2 -I../../src msxsnap.c ../../src/z80.c -o msxsnap)
+       msxsnap <.cas> <프레임수> <out.snap> [B]   B = 테이프에 BLOAD 파일이 둘(로더 + 본체, 프로거)일 때 둘째를 실행
+       평평한 64 KB + VRAM 16 KB 에서 게임을 돌린다(BIOS 는 흉내, 로더가 부르는 카세트 BIOS 에는 .cas 의 나머지를 공급).
+       게임이 안정되면(가장 흔한 PC = 대기 반복문) 상태(RAM·VRAM·VDP·PSG·CPU)를 .snap 으로 저장하고, 표준출력에 BIOS 호출 목록과
+       **게임이 실행한 포트 입출력 명령(PC·포트·방향)** 을 낸다.
+       환경변수: PRESS=프레임 (그때부터 30 프레임 스페이스), PRESSJ (조이스틱 버튼도), RANDKEY=프레임 (그 뒤 무작위 키 — 안 지나간 길의 명령까지 모으려고),
+                 WATCH=번지(16진) (그 번지가 바뀔 때 PC 출력).
+       프로거처럼 포트를 직접 쓰는 게임은 12000 프레임 RANDKEY 로 목록을 모으고, 스냅샷은 이른 시점(1500)으로 따로 찍는다.
+  2. build_snap.py <in.snap> <이름> <out.cas|out.tap> [msxsnap_출력.txt]
+       테이프: shim(0x600)→D000, VRAM 4 조각(4 KB)→D800(조각마다 shim 의 UPLOAD(D100)가 VDP 로 옮김), 쓴 RAM(4000~)을 4 KB 이하 조각으로 제자리에,
+       마지막에 DI → shim 을 0000 으로 LDIR → START2 (VDP·PSG·CPU 레지스터·스택 복원, 인터럽트는 MSX 에서 켜져 있었으면 EI).
+       인수 4(msxsnap 출력)를 주면 포트 직접 접근 명령을 RST 로 바꾼다: 기록된 명령 + 그 근처 0x300 바이트 안의 안 지나간 같은 모양 명령(정적).
+       .tap 은 비트당 1 바이트라 커서(에뮬레이터 테이프 한도 1 MiB) .cas(8 분의 1)로 쓴다.
+  3. 게임 RAM 이 D000~D5FF(shim 스테이징)과 겹치면 오류. 4000~FFFF 중 쓴 곳만 올린다(FD9A~FFC9 훅 영역은 항상).
 
 시험 도구 (저장소 안)
-  host/spc_tapetest.c (build/spctape): VDPCARD=1 (VDP-UNIT 꽂음), PCHIST, STEPTRACE/STEPSKIP/STEPN/STEPFROM, STEPRING=PC (그 PC 직전 48 명령),
-     WATCHW=번지[-끝번지] WATCHFROM=프레임 (그 번지에 쓰는 PC), MEMWATCH=번지 MEMSTEP=프레임 (메모리 추이), DUMP=번지.
-  tests/fehost.c: FEDISP=2 (카드 화면 강제), 종료 때 VDPACC(카드 포트 접근 수)·REG(VDP 레지스터).
+  host/spc_tapetest.c (build/spctape): VDPCARD=1 (VDP-UNIT 꽂음), JOY=값 (로드 뒤 30 프레임 조이스틱), VRAMOUT/RAMOUT=파일 (카드 VRAM·RAM 덤프),
+     PCHIST, PCTOP[+PCTOPN] (가장 많이 실행된 번지), STEPTRACE/STEPSKIP/STEPN/STEPFROM, STEPRING=PC (그 PC 직전 48 명령),
+     WATCHW=번지[-끝번지] WATCHFROM=프레임, MEMWATCH=번지 MEMSTEP=프레임, DUMP=번지.
+  tests/fehost.c: FEDISP=2 (카드 화면 강제), CARDVRAM=파일, 종료 때 VDPACC(카드 포트 접근 수)·REG(VDP 레지스터).
 
-한계 (0.13.7)
-  - 키보드(SNSMAT)는 키 없음으로 고정, 조이스틱(SPC 조이스틱 = 방향키+버튼)만 움직임. 에뮬레이터에서만 확인, 실기 확인 없음.
-  - 롬 한 개(Goonies)만 해 봄. 다음 두세 개를 더 해 보고 고치는 곳이 같으면 변환 프로그램으로 합칠 것.
+한계 (0.13.9)
+  - 키보드는 8 행(스페이스·방향키)만 SPC 조이스틱으로. 다른 키를 쓰는 게임은 못 함. 에뮬레이터에서만 확인, 실기 확인 없음.
+  - 갤러그·랠리엑스는 BIOS 만, 프로거는 포트 직접 접근 + 변환으로 동작. OUT (C),r / IN r,(C) 로 VDP 를 직접 쓰는 게임(롬 방식의 Goonies 와 같은 모양)은 아직 자동 변환 안 됨.
+  - 이식한 게임: 구니스(롬), 갤러그·랠리엑스·프로거(카세트). 동키콩은 요청으로 제외.

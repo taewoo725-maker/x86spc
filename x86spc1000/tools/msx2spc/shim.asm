@@ -10,16 +10,23 @@ VDPD    EQU 0C800h              ; VDP 데이터
 VDPC    EQU 0C801h              ; VDP 레지스터(쓰기)·상태(읽기)
 PSGA    EQU 04000h              ; AY 주소 (데이터 = +1)
 SHD     EQU 0F3C0h              ; PSG 레지스터 그림자 (R0~R13)
+R1SH    EQU 004FEh              ; VDP R1 그림자 (기본 FF: 인터럽트 허용)
 
 ; ---- 진입점 (MSX 번지 그대로) ----
         ORG 0000h
-        DEFS 0500h, 0C9h        ; 안 쓰는 곳은 RET (전체 크기 0x0500)
+        DEFS 0600h, 0C9h        ; 안 쓰는 곳은 RET (전체 크기 0x0600)
         ORG 0000h
         JP START
         ORG 0006h
         DEFB 98h, 98h           ; MSX 규약: (0006)(0007) = VDP 읽기·쓰기 데이터 포트
-        ORG 0008h
-        RET
+        ORG 0008h               ; RST 08/10/18/20: 포트를 직접 쓰는 게임(IN/OUT 98·99·A0~A9)의 명령을 변환기가 이걸로 바꿈 (2 바이트: RST + 선택자/NOP)
+        JP RVD                  ; OUT (98),A → CF 00
+        ORG 0010h
+        JP RVR                  ; IN A,(98)  → D7 00
+        ORG 0018h
+        JP RVC                  ; OUT (99),A → DF 00
+        ORG 0020h
+        JP RSEL                 ; 그 밖의 포트 → E7 선택자
         ORG 0024h               ; ENASLT: 전부 RAM 이라 할 일 없음
         RET
         ORG 0038h
@@ -64,9 +71,12 @@ ISR:    PUSH AF                 ; FSYNC → H.KEYI·H.TIMI
         PUSH HL
         PUSH IX
         PUSH IY
+        LD A,(R1SH)
+        BIT 5,A
+        JR Z,ISRX               ; VDP 인터럽트가 꺼져 있으면(R1 bit5 = 0) 훅을 건너뜀
         CALL 0FD9Ah
         CALL 0FD9Fh
-        POP IY
+ISRX:   POP IY
         POP IX
         POP HL
         POP DE
@@ -77,7 +87,12 @@ ISR:    PUSH AF                 ; FSYNC → H.KEYI·H.TIMI
 
 WRTVDP: PUSH AF                 ; B = 값, C = 레지스터
         PUSH BC
+        LD A,C
+        CP 1
+        JR NZ,WV0
         LD A,B
+        LD (R1SH),A             ; R1 그림자: bit5(인터럽트 허용)가 0 이면 ISR 이 게임 훅을 부르지 않음 (MSX 에선 VDP 인터럽트가 안 오므로)
+WV0:    LD A,B
         LD BC,VDPC
         OUT (C),A
         POP BC
@@ -88,6 +103,7 @@ WRTVDP: PUSH AF                 ; B = 값, C = 레지스터
         OUT (C),A
         POP BC
         POP AF
+        EI                      ; 실제 MSX BIOS 의 WRTVDP 는 끝에 EI (갤러그 등은 이걸로 인터럽트를 다시 켬)
         RET
 
 RDVRM:  CALL SETRD              ; HL = 주소 → A
@@ -131,21 +147,28 @@ SETWRT: PUSH AF                 ; HL = 쓰기 시작 주소
         POP AF
         RET
 
-FILVRM: PUSH AF                 ; HL = 시작, BC = 길이, A = 값
+FILVRM: PUSH AF                 ; HL = 시작, BC = 길이, A = 값  (실제 BIOS 는 약 30 T/바이트 — 프레임 안에 끝나야 하는 게임이 있어 느리면 안 됨: 여기는 28 T/바이트)
         CALL SETWRT
         POP AF
         PUSH DE
-        LD D,A
-FIL1:   PUSH BC
+        LD D,B
+        LD E,C                  ; DE = 개수 (D 상위, E 하위)
         LD BC,VDPD
-        OUT (C),D
-        POP BC
-        DEC BC
-        LD A,B
-        OR C
-        JR NZ,FIL1
-        LD A,D
-        POP DE
+        INC E
+        DEC E
+        JR Z,FILHI
+FILLO:  OUT (C),A               ; 하위 E 개
+        DEC E
+        JR NZ,FILLO
+FILHI:  INC D
+        DEC D
+        JR Z,FILEND
+FILH2:  OUT (C),A               ; 256 개씩 D 번
+        DEC E
+        JR NZ,FILH2
+        DEC D
+        JR NZ,FILH2
+FILEND: POP DE
         RET
 
 LDIRMV: CALL SETRD              ; VRAM(HL) → RAM(DE), BC 바이트
@@ -168,19 +191,32 @@ LMV1:   PUSH BC
         POP AF
         RET
 
-LDIRVM: EX DE,HL                ; RAM(HL) → VRAM(DE), BC 바이트
-        CALL SETWRT
+LDIRVM: PUSH HL                 ; RAM(HL) → VRAM(DE), BC 바이트 (실제 BIOS 와 같이 AF·BC·DE 가 바뀜)
         EX DE,HL
-LVM1:   LD A,(HL)
-        INC HL
-        PUSH BC
+        CALL SETWRT             ; HL = VRAM 주소 (DE = 원본 임시)
+        EX DE,HL                ; HL = 원본 다시, DE = 이어서 개수로 씀
+        POP DE                  ; (HL 은 이미 원본이므로 스택의 값은 버림)
+        LD D,B
+        LD E,C
         LD BC,VDPD
+        INC E
+        DEC E
+        JR Z,LVHI
+LVLO:   LD A,(HL)
+        INC HL
         OUT (C),A
-        POP BC
-        DEC BC
-        LD A,B
-        OR C
-        JR NZ,LVM1
+        DEC E
+        JR NZ,LVLO
+LVHI:   INC D
+        DEC D
+        RET Z
+LVH2:   LD A,(HL)
+        INC HL
+        OUT (C),A
+        DEC E
+        JR NZ,LVH2
+        DEC D
+        JR NZ,LVH2
         RET
 
 RDVDP:  PUSH BC                 ; VDP 상태 레지스터 → A
@@ -189,7 +225,31 @@ RDVDP:  PUSH BC                 ; VDP 상태 레지스터 → A
         POP BC
         RET
 
-SNSMAT: LD A,0FFh               ; 키보드 행 읽기 — 키 없음
+SNSMAT: CP 8                    ; 키보드 행 읽기: 8 행(스페이스·방향키)만 SPC 조이스틱으로 대신하고 나머지는 키 없음
+        JR Z,SNS8
+        LD A,0FFh
+        RET
+SNS8:   CALL PSGJ               ; A = MSX 배치 조이스틱 (bit0 위 1 아래 2 왼 3 오른 4 버튼A, 눌림 = 0)
+        PUSH BC
+        LD C,A
+        LD B,0FFh               ; 8 행: bit0 스페이스, 4 ←, 5 ↑, 6 ↓, 7 →
+        BIT 4,C
+        JR NZ,SN1
+        RES 0,B
+SN1:    BIT 2,C
+        JR NZ,SN2
+        RES 4,B
+SN2:    BIT 0,C
+        JR NZ,SN3
+        RES 5,B
+SN3:    BIT 1,C
+        JR NZ,SN4
+        RES 6,B
+SN4:    BIT 3,C
+        JR NZ,SN5
+        RES 7,B
+SN5:    LD A,B
+        POP BC
         RET
 
 ; ---- PSG 쓰기: 톤(R0~R5)·노이즈(R6)·엔벨로프 주기(R11,R12)는 주기를 1.125 배로 보정해 SPC 의 AY 로 ----
@@ -398,6 +458,93 @@ VF1:    OUT (C),A
         POP HL
         RET
 
+; ---- 상태 복원 방식(MSX 에서 찍은 RAM·VRAM·VDP·PSG·CPU 를 되살림, msx2spc snapshot) ----
+;   VRAM 조각(4 KB)을 테이프로 D800 에 읽은 직후 부트 코드가 D100 (이 루틴, 위치 독립)을 부른다. 헤더의 번지(13AA)가 D800 이 아니면 아무것도 안 함.
+;   헤더 바이트 [22](13AC) = 조각 번호: 0 이면 VRAM 쓰기 주소를 0 으로 정하고, 이어서 4096 바이트를 VDP 에 씀(주소 자동 증가).
+        ORG 0100h
+UPLOAD: LD HL,(13AAh)
+        LD DE,0D800h
+        OR A
+        SBC HL,DE
+        RET NZ
+        LD BC,VDPC
+        LD A,(13ACh)
+        OR A
+        JR NZ,UP1
+        XOR A
+        OUT (C),A
+        LD A,40h
+        OUT (C),A
+UP1:    DEC C                   ; BC = VDPD
+        LD HL,0D800h
+        LD DE,1000h
+UP2:    LD A,(HL)
+        INC HL
+        OUT (C),A
+        DEC DE
+        LD A,D
+        OR E
+        JR NZ,UP2
+        RET
+
+        ORG 0458h               ; 스냅샷 시작: VDP·PSG 를 되살리고 CPU 상태를 복원해 멈춘 자리에서 이어 달림
+START2: DI
+        IM 1
+        LD A,(STVDP+1)
+        LD (R1SH),A
+        LD HL,STVDP
+        LD E,0
+SV1:    LD A,(HL)
+        INC HL
+        LD BC,VDPC
+        OUT (C),A
+        LD A,E
+        OR 80h
+        OUT (C),A
+        INC E
+        LD A,E
+        CP 8
+        JR NZ,SV1
+        LD HL,STPSG
+        LD D,0
+SP1:    LD E,(HL)
+        INC HL
+        LD A,D
+        CALL PSGW
+        INC D
+        LD A,D
+        CP 14
+        JR NZ,SP1
+        LD HL,(STPC)
+        LD SP,(STSP)
+        PUSH HL                 ; 게임 스택 맨 위에 복귀 주소
+        LD HL,(STREG)           ; AF'
+        PUSH HL
+        POP AF
+        EX AF,AF'
+        LD BC,(STREG+2)
+        LD DE,(STREG+4)
+        LD HL,(STREG+6)
+        EXX
+        LD IX,(STREG+8)
+        LD IY,(STREG+10)
+        LD HL,(STREG+18)        ; AF
+        PUSH HL
+        POP AF
+        LD BC,(STREG+12)
+        LD DE,(STREG+14)
+        LD HL,(STREG+16)
+EIPATCH: NOP                    ; 변환기가 인터럽트가 켜져 있었으면 EI(FB) 로 바꿈
+        RET
+
+        ORG 04C0h               ; 변환기가 채우는 상태표
+STREG:  DEFS 20, 0              ; AF' BC' DE' HL' IX IY BC DE HL AF
+STSP:   DEFW 0
+STPC:   DEFW 0
+        DEFS 8, 0               ; (예약)
+STVDP:  DEFS 8, 0               ; VDP 레지스터 R0~R7
+STPSG:  DEFS 14, 0              ; PSG 레지스터 R0~R13
+
         ORG 0430h               ; ---- 시작 ----
 START:  DI
         IM 1
@@ -415,5 +562,134 @@ START:  DI
         XOR A
         LD (0FCC1h),A           ; EXPTBL
         JP 406Ah                ; 게임 INIT
-        DEFS 0500h - $, 0C9h
+        ORG 04FEh
+        DEFB 0FFh               ; R1SH 초기값
+; ---- 포트 직접 접근 변환 (RST 08/10/18/20) — MSX 게임이 BIOS 없이 VDP·PSG·키보드 포트를 직접 쓰는 경우 ----
+;   VDP (MSX 98/99) → VDP-UNIT C800/C801, PSG (A0 주소 / A1 데이터 / A2 읽기) → SPC AY (톤 보정 PSGW 경유), 키보드 (AA 행 선택 / A9 읽기) → 8 행만 SPC 조이스틱
+;   선택자(RST 20 다음 바이트): 0 IN A,(99)  1 OUT (A0),A  2 OUT (A1),A  3 OUTI  4 OUT (C),A  5 OUT (C),B  6 OUT (AA),A  7 IN A,(A2)  8 IN A,(A9)
+;   플래그·레지스터는 IN 의 결과(A)를 빼고 그대로 보존 (RST 20 은 스택에 AF·BC·DE·HL 을 저장)
+PSGLAT  EQU 05FCh               ; 마지막으로 OUT (A0) 한 PSG 레지스터 번호
+KROW    EQU 05FDh               ; 마지막으로 OUT (AA) 한 값(키보드 행)
+
+        ORG 0500h
+RVD:    PUSH BC                 ; OUT (98),A
+        LD BC,VDPD
+        OUT (C),A
+        POP BC
+        RET
+RVR:    PUSH BC                 ; IN A,(98)
+        LD BC,VDPD
+        IN A,(C)
+        POP BC
+        RET
+RVC:    PUSH BC                 ; OUT (99),A
+        LD BC,VDPC
+        OUT (C),A
+        POP BC
+        RET
+
+RSEL:   EX (SP),HL              ; HL = 복귀 주소(= 선택자 위치), 스택 맨 위 = 원래 HL
+        PUSH AF
+        PUSH BC
+        PUSH DE
+        LD E,(HL)               ; E = 선택자
+        INC HL
+        PUSH HL                 ; 스택(위→아래): 복귀+1, DE, BC, AF, 원래 HL
+        LD D,A                  ; D = 원래 A (OUT 값)
+        LD A,E
+        OR A
+        JR Z,RS_IN99
+        DEC A
+        JR Z,RS_A0
+        DEC A
+        JR Z,RS_A1
+        DEC A
+        JR Z,RS_OUTI
+        DEC A
+        JR Z,RS_OCA
+        DEC A
+        JR Z,RS_OCB
+        DEC A
+        JR Z,RS_AA
+        DEC A
+        JR Z,RS_INA2
+        DEC A
+        JR Z,RS_INA9
+        JR RSX                  ; 모르는 선택자는 무시
+RS_IN99:LD BC,VDPC
+        IN A,(C)
+        JR RSXI
+RS_A0:  LD A,D
+        LD (PSGLAT),A
+        JR RSX
+RS_A1:  LD A,D
+        CALL PSGWR
+        JR RSX
+RS_AA:  LD A,D
+        LD (KROW),A
+        JR RSX
+RS_INA2:LD A,(PSGLAT)
+        CALL PSGR
+        JR RSXI
+RS_INA9:LD A,(KROW)
+        AND 0Fh
+        CALL SNSMAT
+        JR RSXI
+RS_OCA: LD A,D                  ; OUT (C),A : 값 = 원래 A, 포트 = C
+        CALL RS_PORT
+        JR RSX
+RS_OCB: LD A,B                  ; OUT (C),B : 값 = 원래 B
+        CALL RS_PORT
+        JR RSX
+RS_OUTI:LD HL,8
+        ADD HL,SP               ; → 저장된 HL
+        LD E,(HL)
+        INC HL
+        LD D,(HL)               ; DE = 원래 HL
+        LD A,(DE)               ; 보낼 값
+        INC DE
+        LD (HL),D
+        DEC HL
+        LD (HL),E               ; HL 증가
+        LD HL,5
+        ADD HL,SP               ; 저장된 B
+        DEC (HL)
+        CALL RS_PORT            ; A = 값, C = 포트
+        JR RSX
+RSXI:   LD HL,7                 ; IN 결과 A 를 저장된 AF 의 A 자리에
+        ADD HL,SP
+        LD (HL),A
+RSX:    POP HL                  ; 복귀 주소
+        POP DE
+        POP BC
+        POP AF
+        EX (SP),HL              ; HL = 원래 HL, 스택 맨 위 = 복귀 주소
+        RET
+
+RS_PORT:LD E,A                  ; A = 값, C = 포트 (A0 PSG 주소, A1 PSG 데이터, 98·99 VDP)
+        LD A,C
+        CP 0A0h
+        JR Z,RP0
+        CP 0A1h
+        JR Z,RP1
+        CP 98h
+        JR Z,RP2
+        CP 99h
+        RET NZ
+        LD BC,VDPC
+        JR RP3
+RP2:    LD BC,VDPD
+RP3:    LD A,E
+        OUT (C),A
+        RET
+RP0:    LD A,E
+        LD (PSGLAT),A
+        RET
+RP1:    LD A,E
+PSGWR:  LD E,A                  ; A = 값 → 마지막 지정한 PSG 레지스터에 (PSGW 가 보정)
+        LD A,(PSGLAT)
+        JP PSGW
+
+        ORG 05FFh              ; 전체 크기를 0x0600 으로 고정 (앞쪽 구역을 덮어쓰지 않도록 마지막 바이트만)
+        DEFB 0C9h
         END

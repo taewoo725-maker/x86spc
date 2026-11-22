@@ -582,7 +582,8 @@ int main(void)
         printf("spr:"); for (int q = 0; q < 32; q++) printf(" #%d(%d,%d)", q, v->vram[sat + q * 4 + 1], v->vram[sat + q * 4]); printf(" R1=%02X R5=%02X R11=%02X", v->reg[1], v->reg[5], v->reg[11]);
         printf("\n");
     }
-{ extern unsigned spcvdp_access_count; extern int spcbridge_card_reg(int); printf("VDPACC %u  REG", spcvdp_access_count); for (int i = 0; i < 8; i++) printf(" %02X", spcbridge_card_reg(i) & 0xFF); printf("\n"); }
+{ extern const uint8_t *spcbridge_card_vram(void); if (getenv("CARDVRAM") && spcbridge_card_vram()) { FILE *vf = fopen(getenv("CARDVRAM"), "wb"); if (vf) { fwrite(spcbridge_card_vram(), 1, 16384, vf); fclose(vf); } }   /* 시험: 카드 VRAM 16 KB 저장 */
+    extern unsigned spcvdp_access_count; extern int spcbridge_card_reg(int); printf("VDPACC %u  REG", spcvdp_access_count); for (int i = 0; i < 8; i++) printf(" %02X", spcbridge_card_reg(i) & 0xFF); printf("\n"); }
     printf("fehost: %d keys, key frame avg %.2f ms, worst %.2f ms, screen update %.1f%%/frame, dirty misses %d\n", cnt, cnt ? sum / cnt : 0, worst, dirty_px_total * 100.0 / ((double)W * H * total), dirty_bad);
     return 0;
 }

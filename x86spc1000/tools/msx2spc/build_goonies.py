@@ -25,13 +25,14 @@ def bits_block(body, header):
     out += seg + [0] * 256 + seg                                      # 갭 256 비트, 사본
     return out
 
-def header_block(name, length, addr, code=None):
+def header_block(name, length, addr, code=None, idx=0xFF):
     h = bytearray(128)
     h[0] = 0x01                                                       # 기계어 파일
     nm = name.encode('ascii')[:16]
     h[1:1 + len(nm)] = nm
     h[18:20] = struct.pack('<H', length)
     h[20:22] = struct.pack('<H', addr)
+    h[22] = idx                                                       # (13AC) 조각 번호 — shim 의 UPLOAD 가 VRAM 조각 0 에서 VRAM 주소를 0 으로 정함
     if code is not None:
         h[0x40:0x43] = b'\x08\x08\x08'                                # JP 13D6 이 닿는 곳 (아무 일 없는 명령)
         h[CODE_OFS:CODE_OFS + len(code)] = code
@@ -57,11 +58,11 @@ def main():
     asm = os.environ.get('PASMO', r'H:\공용\도구\pasmo\pasmo.exe')
     subprocess.run([asm, '--bin', os.path.join(HERE, 'shim.asm'), os.path.join(HERE, 'shim.bin')], check=True, stderr=subprocess.DEVNULL)
     shim = open(os.path.join(HERE, 'shim.bin'), 'rb').read()
-    assert len(shim) == 0x500
+    assert len(shim) == 0x600
     # ---- 부트 코드 (헤더 0x4A, 번지 13E0): 블록 3 개를 읽고 shim 을 0000 으로 옮긴 뒤 시작
     code = bytearray()
     for _ in range(3): code += bytes([0xCD, 0x27, 0x00, 0xCD, 0x2A, 0x00])      # CALL 0027 (헤더 블록), CALL 002A (데이터 블록)
-    code += bytes([0xF3, 0x21, 0x00, 0xC0, 0x11, 0x00, 0x00, 0x01, 0x00, 0x05, 0xED, 0xB0])   # DI; LD HL,C000; LD DE,0000; LD BC,0400; LDIR
+    code += bytes([0xF3, 0x21, 0x00, 0xC0, 0x11, 0x00, 0x00, 0x01, 0x00, 0x06, 0xED, 0xB0])   # DI; LD HL,C000; LD DE,0000; LD BC,0600; LDIR
     code += bytes([0xC3, START & 255, START >> 8])                              # JP START
     assert len(code) <= 128 - CODE_OFS
     code = bytes(code)                                                           # 뒤 헤더 블록도 같은 버퍼(1396)에 올라오므로 부트 코드를 모든 헤더에 넣어 둬야 지워지지 않음
@@ -70,7 +71,7 @@ def main():
     bits += bits_block(bytes([0xC3, 0xD6, 0x13]), False)                         # JP 13D6 → 헤더 안의 부트 코드
     bits += bits_block(header_block('G1', 0x4000, 0x4000, code), True) + bits_block(bytes(rom[0x0000:0x4000]), False)   # 롬 앞 16 KB → 4000
     bits += bits_block(header_block('G2', 0x4000, 0x8000, code), True) + bits_block(bytes(rom[0x4000:0x8000]), False)   # 롬 뒤 16 KB → 8000
-    bits += bits_block(header_block('SHIM', 0x0500, 0xC000, code), True) + bits_block(shim, False)                       # shim → C000 (부트 코드가 0000 으로 옮김)
+    bits += bits_block(header_block('SHIM', 0x0600, 0xC000, code), True) + bits_block(shim, False)                       # shim → C000 (부트 코드가 0000 으로 옮김)
     bits += [0] * 2000
     open(sys.argv[2], 'wb').write(bytes(0x30 | b for b in bits))
     print('쓴 비트', len(bits), '→', sys.argv[2])
