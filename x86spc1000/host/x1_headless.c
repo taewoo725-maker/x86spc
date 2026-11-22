@@ -165,7 +165,7 @@ int main(int argc, char **argv)
     for (int f = 0; f < frames; f++) {
         if (fmwavp && x.fm_on && x.fm_n) {
             if (fmw_n + (size_t)x.fm_n * 2 > fmw_cap) { fmw_cap = (fmw_cap + (size_t)x.fm_n * 2) * 2; fmw = realloc(fmw, fmw_cap * sizeof *fmw); }
-            for (int i = 0; i < x.fm_n; i++) { int32_t a = x.fm_l[i] * 2, b = x.fm_r[i] * 2; fmw[fmw_n++] = (int16_t)(a > 32767 ? 32767 : a < -32768 ? -32768 : a); fmw[fmw_n++] = (int16_t)(b > 32767 ? 32767 : b < -32768 ? -32768 : b); }
+            for (int i = 0; i < x.fm_n; i++) { int32_t a = x.fm_l[i], b = x.fm_r[i]; fmw[fmw_n++] = (int16_t)(a > 32767 ? 32767 : a < -32768 ? -32768 : a); fmw[fmw_n++] = (int16_t)(b > 32767 ? 32767 : b < -32768 ? -32768 : b); }
             x.fm_n = 0;
         }
         for (int q = 0; q < nshots && ppm; q++) if (f == shots[q]) {

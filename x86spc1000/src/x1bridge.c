@@ -352,7 +352,7 @@ void x1b_run_frame(SpcFront *m)
             static int32_t fl[PSG_FRAME_MAX], fr[PSG_FRAME_MAX];
             memset(fl, 0, (size_t)n * sizeof fl[0]); memset(fr, 0, (size_t)n * sizeof fr[0]);
             int vol = m->ch_vol[SPC_CH_PSG]; if (vol < 0) vol = 0; if (vol > 200) vol = 200;
-            x1_fm_render(&g_x1, n, fl, fr, 2 * 256 * vol / 100);     /* OPM 출력은 ±8176 정도 → 2배 */
+            x1_fm_render(&g_x1, n, fl, fr, 256 * vol / 200);         /* 0.5 배 (MAME 도 0.50): OPM 출력은 여러 채널이면 ±32768 까지 가서 2 배로 했더니(0.12.0) 게임 59개 중 45개가 잘렸음 */
             for (int i = 0; i < n; i++) {
                 int32_t l = m->out_l[i] + fl[i], r = m->out_r[i] + fr[i], v = m->psg.buf[i] + (fl[i] + fr[i]) / 2;
                 m->out_l[i] = (int16_t)(l > 32767 ? 32767 : l < -32768 ? -32768 : l);
