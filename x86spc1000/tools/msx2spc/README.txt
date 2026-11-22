@@ -4,13 +4,13 @@ msx2spc — MSX1 게임(롬·카세트)을 SPC-1000 + VDP-UNIT 용 컬러 테이
   A) 롬(카트리지) 게임: build_goonies.py <롬> <출력.tap>  (The Goonies, Konami 32 KB 롬). 이식 규칙이 게임마다 손으로 적혀 있음.
   B) 카세트(BLOAD) 게임: 상태 스냅샷 방식 — 갤러그·랠리엑스·프로거. 아래 "B 방식".
 
-공통 — shim.asm (MSX BIOS 대용 코드, pasmo --bin shim.asm shim.bin, 1536 바이트 = 0x0600)
+공통 — shim.asm (MSX BIOS 대용 코드, pasmo --bin shim.asm shim.bin, 1792 바이트 = 0x0700)
   MSX BIOS 진입점은 3 바이트 간격이라 진입점에는 JP 만, 본문은 0160 이후.
     WRTVDP(0047) RDVRM(004A) WRTVRM(004D) SETRD(0050) SETWRT(0053) FILVRM(0056) LDIRMV(0059) LDIRVM(005C)
     WRTPSG(0093) RDPSG(0096) GTSTCK(00D5) GTTRIG(00D8) RSLREG(0138) RDVDP(013E) SNSMAT(0141), ENASLT(0024)=RET
   VDP 는 VDP-UNIT 포트 C800(데이터)/C801(레지스터·상태), PSG 는 AY 4000(주소)/4001(데이터).
   SPC 의 AY 클럭(2.0 MHz)이 MSX(1.79 MHz)보다 높아 톤·노이즈·엔벨로프 주기를 1.125 배로 보정, R14·R15(입출력) 쓰기는 버림.
-  조이스틱: PSG R14 (SPC: bit0 버튼1 1 오른 2 왼 3 위 4 아래 5 버튼2 → MSX 배치로 바꿔서 돌려줌). SNSMAT 는 8 행(스페이스·방향키)만 이 조이스틱으로.
+  조이스틱: PSG R14 (SPC: bit0 버튼1 1 오른 2 왼 3 위 4 아래 5 버튼2 → MSX 배치로 바꿔서 돌려줌). SNSMAT 는 MSX 키 행렬 9 행을 SPC 키보드(0x8000+라인)로 바꿔 돌려줌(KMAP 표, 프레임마다 ISR 이 다시 읽음, 숫자·글자·방향키·스페이스·엔터·ESC·F1~F5 등), 8 행은 SPC 조이스틱도 합침.
   인터럽트: SPC-1000 FSYNC(60 Hz) → 0038 → MSX H.KEYI(FD9A)·H.TIMI(FD9F) 훅 호출 (VDP-UNIT 은 본체 IRQ 에 연결되지 않음).
     **VDP R1 그림자(R1SH, 04FE)**: WRTVDP 가 R1 을 쓸 때 기억해 두고, bit5(VDP 인터럽트 허용)가 0 이면 ISR 이 훅을 부르지 않는다.
     (MSX 는 R1 로 인터럽트가 막혀 있는데 SPC 는 60 Hz 가 계속 와서, 스택을 스프라이트 버퍼로 쓰는 갤러그의 스프라이트 표가 깨졌음.)
@@ -63,6 +63,6 @@ msx2spc.exe (Windows 변환기, 0.13.9) — B 방식을 한 번에
   tests/fehost.c: FEDISP=2 (카드 화면 강제), CARDVRAM=파일, 종료 때 VDPACC(카드 포트 접근 수)·REG(VDP 레지스터).
 
 한계 (0.13.9)
-  - 키보드는 8 행(스페이스·방향키)만 SPC 조이스틱으로. 다른 키를 쓰는 게임은 못 함. 에뮬레이터에서만 확인, 실기 확인 없음.
+  - 키보드는 SPC 에 있는 키만(MSX 의 TAB·CAPS·CODE·SELECT·HOME·INS·DEL··_ 는 대응 키 없음). 에뮬레이터에서만 확인, 실기 확인 없음.
   - 갤러그·랠리엑스는 BIOS 만, 프로거는 포트 직접 접근 + 변환으로 동작. OUT (C),r / IN r,(C) 로 VDP 를 직접 쓰는 게임(롬 방식의 Goonies 와 같은 모양)은 아직 자동 변환 안 됨.
   - 이식한 게임: 구니스(롬), 갤러그·랠리엑스·프로거(카세트). 동키콩은 요청으로 제외.

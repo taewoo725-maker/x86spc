@@ -180,6 +180,7 @@ int main(int argc, char **argv)
         printf("[cmd] tape op finished at frame %d, tape bit %llu / motor=%d pc=%04X\n", rr, (unsigned long long)b.tape_bit, b.motor, b.cpu.pc);
         frames(&b, extra);
         if (getenv("JOY")) { b.joy = (uint8_t)atoi(getenv("JOY")); frames(&b, 30); b.joy = 0; }   /* 0.13.9: 조이스틱 버튼을 30 프레임 누름 (이식판 시험) */
+        if (getenv("KEYLB")) { int kl = atoi(getenv("KEYLB")) / 8, kb = atoi(getenv("KEYLB")) % 8; b.kbd[kl] &= (uint8_t)~(1u << kb); frames(&b, 40); if (!getenv("KEYHOLD")) b.kbd[kl] |= (uint8_t)(1u << kb); }   /* 0.13.9: SPC 키보드 키(라인*8+비트)를 40 프레임 누름 */
         if (cmd2) {         /* 로드가 끝난 뒤 이어서 입력할 명령 (예: RUN) */
             type_str(&b, cmd2);
             if (getenv("MEMWATCH")) { unsigned wa = (unsigned)strtoul(getenv("MEMWATCH"), 0, 16); int step = getenv("MEMSTEP") ? atoi(getenv("MEMSTEP")) : 10; for (int f = 0; f < extra2; f += step) { frames(&b, step); printf("f%d m[%04X..+7]=%02X %02X %02X %02X %02X %02X %02X %02X\n", f, wa, b.ram[wa], b.ram[wa+1], b.ram[wa+2], b.ram[wa+3], b.ram[wa+4], b.ram[wa+5], b.ram[wa+6], b.ram[wa+7]); } }   /* 0.13.7: 메모리 몇 바이트를 일정 프레임마다 출력 */

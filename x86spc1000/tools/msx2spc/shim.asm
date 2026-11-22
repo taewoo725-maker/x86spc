@@ -14,7 +14,7 @@ R1SH    EQU 004FEh              ; VDP R1 그림자 (기본 FF: 인터럽트 허�
 
 ; ---- 진입점 (MSX 번지 그대로) ----
         ORG 0000h
-        DEFS 0600h, 0C9h        ; 안 쓰는 곳은 RET (전체 크기 0x0600)
+        DEFS 0700h, 0C9h        ; 안 쓰는 곳은 RET (전체 크기 0x0700)
         ORG 0000h
         JP START
         ORG 0006h
@@ -71,6 +71,9 @@ ISR:    PUSH AF                 ; FSYNC → H.KEYI·H.TIMI
         PUSH HL
         PUSH IX
         PUSH IY
+        LD A,(KUSE)
+        OR A
+        CALL NZ,KSCAN           ; 게임이 키보드를 읽기 시작했으면 프레임마다 SPC 키보드를 다시 읽음
         LD A,(R1SH)
         BIT 5,A
         JR Z,ISRX               ; VDP 인터럽트가 꺼져 있으면(R1 bit5 = 0) 훅을 건너뜀
@@ -225,8 +228,9 @@ RDVDP:  PUSH BC                 ; VDP 상태 레지스터 → A
         POP BC
         RET
 
-SNSMAT: CP 8                    ; 키보드 행 읽기: 8 행(스페이스·방향키)만 SPC 조이스틱으로 대신하고 나머지는 키 없음
+SNSMAT: CP 8                    ; 키보드 행 읽기: MSX 키 행렬을 SPC 키보드로 바꿔 돌려줌 (KMAP), 8 행은 SPC 조이스틱도 합침
         JR Z,SNS8
+        JP C,KGET
         LD A,0FFh
         RET
 SNS8:   CALL PSGJ               ; A = MSX 배치 조이스틱 (bit0 위 1 아래 2 왼 3 오른 4 버튼A, 눌림 = 0)
@@ -248,7 +252,9 @@ SN3:    BIT 1,C
 SN4:    BIT 3,C
         JR NZ,SN5
         RES 7,B
-SN5:    LD A,B
+SN5:    LD A,8
+        CALL KGET               ; SPC 키보드의 8 행 (스페이스·방향키)
+        AND B
         POP BC
         RET
 
@@ -690,6 +696,101 @@ PSGWR:  LD E,A                  ; A = 값 → 마지막 지정한 PSG 레지스�
         LD A,(PSGLAT)
         JP PSGW
 
-        ORG 05FFh              ; 전체 크기를 0x0600 으로 고정 (앞쪽 구역을 덮어쓰지 않도록 마지막 바이트만)
+; ---- 키보드: MSX 키 행렬(9 행 x 8 비트)을 SPC-1000 키보드(0x8000+라인 0~9)로 ----
+;   KMAP 의 항목 = SPC 라인*8 + 비트 (FF = 대응 키 없음). KC = 프레임마다 다시 만드는 MSX 행 값(눌림 = 0)
+KUSE    EQU 06E0h               ; 0 이면 아직 키를 읽은 적 없음 (ISR 이 KSCAN 을 안 부름)
+KL      EQU 06E8h               ; SPC 키보드 10 라인 (읽은 값)
+KC      EQU 06F2h               ; MSX 행 0~8
+        ORG 0600h
+KGET:   PUSH HL                 ; A = MSX 행 (0~8) → A = 그 행의 값
+        PUSH BC
+        LD C,A
+        LD A,(KUSE)
+        OR A
+        CALL Z,KFIRST
+        LD B,0
+        LD HL,KC
+        ADD HL,BC
+        LD A,(HL)
+        POP BC
+        POP HL
+        RET
+KFIRST: LD A,1
+        LD (KUSE),A
+KSCAN:  PUSH AF
+        PUSH BC
+        PUSH DE
+        PUSH HL
+        PUSH IX
+        LD DE,KL
+        LD C,0
+KS1:    LD B,80h
+        IN A,(C)
+        LD (DE),A
+        INC DE
+        INC C
+        LD A,C
+        CP 10
+        JR NZ,KS1
+        LD HL,KMAP
+        LD IX,KC
+        LD B,9
+KS2:    PUSH BC
+        LD C,0FFh
+        LD D,1
+        LD B,8
+KS3:    LD A,(HL)
+        INC HL
+        CP 0FFh
+        JR Z,KS5
+        PUSH HL
+        PUSH BC
+        LD C,A
+        AND 7
+        LD B,A
+        INC B
+        LD A,C
+        RRCA
+        RRCA
+        RRCA
+        AND 1Fh
+        LD HL,KL
+        ADD A,L
+        LD L,A
+        LD A,(HL)
+KS4:    RRCA
+        DJNZ KS4
+        POP BC
+        POP HL
+        JR C,KS5
+        LD A,D
+        CPL
+        AND C
+        LD C,A
+KS5:    SLA D
+        DJNZ KS3
+        LD (IX+0),C
+        INC IX
+        POP BC
+        DJNZ KS2
+        POP IX
+        POP HL
+        POP DE
+        POP BC
+        POP AF
+        RET
+
+KMAP:   DEFB 4Bh,0Fh,17h,1Fh,27h,2Fh,37h,3Fh     ; 0: 0 1 2 3 4 5 6 7
+        DEFB 47h,4Fh,4Ah,08h,23h,1Bh,13h,4Ch     ; 1: 8 9 - = \ [ ] ;
+        DEFB 43h,0FFh,34h,3Ch,44h,0FFh,0Dh,1Ch  ; 2: ' ` , . / _ A B
+        DEFB 0Ch,1Dh,1Eh,2Dh,2Dh,35h,46h,3Dh    ; 3: C D E F G H I J
+        DEFB 45h,4Dh,2Ch,24h,4Eh,3Bh,0Eh,2Eh    ; 4: K L M N O P Q R
+        DEFB 15h,2Eh,3Eh,14h,16h,33h,36h,12h    ; 5: S T U V W X Y Z
+        DEFB 01h,02h,06h,0FFh,0FFh,29h,31h,39h  ; 6: SHIFT CTRL GRAPH CAPS CODE F1 F2 F3
+        DEFB 41h,49h,1Ah,0FFh,04h,18h,0FFh,0Bh  ; 7: F4 F5 ESC TAB STOP BS SELECT RET
+        DEFB 0Ah,0FFh,0FFh,0FFh,2Ah,3Ah,42h,22h ; 8: SPACE HOME INS DEL ← ↑ ↓ →
+        ORG 06E0h
+        DEFS 31, 0              ; KUSE·KL·KC 를 0 으로 (안 쓰는 곳은 RET 로 채워져 있음)
+        ORG 06FFh              ; 전체 크기를 0x0700 으로 고정 (앞쪽 구역을 덮어쓰지 않도록 마지막 바이트만)
         DEFB 0C9h
         END

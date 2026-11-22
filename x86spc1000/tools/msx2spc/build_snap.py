@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from build_goonies import bits_block, header_block, HERE
 
 STAGE_SHIM, STAGE_VRAM = 0xD000, 0xD800
-SHIMLEN = 0x600
+SHIMLEN = 0x700
 # (opcode 2 바이트) → 바꿀 2 바이트.  ED A3 = OUTI, ED 79 = OUT (C),A, ED 41 = OUT (C),B 는 C 가 A0/A1/98/99 일 때
 PATCHES = {(0xD3, 0x98): (0xCF, 0x00), (0xDB, 0x98): (0xD7, 0x00), (0xD3, 0x99): (0xDF, 0x00), (0xDB, 0x99): (0xE7, 0x00),
            (0xD3, 0xA0): (0xE7, 0x01), (0xD3, 0xA1): (0xE7, 0x02), (0xED, 0xA3): (0xE7, 0x03), (0xED, 0x79): (0xE7, 0x04), (0xED, 0x41): (0xE7, 0x05),
@@ -72,13 +72,13 @@ def main():
     for a, b in regions:
         while a < b:
             n = min(4096, b - a); chunks.append((a, n)); a += n
-    for a, n in chunks:                                                                # shim 스테이징(D000~D5FF)·VRAM 스테이징은 게임 RAM 을 읽기 전에 쓰이므로 겹치면 안 됨(VRAM 은 뒤 RAM 이 덮어도 됨: 먼저 옮김)
-        if a < STAGE_SHIM + SHIMLEN and a + n > STAGE_SHIM: sys.exit('게임 RAM 이 shim 스테이징(D000~D5FF)과 겹침: %04X+%d' % (a, n))
+    for a, n in chunks:                                                                # shim 스테이징(D000~D6FF)·VRAM 스테이징은 게임 RAM 을 읽기 전에 쓰이므로 겹치면 안 됨(VRAM 은 뒤 RAM 이 덮어도 됨: 먼저 옮김)
+        if a < STAGE_SHIM + SHIMLEN and a + n > STAGE_SHIM: sys.exit('게임 RAM 이 shim 스테이징(D000~D6FF)과 겹침: %04X+%d' % (a, n))
     # ---- shim 에 상태표를 채움
     L = shim_labels(os.path.join(HERE, 'shim.asm'), os.path.join(HERE, 'shim.bin'))
     STREG, STSP, STPC, STVDP, STPSG, EIPATCH, START2 = L['STREG'], L['STSP'], L['STPC'], L['STVDP'], L['STPSG'], L['EIPATCH'], L['START2']
     assert L['UPLOAD'] == 0x0100                                                           # 부트 코드가 CALL D100 으로 부름
-    shim = bytearray(open(os.path.join(HERE, 'shim.bin'), 'rb').read()); assert len(shim) == 0x600
+    shim = bytearray(open(os.path.join(HERE, 'shim.bin'), 'rb').read()); assert len(shim) == 0x700
     assert shim[START2:START2 + 2] != b'\xaf\x32', 'START2 가 START 와 겹침'
     shim[STREG:STREG + 20] = struct.pack('<10H', af2, bc2, de2, hl2, ix, iy, bc, de, hl, af)
     shim[STSP:STSP + 2] = struct.pack('<H', sp); shim[STPC:STPC + 2] = struct.pack('<H', pc)
@@ -92,13 +92,13 @@ def main():
     code += bytes([0xCD, 0x27, 0x00, 0xCD, 0x2A, 0x00])                                  # shim 쌍
     code += bytes([0x06, npairs])                                                         # LD B,N
     code += bytes([0xC5, 0xCD, 0x27, 0x00, 0xCD, 0x2A, 0x00, 0xCD, 0x00, 0xD1, 0xC1, 0x10, 0xF3])   # PUSH BC; 헤더; 데이터; CALL D100(UPLOAD); POP BC; DJNZ
-    code += bytes([0xF3, 0x21, 0x00, 0xD0, 0x11, 0x00, 0x00, 0x01, 0x00, 0x06, 0xED, 0xB0, 0xC3, START2 & 255, START2 >> 8])   # DI; LD HL,D000; LD DE,0; LD BC,0500; LDIR; JP START2
+    code += bytes([0xF3, 0x21, 0x00, 0xD0, 0x11, 0x00, 0x00, 0x01, 0x00, 0x07, 0xED, 0xB0, 0xC3, START2 & 255, START2 >> 8])   # DI; LD HL,D000; LD DE,0; LD BC,0500; LDIR; JP START2
     code = bytes(code)
     assert len(code) <= 128 - 0x4A, len(code)
     bits = []
     bits += bits_block(header_block(name, 3, 0x1462, code), True)
     bits += bits_block(bytes([0xC3, 0xD6, 0x13]), False)
-    bits += bits_block(header_block('SHIM', 0x600, STAGE_SHIM, code), True) + bits_block(bytes(shim), False)
+    bits += bits_block(header_block('SHIM', 0x700, STAGE_SHIM, code), True) + bits_block(bytes(shim), False)
     for k in range(4):
         bits += bits_block(header_block('VRAM%d' % k, 0x1000, STAGE_VRAM, code, idx=k), True) + bits_block(bytes(vram[k * 0x1000:(k + 1) * 0x1000]), False)
     for a, n in chunks:
@@ -115,7 +115,7 @@ def main():
     else:
         open(sys.argv[3], 'wb').write(bytes(0x30 | b for b in bits))
     tot = sum(n for a, n in chunks)
-    print('RAM %d 바이트(%d 조각) + VRAM 16384 + shim 1536, 비트 %d → %s' % (tot, len(chunks), len(bits), sys.argv[3]))
+    print('RAM %d 바이트(%d 조각) + VRAM 16384 + shim 1792, 비트 %d → %s' % (tot, len(chunks), len(bits), sys.argv[3]))
     print('복원: PC=%04X SP=%04X iff1=%d  VDP %s' % (pc, sp, iff1, vdp.hex(' ')))
 
 if __name__ == '__main__':

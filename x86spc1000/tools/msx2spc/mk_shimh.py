@@ -12,12 +12,12 @@ for ln in (r.stdout + r.stderr).splitlines():
     p = ln.split()
     if len(p) == 3 and p[1] == 'label' and len(p[0]) == 5 and p[0].endswith(':'): labs[p[2]] = int(p[0][:4], 16)
 d = open(out, 'rb').read()
-assert len(d) == 0x600
+assert len(d) == 0x700
 with open(os.path.join(HERE, 'shim_data.h'), 'w', encoding='utf-8') as f:
     f.write('/* mk_shimh.py 가 만든 파일 - 고치지 말 것 (shim.asm 을 고치고 다시 만들기) */\n')
     for k in ('UPLOAD', 'START2', 'EIPATCH', 'STREG', 'STSP', 'STPC', 'STVDP', 'STPSG'):
         f.write('#define SH_%s 0x%04X\n' % (k, labs[k]))
-    f.write('static const unsigned char SHIM[0x600] = {\n')
+    f.write('static const unsigned char SHIM[0x700] = {\n')
     for i in range(0, len(d), 16): f.write('    ' + ', '.join('0x%02X' % b for b in d[i:i + 16]) + ',\n')
     f.write('};\n')
 print('shim_data.h', len(d), 'bytes')
