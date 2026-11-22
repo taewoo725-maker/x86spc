@@ -251,6 +251,7 @@ static void int_to_str(char *o, int max, int v);
 static char key_char(int key, int shift);
 
 static int x1_hd_boot = 1;                         /* X1 turbo DIP: 하드 디스크가 있으면 거기서 자동 부팅 (속성 창, ini X1HdBoot). 바뀌면 다시 켬 */
+static int x1_boot_2hd = 0;                        /* X1 turbo DIP: 자동 부팅 장치 = 5" 2HD (속성 창, ini X1Boot2HD). 2HD 형식(26섹터) 이미지용. 바뀌면 다시 켬 */
 static int s15_col80 = 1, s15_korean = 1, s15_vres400 = 1;   /* SPC-1500 DIP 스위치 (화면 창, ini S15Col80·S15Korean·S15Vres400). 바뀌면 다시 켬 */
 int vdp_unit_on = 1;                                    /* VDP-UNIT(TMS9928A 확장 카드)를 꽂음 — 화면 창 스위치, ini VdpUnitOn. 기종 프로필에 카드가 없으면 소용없음 */
 int shot_full = 1;                                       /* 5.3.28 1 = 스크린샷·녹화를 보이는 화면 그대로, 0 = MSX 화면만 */
@@ -5471,7 +5472,7 @@ static int props_items(int tab, PropItem *it)
         }
         ADDSEL(57, 1);                                  /* 3.2.15 */
         if (mach_id() == 0) ADDO(268, spcbridge_vdp_exists());   /* VDP-UNIT 꽂기/빼기: SPC-1000 만 (프로필에 카드가 있을 때) */
-        if (mach_id() == 3) ADDO(272, x1b_is_turbo());           /* X1 turbo DIP: 하드에서 자동 부팅 (turbo 만) */
+        if (mach_id() == 3) { ADDO(272, x1b_is_turbo()); ADDO(273, x1b_is_turbo()); }   /* X1 turbo DIP: 하드에서 자동 부팅·2HD 로 자동 부팅 (turbo 만) */
         if (mach_id() == 1) { ADDO(269, M->spc_on == 2); ADDO(270, M->spc_on == 2); ADDO(271, M->spc_on == 2); }   /* SPC-1500 DIP 스위치 (SPC-1500 만) */
         ADDO(266, 1);                                  /* 5.3.29 전체화면 스크린샷 (주사 주파수 밑) */
         ADD(0, 0, T(S_VID_ADJUST), "", 0, 1);           /* 2.12: 밝기·대비·채도·감마 */
@@ -7224,6 +7225,7 @@ static const FeOpt fe_opts[] = {
     { "SndSync", &snd_sync_mode, OPT_CLAMP, 1, 2, 1, 0, 0, 0, 0 },
     { "VdpUnitOn", &vdp_unit_on, OPT_BOOL, 0, 0, 0, 0, 268, 0, OU_REDRAW, S_VDP_UNIT, OF_NONE },   /* 화면 창: VDP-UNIT 꽂기/빼기 */
     { "X1HdBoot", &x1_hd_boot, OPT_BOOL, 0, 0, 0, 0, 272, 0, OU_REDRAW, S_X1_HDBOOT, OF_NONE },       /* 화면 창: X1 turbo DIP 스위치 */
+    { "X1Boot2HD", &x1_boot_2hd, OPT_BOOL, 0, 0, 0, 0, 273, 0, OU_REDRAW, S_X1_BOOT2HD, OF_NONE },     /* 화면 창: X1 turbo DIP 스위치 (2HD 부팅) */
     { "X1KeyMode", &x1_keymode, OPT_RANGE, 0, 2, 0, 1, 0, 0, 0 },
     { "X1JoyRev", &x1_joy_rev, OPT_BOOL, 0, 0, 0, 0, 273, 0, OU_REDRAW, S_X1_JOYREV, OF_NONE },        /* 조이스틱 창: X1 버튼 1·2 바꾸기 */
     { "X1JoyRapid", &x1_joy_rapid, OPT_BOOL, 0, 0, 0, 0, 274, 0, OU_REDRAW, S_X1_JOYRAPID, OF_NONE },  /* 조이스틱 창: X1 버튼 1 연사 */
@@ -7953,6 +7955,10 @@ static void fe_frame_body(void)
     stall_flush();
     spcbridge_vdp_user(vdp_unit_on);                    /* ini 에서 읽은 값·기종 바꿈을 따라감 (바뀔 때만 카드를 꽂거나 뺌) */
     { static int last_hb = -1; if (last_hb < 0) last_hb = x1_hd_boot; if (x1_hd_boot != last_hb) { last_hb = x1_hd_boot; if (x1b_is_turbo() && hd_any()) { x1b_hd_dip(x1_hd_boot); power_on(); toast("DIP 스위치가 바뀌어 다시 켭니다", 0); } } }   /* X1 turbo: 하드 자동 부팅 스위치 */
+    if (x1b_is_turbo()) {                               /* 0.13.5: 2HD 자동 부팅 DIP (하드가 꽂혀 있고 하드 부팅이 켜져 있으면 하드가 먼저) */
+        int want = hd_any() && x1_hd_boot ? 0x0F : x1_boot_2hd ? 0x05 : 0x01;
+        if (x1b_dip() >= 0 && x1b_dip() != want) { x1b_set_dip(want); power_on(); toast("DIP 스위치가 바뀌어 다시 켭니다", 0); }
+    }
     if (M->spc_on == 2 && s15b_dip_set(s15_col80, s15_korean, s15_vres400)) { power_on(); toast("DIP 스위치가 바뀌어 다시 켭니다", 0); }   /* IPL 이 부팅 때 DIP 를 읽음 */
     if (running) { PF_BEGIN; spc_run_frame(M);
         PF_END(PF_CORE); { extern uint64_t spc_synth_wcyc; pf_wacc += spc_synth_wcyc; spc_synth_wcyc = 0; } { extern uint64_t spc_synth_cyc; uint64_t sy_ = spc_synth_cyc; spc_synth_cyc = 0; if (sy_ > pf_acc[PF_CORE]) sy_ = pf_acc[PF_CORE]; pf_acc[PF_CORE] -= sy_; fe_pf_add(PF_SYNTH, sy_); } mix_meter_frame(); { PF_BEGIN; midi_frame(now); PF_END(PF_MIDI); } }

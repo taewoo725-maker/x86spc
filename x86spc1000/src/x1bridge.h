@@ -19,7 +19,8 @@ int  x1b_fm_present(void);                                 /* X1 turbo 이고 FM
 void x1b_cart_insert(const uint8_t *data, uint32_t len);   /* ROM 카드 꽂기 (data 는 프런트엔드 버퍼를 그대로 씀), 0 = 빼기 */
 void x1b_hd_dip(int hd_boot);                                       /* 1 = DIP 스위치를 "자동 부팅 = SASI 하드"로 (켠 뒤 적용), 0 = 5" 2D */
 int  x1b_is_turbo(void);
-int  x1b_dip(void);                                                 /* 시험용: 지금 DIP 값 */
+void x1b_set_dip(int v);                                             /* DIP 를 값으로 (다시 켜야 적용) */
+int  x1b_dip(void);                                                /* 시험용: 지금 DIP 값 */
 int  x1b_kanji(int which, const uint8_t *d, uint32_t n);                 /* turbo 한자 ROM: which 3 = kanji1 … 6 = kanji4 (각 32768 바이트), x1b_setup 뒤에 */
 int  x1b_setup(SpcFront *m, int model, const uint8_t *ipl, uint32_t ipl_n, const uint8_t *ank8, uint32_t a8_n, const uint8_t *ank16, uint32_t a16_n);
 void x1b_off(void);

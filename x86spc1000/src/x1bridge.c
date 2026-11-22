@@ -150,6 +150,7 @@ int x1b_fm_present(void) { return g_on && g_x1.model == X1_MODEL_TURBO && g_x1.f
 void x1b_cart_insert(const uint8_t *data, uint32_t len) { if (g_on) x1_cart_insert(&g_x1, data, len); }
 void x1b_hd_eject(int unit) { if (g_on) x1_hd_attach(&g_x1, unit, 0, hd_io, 0); g_hd_cu = -1; }
 void x1b_hd_dip(int hd_boot) { if (g_on) g_x1.dip = hd_boot ? 0x0F : 0x01; }
+void x1b_set_dip(int v) { if (g_on) g_x1.dip = (uint8_t)v; }                /* 0.13.5: DIP 값을 그대로 (bit1~3 = 자동 부팅 장치: 0 5" 2D, 2 5" 2HD, 7 SASI) */
 int x1b_dip(void) { return g_on ? g_x1.dip : -1; }
 void x1b_status(X1Status *s)
 {
