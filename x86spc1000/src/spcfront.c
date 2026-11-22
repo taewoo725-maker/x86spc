@@ -47,6 +47,7 @@ int spc_ch_present(const SpcFront *m, int ch)
     case SPC_CH_PSG: return 1;
     case SPC_CH_KEY: return 1;                                            /* SPC: 카세트 신호 소리(CAS) */
     case SPC_CH_IO: return m->spc_on && spcbridge_fdd_present(m);        /* 디스크 카드가 있으면 드라이브 소리 */
+    case SPC_CH_SFG: return m->spc_on == 3 && x1b_fm_present();          /* X1 turbo 의 FM 보드(YM2151) — 믹서의 OPP 칸을 씀 */
     default: return 0;
     }
 }

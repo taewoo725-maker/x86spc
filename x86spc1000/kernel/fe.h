@@ -184,6 +184,7 @@ const char *fe_test_hd_path(int unit);
 int fe_test_dip(void);
 void fe_insert_hd(const char *path);                 /* 시험 틀용: X1 turbo 하드디스크 이미지 꽂기 */
 void fe_insert_cart(const char *path);               /* 시험 틀용: X1·X1 turbo ROM 카드 꽂기 (다시 켜지 않음) */
+int fe_test_fm(void);                                /* 시험 틀용: X1 turbo FM 음원 보드가 꽂혀 있으면 1 */
 const char *fe_test_cart_path(void);                 /* 시험 틀용: 지금 꽂힌 ROM 카드 경로 (없으면 "") */
 void fe_test_quick(int save);                           /* 시험 틀용: 빠른 저장(1)·불러오기(0) */
 const char *fe_test_disk_path(int d);

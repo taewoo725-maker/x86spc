@@ -97,6 +97,18 @@ int main(void)
     x1_run_cycles(&x, 8);
     CHECK(x.cpu.int_line && x.irq_cur == 6 && x.cpu.int_vec == 0x20, "FM 보드 CTC 가 본체 CTC 보다 먼저 수락되어야 함");
 
+    /* 보드를 뺌(x1_set_fm 0): 칩·CTC 가 지워지고 0700~0707 이 없는 장치처럼 — 읽기 0, 쓰기 무시. 다시 꽂으면 다시 동작 */
+    x1_set_fm(&x, 0);
+    CHECK(!x.fm_on && (x.irq_pend & 0x3C0) == 0, "보드를 빼면 꺼지고 FM CTC 인터럽트 요청이 지워져야 함");
+    CHECK(x.cpu.io_read(x.cpu.ctx, 0x0701) == 0 && x.cpu.io_read(x.cpu.ctx, 0x0700) == 0 && x.cpu.io_read(x.cpu.ctx, 0x0704) == 0, "뺀 보드의 포트 읽기는 0");
+    x.cpu.io_write(x.cpu.ctx, 0x0700, 0x08); x.cpu.io_write(x.cpu.ctx, 0x0704, 0x85);
+    CHECK(!x.fm_on, "뺀 보드에 써도 켜지면 안 됨");
+    x1_run_cycles(&x, 1000);
+    CHECK(x1_fm_render(&x, 800, l, r, 256) == 0, "뺀 보드는 렌더가 0");
+    x1_set_fm(&x, 1);
+    x.cpu.io_write(x.cpu.ctx, 0x0700, 0x08);
+    CHECK(x.fm_on, "다시 꽂으면 접근으로 켜져야 함");
+
     /* 일반 X1 에는 FM 이 없음 */
     x1_init(&x, X1_MODEL_X1);
     x1_load_rom(&x, 0, ipl, sizeof ipl);

@@ -282,6 +282,7 @@ static int hd_top = -1;
 static char cart_path[FE_PATH_MAX], cart_name[64], cart_keep[FE_PATH_MAX];
 static char cart_dir[FE_PATH_MAX] = FE_ROMS, cart_dir_disp[FE_PATH_MAX] = FE_DISP_STORE " > ROMS", cart_sel[FE_KEY_MAX];
 static int cart_top = -1;
+static int fm_enabled = 1;                              /* X1 turbo FM 음원 보드(YM2151)를 꽂음 (ini FmBoard, 소리 > FM 음원). 끄면 PSG 만 — FM 이 있으면 안 도는 소프트용 */
 static uint8_t cart_buf[CART_MAX];
 static void hd_flush(void);
 static int browse_full = 1;                 /* 디스크 인터페이스 64/65, 0 = 일반 롬팩 */
@@ -2095,7 +2096,7 @@ enum {
     A_PROPS_EMU, A_PROPS_MIX, A_MIDI_MIX, A_PROPS_KB, A_NET, A_NET_WIFI, A_NET_WIRED, A_PROPS_VIDEO, A_PROPS_EFFECTS, A_PROPS_SOUND, A_PROPS_MIDI, A_POP_JOY, A_POP_MOUSE, A_IMAGE_MAKE, A_HELP, A_DISK_COPY,
     A_DISKA_INSERT, A_DISKB_INSERT, A_DISKA_EJECT, A_DISKB_EJECT, A_DISKA_WP, A_DISKB_WP,
     A_INFO_DISKA, A_INFO_DISKB, A_TAPE_INSERT, A_TAPE_EJECT, A_TAPE_REWIND, A_INFO_TAPE,
-    A_HD_INSERT, A_HD_EJECT, A_INFO_HD, A_HD2_INSERT, A_HD2_EJECT, A_INFO_HD2, A_XHD1_INSERT, A_XHD1_EJECT, A_XHD2_INSERT, A_XHD2_EJECT, A_XHD3_INSERT, A_XHD3_EJECT, A_CART_INSERT, A_CART_EJECT,
+    A_HD_INSERT, A_HD_EJECT, A_INFO_HD, A_HD2_INSERT, A_HD2_EJECT, A_INFO_HD2, A_XHD1_INSERT, A_XHD1_EJECT, A_XHD2_INSERT, A_XHD2_EJECT, A_XHD3_INSERT, A_XHD3_EJECT, A_CART_INSERT, A_CART_EJECT, A_FM_TOGGLE,
     A_MACHINE, A_MACHINE_EDIT, A_SC_EDIT, A_KEYMAP_EDIT,
     A_QUICK_LOAD, A_QUICK_SAVE, A_STATE_LOAD, A_STATE_SAVE, A_AUDIO_REC, A_SCREENSHOT,
     A_DISKA_NEXT, A_DISKB_NEXT,
@@ -2442,6 +2443,9 @@ static void do_action(int a)
     case A_HD_EJECT: case A_XHD1_EJECT: case A_XHD2_EJECT: case A_XHD3_EJECT: hd_eject_unit(a == A_HD_EJECT ? 0 : (a - A_XHD1_EJECT) / 2 + 1); break;
     case A_CART_INSERT: if (x1b_is_turbo()) open_browser(27); break;          /* X1 turbo ROM 카드 (일반 X1 은 메뉴에서 숨김) */
     case A_CART_EJECT: cart_eject_user(); break;
+    case A_FM_TOGGLE:                                                          /* X1 turbo FM 음원 켬/끔: 소프트가 다시 감지하도록 다시 켬 */
+        if (x1b_is_turbo()) { fm_enabled = !fm_enabled; x1b_set_fm(fm_enabled); settings_changed(); power_on(); toast(fm_enabled ? "FM 음원 켬 (다시 켭니다)" : "FM 음원 끔 · PSG 만 (다시 켭니다)", 0); }
+        break;
     case A_DISKA_WP: case A_DISKB_WP: {
         int d = a == A_DISKB_WP;
         disk_wp[d] = !disk_wp[d];
@@ -2512,6 +2516,7 @@ static int action_state(int a)
     case A_EJECT_ALL: { int any = M->tape ? 1 : 0; for (int n = 0; n < 5; n++) if (0) any = 1; if (disk_ok() && (disk_size[0] || disk_size[1])) any = 1; return any; }   /* 5.3.31 */
     case A_TAPE_INSERT: case A_TAPE_NEW: return tape_slot() ? 1 : 0;   /* 5.2.36 */
     case A_HD_INSERT: case A_XHD1_INSERT: case A_XHD2_INSERT: case A_XHD3_INSERT: return x1b_is_turbo() ? 1 : 0;
+    case A_FM_TOGGLE: return x1b_is_turbo() ? (fm_enabled ? 2 : 1) : -1;     /* X1 turbo 만, 켜져 있으면 체크 */
     case A_CART_INSERT: return x1b_is_turbo() ? 1 : 0;
     case A_CART_EJECT: return x1b_is_turbo() && cart_path[0] ? 1 : 0;
     case A_HD_EJECT: return x1b_is_turbo() && hd_path[0][0] ? 1 : 0;
@@ -2558,7 +2563,7 @@ struct Menu { int n; const MenuItem *items; };
 
 RECENT_MENU(m_rc5, 5); RECENT_MENU(m_rc6, 6);
 RECENT_MENU(m_rc4, 4);
-MENU(m_sound, { S_VOL_UP, A_VOL_UP, 0, "LAlt+↑" }, { S_VOL_DOWN, A_VOL_DOWN, 0, "LAlt+↓" }, { S_MUTE, A_MUTE, 0, "LAlt+↑↓" }, SEP, { S_VOLUME, A_INFO_VOLUME, 0, 0 });
+MENU(m_sound, { S_VOL_UP, A_VOL_UP, 0, "LAlt+↑" }, { S_VOL_DOWN, A_VOL_DOWN, 0, "LAlt+↓" }, { S_MUTE, A_MUTE, 0, "LAlt+↑↓" }, SEP, { S_VOLUME, A_INFO_VOLUME, 0, 0 }, { S_CART4, A_FM_TOGGLE, 0, 0 });   /* S_CART4 글자를 "FM 음원" 으로 재활용 (X1 turbo 만 보임) */
 MENU(m_diska, { S_INSERT, A_DISKA_INSERT, 0, "LCtrl+F9" }, { S_INSERT_DIR, A_DISKA_DIR, 0, 0 }, { S_RECENT, 0, &m_rc4, 0 }, { S_DISK_NEXT, A_DISKA_NEXT, 0, "LAlt+F9" }, { S_EJECT, A_DISKA_EJECT, 0, "RCtrl+F9" }, { S_WRITE_PROTECT, A_DISKA_WP, 0, 0 },
      { S_RESET_AFTER_INSERT, A_DISK_RESET_AFTER, 0, "LCtrl+LAlt+F9" },
      SEP, { S_CUR_DISK, A_INFO_DISKA, 0, 0 });
@@ -2676,6 +2681,7 @@ static const char *mach_menu_label(int id)
     case S_CASSETTE: return cas[m];
     case S_HARDDISK: return "SASI 하드디스크";
     case S_CART3: return "ROM 카드";
+    case S_CART4: return "FM 음원 (CZ-8BS1)";
     case S_KEYMAP_EDITOR: return kmp[m];
     case S_INPUT_DEV: return inp[m];
     default: return 0;
@@ -4117,7 +4123,8 @@ void fe_test_menu_dump(void (*out)(const char *))
 }
 static int sv_tab, sv_perf_sel;                     /* 8.0.34: 시스템 보기 탭 (0 성능 / 1 배치, 8.0.36), 성능 탭에서 고른 항목 (fe_sysperf.inc) */
 static void settings_flush(void); static int settings_dirty;
-void fe_test_action(const char *n) { if (!strcmp(n, "softreset")) { do_action(A_SOFT_RESET); return; } if (!strcmp(n, "hardreset")) { do_action(A_HARD_RESET); return; } if (!strcmp(n, "iplreset")) { do_action(A_IPL_RESET); return; } if (!strcmp(n, "nmireset")) { do_action(A_NMI_RESET); return; } if (!strcmp(n, "inisave")) { settings_dirty = 1; settings_flush(); return; } if (!strcmp(n, "mixall")) { mix_test_all = 1; do_action(A_PROPS_MIX); return; } if (!strcmp(n, "net")) { do_action(A_NET); return; } if (!strncmp(n, "dzip:", 5)) { insert_disk_file(0, n + 5, n + 5, 0); return; } if (!strcmp(n, "disknext")) { disk_next(0); return; } if (!strncmp(n, "tape:", 5)) { uint32_t ts = 0; char tn[64] = ""; if (!tape_load_file(n + 5, &ts, tn, sizeof tn, 1)) { copy_str(tape_path, sizeof tape_path, n + 5); copy_str(tape_name, sizeof tape_name, n + 5); spc_tape_insert(M, tape_buf, ts, TAPE_MAX); } return; } if (!strncmp(n, "mach:", 5)) { char e[96]; switch_machine(n + 5, e, sizeof e); return; } if (!strcmp(n, "sced")) { do_action(A_SC_EDIT); return; } if (!strcmp(n, "soft")) { do_action(A_SOFT_RESET); return; } if (!strcmp(n, "hard")) { do_action(A_HARD_RESET); return; } if (!strcmp(n, "prnview")) do_action(A_PRN_VIEW); if (!strcmp(n, "vhd")) do_action(A_VHD_C); if (!strcmp(n, "diskcopy")) do_action(A_DISK_COPY); else if (!strcmp(n, "redraw")) { full_redraw(); } else if (!strcmp(n, "mixer")) do_action(A_PROPS_MIX); else if (!strcmp(n, "midimix")) do_action(A_MIDI_MIX); else if (!strcmp(n, "media")) do_action(A_MEDIA); else if (!strcmp(n, "exit")) do_action(A_EXIT); else if (!strcmp(n, "reboot")) do_action(A_REBOOT); else if (!strcmp(n, "keymap")) do_action(A_KEYMAP_EDIT); else if (!strcmp(n, "machines")) do_action(A_MACHINE); else if (!strcmp(n, "about")) do_action(A_ABOUT); else if (!strcmp(n, "hdeject")) do_action(A_HD_EJECT); else if (!strcmp(n, "ejectall")) do_action(A_EJECT_ALL); else if (!strcmp(n, "rombrowse")) open_browser(0); else if (!strcmp(n, "tapebrowse")) open_browser(12); else if (!strcmp(n, "diskbrowse")) open_browser(10); else if (!strcmp(n, "hdbrowse")) open_browser(13); else if (!strcmp(n, "basbrowse")) open_browser(14); else if (!strcmp(n, "diagjoy")) open_diag(4); else if (!strcmp(n, "diag")) open_diag(0); else if (!strcmp(n, "diagsum")) open_diag(9); else if (!strcmp(n, "diagsw")) open_diag(10); else if (!strcmp(n, "diagcolor")) open_diag(8); else if (!strcmp(n, "image")) do_action(A_IMAGE_MAKE); else if (!strcmp(n, "usbgrow")) do_action(A_USB_GROW); else if (!strcmp(n, "sysview")) do_action(A_SYSVIEW); else if (!strcmp(n, "vrec")) do_action(A_VID_REC); else if (!strcmp(n, "shotfull0")) shot_full = 0; else if (!strcmp(n, "vrecn")) { shot_full = 0; do_action(A_VID_REC); } else if (!strncmp(n, "svperf", 6)) { do_action(A_SYSVIEW); sv_tab = 0; sv_perf_sel = n[6] ? n[6] - '0' : 0; } else if (!strncmp(n, "props:", 6)) open_props(n[6] - '0');   /* 속성 창 탭 번호로 열기 (선택형 설정 시험) */ else if (!strcmp(n, "mouseprops")) open_props(9); else if (!strcmp(n, "kbprops")) open_props(7); else if (!strcmp(n, "joyprops")) open_props(8); else if (!strcmp(n, "emuprops")) open_props(0); else if (!strcmp(n, "vidprops")) open_props(1); else if (!strcmp(n, "sndprops")) open_props(3);    /* 시험 — V9990 이 초록 화면을 내보내게 하고 화면 소스를 고름 */ else if (!strncmp(n, "vsrc:", 5)) { vsrc_pref = n[5] - '0' - 1; } else if (!strncmp(n, "aspect:", 7)) { aspect_mode = n[7] - '0'; layout(); full_redraw(); }   /* 5.2.42 */    /* 5.2.43 */ }   /* 3.7.0: 시험 틀 (5.2.19 vidprops·gfx9000·vsrc:0~2) */
+int fe_test_fm(void) { return x1b_fm_present(); }   /* 시험 틀용: X1 turbo FM 음원 보드가 꽂혀 있는지 */
+void fe_test_action(const char *n) { if (!strcmp(n, "fmtoggle")) { do_action(A_FM_TOGGLE); return; } if (!strcmp(n, "softreset")) { do_action(A_SOFT_RESET); return; } if (!strcmp(n, "hardreset")) { do_action(A_HARD_RESET); return; } if (!strcmp(n, "iplreset")) { do_action(A_IPL_RESET); return; } if (!strcmp(n, "nmireset")) { do_action(A_NMI_RESET); return; } if (!strcmp(n, "inisave")) { settings_dirty = 1; settings_flush(); return; } if (!strcmp(n, "mixall")) { mix_test_all = 1; do_action(A_PROPS_MIX); return; } if (!strcmp(n, "net")) { do_action(A_NET); return; } if (!strncmp(n, "dzip:", 5)) { insert_disk_file(0, n + 5, n + 5, 0); return; } if (!strcmp(n, "disknext")) { disk_next(0); return; } if (!strncmp(n, "tape:", 5)) { uint32_t ts = 0; char tn[64] = ""; if (!tape_load_file(n + 5, &ts, tn, sizeof tn, 1)) { copy_str(tape_path, sizeof tape_path, n + 5); copy_str(tape_name, sizeof tape_name, n + 5); spc_tape_insert(M, tape_buf, ts, TAPE_MAX); } return; } if (!strncmp(n, "mach:", 5)) { char e[96]; switch_machine(n + 5, e, sizeof e); return; } if (!strcmp(n, "sced")) { do_action(A_SC_EDIT); return; } if (!strcmp(n, "soft")) { do_action(A_SOFT_RESET); return; } if (!strcmp(n, "hard")) { do_action(A_HARD_RESET); return; } if (!strcmp(n, "prnview")) do_action(A_PRN_VIEW); if (!strcmp(n, "vhd")) do_action(A_VHD_C); if (!strcmp(n, "diskcopy")) do_action(A_DISK_COPY); else if (!strcmp(n, "redraw")) { full_redraw(); } else if (!strcmp(n, "mixer")) do_action(A_PROPS_MIX); else if (!strcmp(n, "midimix")) do_action(A_MIDI_MIX); else if (!strcmp(n, "media")) do_action(A_MEDIA); else if (!strcmp(n, "exit")) do_action(A_EXIT); else if (!strcmp(n, "reboot")) do_action(A_REBOOT); else if (!strcmp(n, "keymap")) do_action(A_KEYMAP_EDIT); else if (!strcmp(n, "machines")) do_action(A_MACHINE); else if (!strcmp(n, "about")) do_action(A_ABOUT); else if (!strcmp(n, "hdeject")) do_action(A_HD_EJECT); else if (!strcmp(n, "ejectall")) do_action(A_EJECT_ALL); else if (!strcmp(n, "rombrowse")) open_browser(0); else if (!strcmp(n, "tapebrowse")) open_browser(12); else if (!strcmp(n, "diskbrowse")) open_browser(10); else if (!strcmp(n, "hdbrowse")) open_browser(13); else if (!strcmp(n, "basbrowse")) open_browser(14); else if (!strcmp(n, "diagjoy")) open_diag(4); else if (!strcmp(n, "diag")) open_diag(0); else if (!strcmp(n, "diagsum")) open_diag(9); else if (!strcmp(n, "diagsw")) open_diag(10); else if (!strcmp(n, "diagcolor")) open_diag(8); else if (!strcmp(n, "image")) do_action(A_IMAGE_MAKE); else if (!strcmp(n, "usbgrow")) do_action(A_USB_GROW); else if (!strcmp(n, "sysview")) do_action(A_SYSVIEW); else if (!strcmp(n, "vrec")) do_action(A_VID_REC); else if (!strcmp(n, "shotfull0")) shot_full = 0; else if (!strcmp(n, "vrecn")) { shot_full = 0; do_action(A_VID_REC); } else if (!strncmp(n, "svperf", 6)) { do_action(A_SYSVIEW); sv_tab = 0; sv_perf_sel = n[6] ? n[6] - '0' : 0; } else if (!strncmp(n, "props:", 6)) open_props(n[6] - '0');   /* 속성 창 탭 번호로 열기 (선택형 설정 시험) */ else if (!strcmp(n, "mouseprops")) open_props(9); else if (!strcmp(n, "kbprops")) open_props(7); else if (!strcmp(n, "joyprops")) open_props(8); else if (!strcmp(n, "emuprops")) open_props(0); else if (!strcmp(n, "vidprops")) open_props(1); else if (!strcmp(n, "sndprops")) open_props(3);    /* 시험 — V9990 이 초록 화면을 내보내게 하고 화면 소스를 고름 */ else if (!strncmp(n, "vsrc:", 5)) { vsrc_pref = n[5] - '0' - 1; } else if (!strncmp(n, "aspect:", 7)) { aspect_mode = n[7] - '0'; layout(); full_redraw(); }   /* 5.2.42 */    /* 5.2.43 */ }   /* 3.7.0: 시험 틀 (5.2.19 vidprops·gfx9000·vsrc:0~2) */
 
 static const char sc_ascii[0x40] = {
     0, 0, '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 0, 0, 0, 0,
@@ -5138,6 +5145,7 @@ static int switch_machine(const char *name, char *err, int errlen)
     disks_reinsert();
     hd_restore();                                       /* X1 turbo 로 돌아오면 하드를 다시 꽂음 */
     cart_restore();                                     /* X1·X1 turbo 로 돌아오면 ROM 카드를 다시 꽂음 */
+    x1b_set_fm(fm_enabled);                             /* FM 음원 보드: 사용자가 끈 상태를 새 기종에도 */
     run_state = RUN_ON;
     spc_reset(M);
     kbd_apply();
@@ -7340,6 +7348,7 @@ static void settings_flush(void)
     ini_put(b, "VhdDirPos", vbr_dir); ini_put(b, "VhdDirPosName", vbr_dir_disp); ini_put(b, "VhdSel", vbr_sel); ini_num(b, "VhdTop", vbr_top);
     for (int u = 0; u < 4; u++) if (hd_keep[u][0]) { char k[8] = "HdPath0"; k[6] = (char)('0' + u); ini_put(b, k, hd_keep[u]); }   /* X1 turbo 하드디스크 (고정 장치라 기억) */
     if (cart_keep[0]) ini_put(b, "CartPath", cart_keep);   /* X1·X1 turbo ROM 카드 */
+    ini_num(b, "FmBoard", fm_enabled);                     /* X1 turbo FM 음원 보드 꽂음(1)/뺌(0) */
     ini_put(b, "RomDir", rom_path);
     ini_put(b, "RomDirName", rom_disp);
     recent_save(b);                                     /* 2.12: 최근 파일 (맨 뒤: 넘쳐도 앞 설정은 남게) */
@@ -7415,6 +7424,7 @@ static void ini_parse_lines(char *line)                /* 4.0.34: ini 본문(또
 
             else if (!strncmp(k, "HdPath", 6) && k[6] >= '0' && k[6] <= '3' && !k[7]) copy_str(hd_keep[k[6] - '0'], sizeof hd_keep[0], v);
             else if (!strcmp(k, "CartPath")) copy_str(cart_keep, sizeof cart_keep, v);
+            else if (!strcmp(k, "FmBoard")) fm_enabled = ini_long(v) != 0;
             else if (!strcmp(k, "DiskA")) copy_str(disk_path[0], sizeof disk_path[0], v);
             else if (!strcmp(k, "DiskB")) copy_str(disk_path[1], sizeof disk_path[1], v);
             else if (!strcmp(k, "DiskAName")) copy_str(disk_name[0], sizeof disk_name[0], v);
@@ -7601,6 +7611,7 @@ void fe_restore(void)
     for (int d = 0; d < 2; d++) { disk_path[d][0] = 0; disk_name[d][0] = 0; }
     hd_restore();                                       /* X1 turbo 하드디스크는 마지막으로 꽂은 것을 다시 꽂음 (DIP 도 하드 부팅으로) */
     cart_restore();                                     /* X1·X1 turbo ROM 카드도 마지막 것을 다시 꽂음 */
+    x1b_set_fm(fm_enabled);                             /* FM 음원 보드를 끈 채로 저장했으면 끈 채로 */
     if (any) { spc_reset(M); fw_boot_ctrl(); }
     kbd_apply();
     rtc_sync(1);

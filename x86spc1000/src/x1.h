@@ -131,7 +131,7 @@ typedef struct X1 {
     uint8_t exram[15][65536];                 /* turbo 확장 RAM 뱅크 1~15 (상태 저장에 넣지 않음) */
     const uint8_t *cart; uint32_t cart_len;    /* ROM 카드 내용 (프런트엔드 버퍼, 0 = 없음). 상태 저장에 넣지 않음 */
     /* turbo FM 보드(CZ-8BS1, YM2151 = Nuked OPM): I/O 0700·0701 + 두 번째 CTC 0704~0707. 첫 접근 때 켜짐(fm_on), 그 뒤 CPU T-state 마다 한 클럭씩(OPM_CLOCK_HZ = CPU 와 같은 4 MHz). 상태 저장에 넣지 않음 */
-    opm_t opm; uint8_t fm_on; uint32_t fm_clk; int fm_n;
+    opm_t opm; uint8_t fm_on, fm_present; uint32_t fm_clk; int fm_n;     /* fm_present: 보드가 꽂혀 있음 (기본 1, x1_set_fm). 0 이면 0700~0707 은 없는 장치처럼 (읽기 0, 쓰기 무시) */
     int32_t fm_l[X1_FM_BUF], fm_r[X1_FM_BUF];  /* 이번 프레임에 나온 OPM 샘플(62.5 kHz) — x1_fm_render 가 프런트엔드 샘플 수로 줄여서 가져감 */
     uint8_t ipl[0x8000];                     /* ipl.rom (4 KB 를 앞에, 나머지 0xFF) */
     uint8_t ank8[0x800], ank16[0x1000];        /* ank8.rom (256 x 8), ank16.rom (256 x 16) */
@@ -163,6 +163,8 @@ void x1_cart_insert(X1 *x, const uint8_t *data, uint32_t len);
 /* FM 보드(turbo): 이번 프레임에 나온 OPM 샘플(62.5 kHz 스테레오)을 n 개로 줄여(구간 평균) l·r 에 더한다 (gain = 256 이 1배). 켜지지 않았으면 0 을 돌려주고 아무것도 안 함.
  * 부르고 나면 쌓인 샘플은 비워진다 — 프레임마다 한 번 */
 int  x1_fm_render(X1 *x, int n, int32_t *l, int32_t *r, int gain);
+/* FM 보드를 꽂음(1)/뺌(0). 빼면 칩·CTC 상태를 지우고 0700~0707 이 없는 장치처럼 됨 (FM 이 켜져 있으면 안 도는 소프트용). 소프트가 다시 감지하려면 호출한 쪽이 다시 켤 것 */
+void x1_set_fm(X1 *x, int present);
 int  x1_step(X1 *x);                           /* 명령 1개 + 장치 진행. 소요 T-state */
 void x1_run_frame(X1 *x);                     /* CRTC 한 프레임(수직 한 바퀴)만큼 */
 void x1_run_cycles(X1 *x, uint32_t cycles);    /* T-state 만큼 (프런트엔드 박자: 한 프레임 = 66,667 → 소리 800 샘플) */

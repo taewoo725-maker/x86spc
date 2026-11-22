@@ -117,6 +117,15 @@ static void fm_advance(X1 *x, int cycles)
         }
     }
 }
+void x1_set_fm(X1 *x, int present)
+{
+    x->fm_present = present ? 1 : 0;
+    if (x->fm_present) return;
+    x->fm_on = 0; x->fm_n = 0; x->fm_clk = 0;
+    memset(&x->ctc[4], 0, 4 * sizeof x->ctc[0]); x->ctcy_vec = 0;
+    x->irq_pend &= (uint16_t)~(irq_bit[6] | irq_bit[7] | irq_bit[8] | irq_bit[9]);
+    if (x->irq_cur >= 6) { x->irq_cur = -1; z80_set_int(&x->cpu, 0); }
+}
 int x1_fm_render(X1 *x, int n, int32_t *l, int32_t *r, int gain)
 {
     if (!x->fm_on) return 0;
@@ -792,7 +801,7 @@ static uint8_t io_read_normal(X1 *x, uint16_t port)
     if (port >= 0x2000) return vram_read(x, port);
     switch (port >> 8) {
     case 0x07:                                               /* turbo FM 보드: 0700·0701 YM2151, 0704~0707 CTC (MAME x1turbo) */
-        if (x->model != X1_MODEL_TURBO) return 0;
+        if (x->model != X1_MODEL_TURBO || !x->fm_present) return 0;
         if ((port & 0xFE) == 0x00) {
             fm_init(x);
             uint8_t v = OPM_Read(&x->opm, port & 1);
@@ -835,7 +844,7 @@ static void io_write_normal(X1 *x, uint16_t port, uint8_t v)
     if (port >= 0x2000) { vram_write(x, port, v); return; }
     switch (port >> 8) {
     case 0x07:
-        if (x->model != X1_MODEL_TURBO) break;
+        if (x->model != X1_MODEL_TURBO || !x->fm_present) break;
         if ((port & 0xFE) == 0x00) { fm_init(x); OPM_Write(&x->opm, port & 1, v); }
         else if ((port & 0xFC) == 0x04) ctc_write(x, 4 + (port & 3), v);
         break;
@@ -1024,6 +1033,7 @@ static void tape_advance(X1 *x, int cycles)
 void x1_init(X1 *x, int model)
 {
     memset(x, 0, sizeof *x);
+    x->fm_present = 1;                                      /* turbo FM 보드는 꽂혀 있음 (끄려면 x1_set_fm) */
     x->dip = 0x01;                                          /* DIP: 인터레이스 켬, 자동 부팅 장치 = 5" 2D */
     x->model = (uint8_t)model;
     memset(x->ipl, 0xFF, sizeof x->ipl);

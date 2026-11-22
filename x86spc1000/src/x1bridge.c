@@ -145,6 +145,8 @@ int x1b_hd_attach(int unit, uint32_t secs512, int (*rd)(int, uint32_t, uint8_t *
     x1_hd_attach(&g_x1, unit, secs512 * 2u, hd_io, 0);
     return 1;
 }
+void x1b_set_fm(int present) { if (g_on) x1_set_fm(&g_x1, present); }
+int x1b_fm_present(void) { return g_on && g_x1.model == X1_MODEL_TURBO && g_x1.fm_present; }
 void x1b_cart_insert(const uint8_t *data, uint32_t len) { if (g_on) x1_cart_insert(&g_x1, data, len); }
 void x1b_hd_eject(int unit) { if (g_on) x1_hd_attach(&g_x1, unit, 0, hd_io, 0); g_hd_cu = -1; }
 void x1b_hd_dip(int hd_boot) { if (g_on) g_x1.dip = hd_boot ? 0x0F : 0x01; }
@@ -348,26 +350,34 @@ void x1b_run_frame(SpcFront *m)
             uint32_t a = (uint32_t)(v < 0 ? -v : v);
             if (a > peak) peak = a;
         }
-        if (g_x1.fm_on && n > 0) {                                /* turbo FM 보드 (YM2151): 스테레오 그대로 더함, 소리 크기는 PSG 칸의 음량을 따름 */
+        uint32_t fm_peak = 0;
+        if (g_x1.fm_on && n > 0) {                                /* turbo FM 보드 (YM2151): 믹서의 OPP 칸(SPC_CH_SFG) — 음량·좌우·끄기·계기를 그 칸이 정함 */
             static int32_t fl[PSG_FRAME_MAX], fr[PSG_FRAME_MAX];
             memset(fl, 0, (size_t)n * sizeof fl[0]); memset(fr, 0, (size_t)n * sizeof fr[0]);
-            int vol = m->ch_vol[SPC_CH_PSG]; if (vol < 0) vol = 0; if (vol > 200) vol = 200;
-            x1_fm_render(&g_x1, n, fl, fr, 256 * vol / 200);         /* 0.5 배 (MAME 도 0.50): OPM 출력은 여러 채널이면 ±32768 까지 가서 2 배로 했더니(0.12.0) 게임 59개 중 45개가 잘렸음 */
+            int vol = m->ch_vol[SPC_CH_SFG]; if (vol < 0) vol = 0; if (vol > 200) vol = 200;
+            x1_fm_render(&g_x1, n, fl, fr, 256 * vol / 200);         /* 칸 100 = 0.5 배 (MAME 도 0.50): OPM 출력은 여러 채널이면 ±32768 까지 가서 2 배로 했더니(0.12.0) 게임 59개 중 45개가 잘렸음 */
+            int p2 = m->stereo ? m->pan[SPC_CH_SFG] : 0;
+            if (p2 > 100) p2 = 100;
+            if (p2 < -100) p2 = -100;
+            int gl2 = 256 * (100 - (p2 > 0 ? p2 : 0)) / 100, gr2 = 256 * (100 + (p2 < 0 ? p2 : 0)) / 100;
             for (int i = 0; i < n; i++) {
+                fl[i] = fl[i] * gl2 >> 8; fr[i] = fr[i] * gr2 >> 8;
                 int32_t l = m->out_l[i] + fl[i], r = m->out_r[i] + fr[i], v = m->psg.buf[i] + (fl[i] + fr[i]) / 2;
                 m->out_l[i] = (int16_t)(l > 32767 ? 32767 : l < -32768 ? -32768 : l);
                 m->out_r[i] = (int16_t)(r > 32767 ? 32767 : r < -32768 ? -32768 : r);
                 m->psg.buf[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
-                uint32_t a = (uint32_t)((fl[i] < 0 ? -fl[i] : fl[i]) > (fr[i] < 0 ? -fr[i] : fr[i]) ? (fl[i] < 0 ? -fl[i] : fl[i]) : (fr[i] < 0 ? -fr[i] : fr[i]));
-                if (a > peak) peak = a;
-                fm_seen = 1;
+                uint32_t al = (uint32_t)(fl[i] < 0 ? -fl[i] : fl[i]), ar = (uint32_t)(fr[i] < 0 ? -fr[i] : fr[i]);
+                if (al > fm_peak) fm_peak = al;
+                if (ar > fm_peak) fm_peak = ar;
             }
+            fm_seen = fm_peak > 64;
         }
         m->psg.buf_n = n;
         for (int c = 0; c < SPC_CH_N; c++) m->lvl[c] = 0;
         m->psg.tone_seen = 0;
-        if (g_x1.psg.tone_seen || (fm_seen && peak > 64)) { m->lvl[SPC_CH_PSG] = (uint16_t)(peak > 65535 ? 65535 : peak); m->psg.tone_seen = 1; }
-        m->chip_act = (g_x1.psg.tone_seen || (fm_seen && peak > 64)) ? 1 : 0;
+        if (g_x1.psg.tone_seen) { m->lvl[SPC_CH_PSG] = (uint16_t)(peak > 65535 ? 65535 : peak); m->psg.tone_seen = 1; }
+        if (fm_seen) { m->lvl[SPC_CH_SFG] = (uint16_t)(fm_peak > 65535 ? 65535 : fm_peak); m->psg.tone_seen = 1; }
+        m->chip_act = (g_x1.psg.tone_seen ? 1 : 0) | (fm_seen ? (1 << 6) : 0);   /* 활동 표시: PSG = 0 번 비트, OPP 칸 = 6 번 비트 (spc_ch_info 의 act_bit) */
         g_x1.psg.tone_seen = 0;
     }
     for (int l = 0; l < 13; l++) m->kbd_row_reads[l]++;          /* X1 은 키를 서브 CPU 가 읽으므로 "그 행을 읽었다" 를 프레임마다 센다 → 최소 눌림 프레임이 지나면 바로 뗌 (전에는 읽음이 0 이라 20프레임 동안 눌려 글자가 반복됐음) */

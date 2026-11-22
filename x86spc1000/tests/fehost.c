@@ -473,6 +473,7 @@ int main(void)
         if (getenv("HDINFO_F") && f == atoi(getenv("HDINFO_F"))) printf("HD(dip %02X): [%s] [%s] [%s] [%s]\n", fe_test_dip(), fe_test_hd_path(0), fe_test_hd_path(1), fe_test_hd_path(2), fe_test_hd_path(3));
         if (getenv("FECART") && f == (getenv("FECART_F") ? atoi(getenv("FECART_F")) : 30)) fe_insert_cart(getenv("FECART"));   /* ROM 카드 꽂기 시험 */
         if (getenv("CARTINFO_F") && f == atoi(getenv("CARTINFO_F"))) printf("CART: [%s]\n", fe_test_cart_path());
+        if (getenv("FMINFO_F") && f == atoi(getenv("FMINFO_F"))) printf("FM: %d\n", fe_test_fm());
         if (getenv("FEHD") && f == (getenv("FEHD_F") ? atoi(getenv("FEHD_F")) : 30)) fe_insert_hd(getenv("FEHD"));   /* X1 turbo 하드디스크 꽂기 시험 */
         if (getenv("FEDISK2") && f == (getenv("FEDISK2_F") ? atoi(getenv("FEDISK2_F")) : 400)) { struct timespec t0_, t1_; clock_gettime(CLOCK_MONOTONIC, &t0_); fe_insert_disk(0, getenv("FEDISK2")); clock_gettime(CLOCK_MONOTONIC, &t1_); printf("insert2 took %.2f ms\n", (t1_.tv_sec - t0_.tv_sec) * 1e3 + (t1_.tv_nsec - t0_.tv_nsec) / 1e6); }   /* 시험: 두 번째 삽입 (꺼냈다 다시 꽂기) */
         if (getenv("FEDISK") && f == (getenv("FEDISK_F") ? atoi(getenv("FEDISK_F")) : 2)) fe_insert_disk(0, getenv("FEDISK"));   /* 3.5.5: 프런트엔드로 넣기 (저장까지 시험) */
