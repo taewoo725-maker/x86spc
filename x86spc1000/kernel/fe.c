@@ -3679,6 +3679,10 @@ static void probe_type(int e)
     if (x->is_dir || x->type_known) return;
     char path[PATH_MAX_FE];
     entry_path(e, path, sizeof path);
+    {   /* 0.13.3: 큰 .7z 는 목록에서 안을 들여다보지 않음 — 보이는 항목마다 통째로(최대 8 MiB) 읽어서 창이 느려졌음 (zip 은 작아서 괜찮았음) */
+        int n = (int)strlen(path);
+        if (n > 3 && path[n - 3] == '.' && path[n - 2] == '7' && (path[n - 1] | 32) == 'z' && x->size > (256u << 10)) { x->type_known = 1; return; }
+    }
     uint32_t size = x->size, want = x->size < sizeof probe_buf ? x->size : sizeof probe_buf;
     if (browse_disk() || browse_tape()) {               /* 4.0.137: 디스크 크기 / 카세트 내용 종류 (zip이면 안의 파일) */
         int code = 0;
