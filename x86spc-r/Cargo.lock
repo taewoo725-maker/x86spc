@@ -3,6 +3,18 @@
 version = 4
 
 [[package]]
+name = "app"
+version = "0.0.1"
+dependencies = [
+ "drvabi",
+ "drvmgr",
+ "hal",
+ "io-boot",
+ "io-svc",
+ "rt-sched",
+]
+
+[[package]]
 name = "drv-i2chid-amd-v1"
 version = "1.0.0"
 dependencies = [
@@ -91,6 +103,19 @@ dependencies = [
  "drv-sound-alc298-v1",
  "drvabi",
  "drvmgr",
+]
+
+[[package]]
+name = "io-boot"
+version = "0.0.1"
+dependencies = [
+ "drvabi",
+ "fs",
+ "hal",
+ "io-svc",
+ "io-usb",
+ "rt-sched",
+ "usb-host",
 ]
 
 [[package]]

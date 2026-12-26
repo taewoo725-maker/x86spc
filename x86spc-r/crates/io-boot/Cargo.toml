@@ -1,0 +1,26 @@
+# made in Kim.T.W. 수정일 : 2026-12-19
+[package]
+name = "io-boot"
+description = "UEFI bring-up for the reserved-core file service: pick an xHCI that has only a USB disk, take it over, mount fs::Volume, run io-svc on a reserved core, and give everything back on stop. Used by the shell and probes."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+# 시험판 전용 진단 (넘겨받기 단계 기록 — io-usb 로 넘긴다)
+diag = ["io-usb/diag", "hal/diag", "rt-sched/diag"]
+
+[dependencies]
+hal = { path = "../hal" }
+io-usb = { path = "../io-usb" }
+fs = { path = "../fs" }
+io-svc = { path = "../io-svc" }
+rt-sched = { path = "../rt-sched" }
+usb-host = { path = "../usb-host" }
+# 드라이버 블록(.DRV) 약속 (USB 오디오 블록 걸기)
+drvabi = { path = "../drvabi" }
+
+[lib]
+# hal::uefi 를 쓰는 UEFI 전용 크레이트 — 호스트 시험 대상이 아님
+test = false
+doctest = false
