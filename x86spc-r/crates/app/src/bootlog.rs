@@ -1,14 +1,41 @@
 //! 부팅 기록: 한 줄씩 직렬 포트(COM1)와 화면(펌웨어 콘솔)에 낸다.
 
+//!
+//! 실기에는 직렬이 없으므로 같은 줄을 메모리에도 모아 두고, 앱이 `\X86SPC.LOG` 로 저장한다.
+
+use core::cell::UnsafeCell;
 use core::fmt::{self, Write};
+use core::sync::atomic::{AtomicUsize, Ordering};
 
 use hal::BspToken;
 use hal::uefi::Console;
+
+const KEEP: usize = 64 * 1024;
+struct Kept(UnsafeCell<[u8; KEEP]>, AtomicUsize);
+// SAFETY: 쓰는 쪽은 `fetch_add` 로 잡은 자기 자리만 씀. 읽기([`text`])는 메인 코어가 줄 사이에서 함
+unsafe impl Sync for Kept {}
+static KEPT: Kept = Kept(UnsafeCell::new([0; KEEP]), AtomicUsize::new(0));
+
+fn keep(s: &str) {
+    let at = KEPT.1.fetch_add(s.len(), Ordering::Relaxed);
+    if at.saturating_add(s.len()) <= KEEP {
+        // SAFETY: 위에서 잡은 자리, 범위 안
+        unsafe { core::ptr::copy_nonoverlapping(s.as_ptr(), KEPT.0.get().cast::<u8>().add(at), s.len()) };
+    }
+}
+
+/// 지금까지 모은 기록 (가득 차면 앞부분만)
+pub fn text() -> &'static [u8] {
+    let n = KEPT.1.load(Ordering::Relaxed).min(KEEP);
+    // SAFETY: 앞 n 바이트. 저장하는 동안 덧붙는 줄은 n 뒤에 쓰임
+    unsafe { core::slice::from_raw_parts(KEPT.0.get().cast::<u8>(), n) }
+}
 
 /// COM1 로 바로 씀 (펌웨어 콘솔이 직렬로 나가지 않는 PC·QEMU 확인용)
 struct Serial;
 impl Write for Serial {
     fn write_str(&mut self, s: &str) -> fmt::Result {
+        keep(s);
         for b in s.bytes() {
             // SAFETY: COM1 의 송신 상태(3FDh)·자료(3F8h) 포트. 장치가 없으면 상태가 FFh 라 바로 나간다
             unsafe {

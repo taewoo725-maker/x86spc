@@ -221,9 +221,16 @@ try:
 except (OSError, subprocess.CalledProcessError):
     ini = []
 print("INI:", ini)
+try:
+    run("mcopy", "-n", "-i", "u.img", "::/X86SPC.LOG", "OUT.LOG")
+    saved_log = open("OUT.LOG", encoding="utf-8", errors="replace").read()
+except (OSError, subprocess.CalledProcessError):
+    saved_log = ""
+print("LOG:", len(saved_log), "bytes")
 st = [differs("st_a.ppm", "st_b.ppm"), differs("st_a.ppm", "st_c.ppm")] if os.path.exists("st_c.ppm") else [0, 10 ** 9]
 print("상태 화면 차이 (입력 뒤, 불러온 뒤)", st)
 checks = [
+    ("부팅 기록이 X86SPC.LOG 에 남음", "usb: taken over" in saved_log and "SPC-1000 running" in saved_log),
     ("상태 저장 뒤 입력한 것이 불러오기로 되돌아감", "state save ok" in text and "state load ok" in text and st[0] > 2000 and st[1] <= 900),
     ("설정(음량·키)이 X86SPC.INI 에 저장됨", "Volume=50" in ini and "Key.1.5=10" in ini),
     ("재부팅 뒤 설정을 읽고 상태를 불러옴", "settings loaded: volume 50" in text2 and "state load ok" in text2),

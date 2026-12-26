@@ -217,6 +217,7 @@ enum Window {
     Notice(&'static str),
 }
 
+const LOG_PATH: &str = "X86SPC.LOG";
 const STATE_PATH: &str = "States\\SPC1000.STA";
 const STATE_CAP: usize = 512 * 1024;
 
@@ -317,6 +318,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
     let mut next = hal::time::tsc() + period;
     let (mut late, mut mark, mut since) = (0u32, hal::time::tsc(), 0u32);
     say(t, format_args!("SPC-1000 running. hold B for BASIC; F8/F9 = save/load state, F10 = menu, F11 = reset, F12 = power off"));
+    fs.save(t, host.storage(), LOG_PATH, bootlog::text());
     while !quit {
         let input = host.poll(t);
         for &u in &input.pressed[..input.n] {
@@ -528,6 +530,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             since = 0;
         }
     }
+    fs.save(t, host.storage(), LOG_PATH, bootlog::text());
     media.flush(t, &mut fs, host.storage(), spc);
     sound.map(|s| s.h)
 }
