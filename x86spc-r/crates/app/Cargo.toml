@@ -21,3 +21,4 @@ drvmgr = { path = "../drvmgr" }
 rt-sched = { path = "../rt-sched" }
 chips = { path = "../chips" }
 spc-core = { path = "../spc-core" }
+ui = { path = "../ui" }

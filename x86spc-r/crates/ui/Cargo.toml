@@ -1,0 +1,8 @@
+[package]
+name = "ui"
+description = "X86MSX 모양의 메뉴·파일 고르기·정보 창 (no_std, 힙 없음)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]

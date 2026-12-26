@@ -47,6 +47,13 @@ import mkfddtest
 open("DISK.DSK", "wb").write(mkfddtest.build(open(os.path.join(ROOT, "..", "x86spc1000", "tests", "fdd", "fddtest.bin"), "rb").read()))
 run("mcopy", "-i", "u.img", "DISK.DSK", "::/DISK.DSK")
 run("mcopy", "-i", "u.img", os.path.join(ROMS, "sd725a.bin"), "::/Machines/SPC-1000/sd725a.bin")
+# 메뉴 글꼴과 고를 테이프
+run("mmd", "-i", "u.img", "::/fonts")
+for f in ("ui400.uif", "ui600.uif", "ui700.uif", "mono500.uif"):
+    run("mcopy", "-i", "u.img", os.path.join(ROOT, "usb", "fonts", f), "::/fonts/" + f)
+run("mmd", "-i", "u.img", "::/GAMES")
+open("TEST.TAP", "wb").write(b"0" * 5000)
+run("mcopy", "-i", "u.img", "TEST.TAP", "::/GAMES/TEST.TAP")
 shutil.copy("/usr/share/OVMF/OVMF_VARS_4M.fd", "vars.fd")
 
 q = subprocess.Popen([
@@ -114,7 +121,20 @@ if ready:
     mon("sendkey f11", 1)
     mon("sendkey c 2000", 8)
     mon("screendump disk.ppm", 1)
-    wait("frames 900 ", 30)
+    wait("disk A save", 30)
+    time.sleep(1)
+    # 메뉴: F10 → 파일 → 카세트 → 테이프 넣기 → GAMES → TEST.TAP
+    for k in ("f10", "right", "right"):
+        mon("sendkey " + k, 1)
+    mon("screendump menu.ppm", 1)
+    mon("sendkey ret", 3)
+    mon("screendump picker.ppm", 1)
+    # 목록: 폴더가 먼저 (DRV, EFI, fonts, GAMES, Machines) → 'g' 로 GAMES
+    mon("sendkey g", 1)
+    mon("sendkey ret", 3)
+    mon("sendkey t", 1)
+    mon("sendkey ret", 3)
+    mon("screendump after.ppm", 1)
     mon("sendkey f12", 1)
 try:
     q.wait(30)
@@ -134,7 +154,18 @@ except OSError:
     pass
 stats = [(int(m.group(1)), int(m.group(2))) for m in re.finditer(r"\((\d+) ms per 300, late (\d+)\)", text)]
 print("소리 표본(큰 것)", loud, " 프레임 통계", stats)
+saved = False
+try:
+    run("mcopy", "-n", "-i", "u.img", "::/DISK.DSK", "OUT.DSK")
+    a, b = open("DISK.DSK", "rb").read(), open("OUT.DSK", "rb").read()
+    diff = sum(x != y for x, y in zip(a, b))
+    print("디스크에서 바뀐 바이트", diff)
+    saved = len(a) == len(b) and diff > 0
+except (OSError, subprocess.CalledProcessError):
+    pass
 checks = [
+    ("디스크에 쓴 것이 USB 에 저장됨", saved and "disk A save ok" in text),
+    ("메뉴에서 테이프를 골라 넣음", "tape: TEST.TAP" in text),
     (f"X86MSX 블록 {len(REAL)}개를 거절 없이 읽음", all(f"{b}_v1.DRV res=fail" not in text for b in REAL) and (not REAL or "DRVM.load file=ALC298_v1.DRV res=ok" in text)),
     ("디스크 카드 펌웨어를 읽음", "disk card true" in text),
     ("소리 블록이 올라가 코덱을 켬", "DRVM.sound start res=good" in text),

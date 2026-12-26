@@ -16,8 +16,8 @@ const MAP: &[(u8, u8, u8)] = &[
     (0x2A, 0, 1), (0x36, 0, 1),
 ];
 
-pub const F11: u8 = 0x57;
-pub const F12: u8 = 0x58;
+const F11: u8 = 0x57;
+const F12: u8 = 0x58;
 
 /// HID 키 번호(부트 보고) → 세트 1 코드 (0 = 없음)
 fn hid_to_set1(u: u8) -> u8 {
@@ -71,10 +71,14 @@ impl Matrix {
     }
 }
 
-/// HID 부트 보고 하나를 행렬로. F11·F12 가 눌렸으면 그 코드를 함께 돌려줌
-pub fn hid_report(r: &[u8; 8]) -> (Matrix, u8) {
+/// 세트 1 코드 → HID 키 번호 (0 = 없음) — PS/2 키보드에서 메뉴 키를 알아보려고
+pub fn set1_to_hid(code: u8) -> u8 {
+    (4..=0x58u8).find(|&u| hid_to_set1(u) == code).unwrap_or(0)
+}
+
+/// HID 부트 보고 하나를 행렬로
+pub fn hid_report(r: &[u8; 8]) -> Matrix {
     let mut m = Matrix::NONE;
-    let mut special = 0;
     for (bit, code) in [0x1D, 0x2A, 0x38, 0, 0x9D, 0x36, 0xB8, 0].into_iter().enumerate() {
         if r[0] & (1 << bit) != 0 && code != 0 {
             m.set(code, true);
@@ -82,11 +86,9 @@ pub fn hid_report(r: &[u8; 8]) -> (Matrix, u8) {
     }
     for &u in &r[2..] {
         let c = hid_to_set1(u);
-        if c == F11 || c == F12 {
-            special = c;
-        } else if c != 0 {
+        if c != 0 {
             m.set(c, true);
         }
     }
-    (m, special)
+    m
 }

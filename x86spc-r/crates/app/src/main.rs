@@ -13,6 +13,10 @@ mod drvboot;
 #[cfg(target_os = "uefi")]
 mod keys;
 #[cfg(target_os = "uefi")]
+mod media;
+#[cfg(target_os = "uefi")]
+mod usbfs;
+#[cfg(target_os = "uefi")]
 mod spc;
 
 #[cfg(not(target_os = "uefi"))]
@@ -53,7 +57,7 @@ mod app {
         let t = unsafe { hal::uefi::init_with_image(st, image) };
         hal::uefi::watchdog_off(&t);
         hal::uefi::clear_screen(&t);
-        say(&t, format_args!("X86SPC (Rust) {} - stage 3", env!("CARGO_PKG_VERSION")));
+        say(&t, format_args!("X86SPC (Rust) {} - stage 4", env!("CARGO_PKG_VERSION")));
         let (tsc_hz, _) = hal::uefi::tsc_calibrate(&t);
         say(&t, format_args!("tsc {} MHz", tsc_hz / 1_000_000));
         let Some(stack) = hal::uefi::alloc_pages(&t, STACK, false) else {
@@ -124,13 +128,14 @@ mod app {
         let pool = rt_sched::uefi::start(t, &POOL, rt_sched::uefi::StartConfig { reserve: usize::from(usbio.is_some()), ..Default::default() });
         say(t, format_args!("workers: {} (cores {})", pool.workers, pool.cpus_enabled));
         let mut audio = open_sound(t);
-        let mut input = Input { usb: usbio.as_mut(), ps2, fw_usb, usb_keys: keys::Matrix::NONE, ps2_keys: keys::Matrix::NONE, queue: [[0; 8]; 32], head: 0, len: 0, hold: 0, e0: false };
+        let mut input = Input { usb: usbio.as_mut(), ps2, fw_usb, usb_keys: keys::Matrix::NONE, ps2_keys: keys::Matrix::NONE, queue: [[0; 8]; 32], head: 0, len: 0, hold: 0, e0: false, last: [0; 8] };
         match files.as_mut() {
             Some(f) => audio = spc::run(t, tsc_hz, f, audio, &mut input),
             None => {
                 say(t, format_args!("press F12 to power off"));
                 loop {
-                    if spc::Host::poll(&mut input, t, 0).1 == keys::F12 {
+                    let p = spc::Host::poll(&mut input, t);
+                    if p.pressed[..p.n].contains(&0x45) {
                         break;
                     }
                     hal::uefi::stall(t, 1000);
@@ -183,11 +188,24 @@ mod app {
         len: usize,
         hold: u32,
         e0: bool,
+        /// 직전 HID 보고 (새로 눌린 키를 가려냄)
+        last: [u8; 8],
     }
 
     impl spc::Host for Input<'_> {
-        fn poll(&mut self, t: &BspToken, _frame: u64) -> (keys::Matrix, u8) {
-            let mut special = 0;
+
+        fn storage(&mut self) -> Option<&mut io_boot::Storage> {
+            self.usb.as_deref_mut()
+        }
+
+        fn poll(&mut self, t: &BspToken) -> spc::Polled {
+            let (mut pressed, mut n) = ([0u8; 16], 0usize);
+            let mut press = |u: u8| {
+                if n < pressed.len() && u != 0 {
+                    pressed[n] = u;
+                    n += 1;
+                }
+            };
             let (queue, head, len) = (&mut self.queue, self.head, &mut self.len);
             let mut push = |r: [u8; 8]| {
                 if *len < queue.len() {
@@ -208,11 +226,16 @@ mod app {
             if self.hold > 0 {
                 self.hold -= 1;
             } else if self.len > 0 {
-                let (m, sp) = keys::hid_report(&self.queue[self.head]);
+                let r = self.queue[self.head];
                 self.head = (self.head + 1) % self.queue.len();
                 self.len -= 1;
-                self.usb_keys = m;
-                special = sp;
+                for &u in &r[2..] {
+                    if u > 3 && !self.last[2..].contains(&u) {
+                        press(u);
+                    }
+                }
+                self.last = r;
+                self.usb_keys = keys::hid_report(&r);
                 self.hold = 2;
             }
             if self.ps2 {
@@ -225,8 +248,8 @@ mod app {
                     let code = (c & 0x7F) | if *e0 { 0x80 } else { 0 };
                     *e0 = false;
                     let down = c & 0x80 == 0;
-                    if down && (code == keys::F11 || code == keys::F12) {
-                        special = code;
+                    if down {
+                        press(keys::set1_to_hid(code));
                     }
                     m.set(code, down);
                 });
@@ -237,7 +260,7 @@ mod app {
             for (a, b) in both.0.iter_mut().zip(self.ps2_keys.0) {
                 *a &= b;
             }
-            (both, special)
+            spc::Polled { keys: both, pressed, n }
         }
     }
 }
