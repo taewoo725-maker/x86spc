@@ -870,9 +870,9 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         };
-        assert_eq!(labels(MenuId::File), ["카세트", "디스크 A", "디스크 B", "전원 끄기"]);
+        assert_eq!(labels(MenuId::File), ["카세트", "디스크 A", "디스크 B", "상태 저장", "상태 불러오기", "전원 끄기"]);
         assert_eq!(labels(MenuId::Run), ["리셋", "일시정지"]);
-        assert_eq!(labels(MenuId::Options), ["VDP-UNIT 꽂기", "음량"]);
+        assert_eq!(labels(MenuId::Options), ["VDP-UNIT 꽂기", "음량", "키 편집..."]);
         assert_eq!(labels(MenuId::Help), ["X86SPC 정보"]);
         assert_eq!(labels(MenuId::Volume).len(), 5);
     }
