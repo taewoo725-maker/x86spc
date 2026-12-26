@@ -1,5 +1,7 @@
 //! 비교 실행기 (Rust 판). `tools/golden/golden.c` 와 같은 시나리오를 읽고 같은 줄을 낸다.
 use chips::mc6847::{self, Font};
+use chips::tms9918::Tms9918;
+use spc_core::Fdd;
 use spc_core::Spc1000;
 use std::io::Write;
 
@@ -13,12 +15,20 @@ fn main() {
     let path = std::env::args().nth(1).expect("scenario");
     let text = std::fs::read_to_string(path).unwrap();
     let (mut rom, mut font, mut tape, mut end, mut keys) = (Vec::new(), Font::new(), None, 0u64, Vec::new());
+    let (mut vdp, mut fddrom, mut disk, mut d88, mut joys) = (false, None, None, false, Vec::new());
     for l in text.lines() {
         let w: Vec<&str> = l.split_whitespace().collect();
         match w[0] {
             "rom" => rom = std::fs::read(w[1]).unwrap(),
             "font" => assert!(font.load(&std::fs::read(w[1]).unwrap())),
             "tape" => tape = Some(Box::leak(std::fs::read(w[1]).unwrap().into_boxed_slice())),
+            "vdp" => vdp = true,
+            "fdd" => fddrom = Some(std::fs::read(w[1]).unwrap()),
+            "disk" => {
+                d88 = w[1].ends_with(".d88");
+                disk = Some(std::fs::read(w[1]).unwrap());
+            }
+            "joy" => joys.push((w[1].parse::<u64>().unwrap(), w[2].parse::<u8>().unwrap())),
             "end" => end = w[1].parse().unwrap(),
             "key" => keys.push((w[1].parse::<u64>().unwrap(), w[2].parse::<usize>().unwrap(), w[3].parse::<u32>().unwrap(), w[4] == "1")),
             _ => panic!("bad line {l}"),
@@ -27,7 +37,23 @@ fn main() {
     let mut slot = Box::new_uninit();
     let s = Spc1000::init_in(&mut slot);
     assert!(s.load_rom(&rom));
+    if vdp {
+        // SAFETY: 모든 칸이 0 이 올바른 값
+        let v: &'static mut Tms9918 = Box::leak(unsafe { Box::<Tms9918>::new_zeroed().assume_init() });
+        s.attach_vdp(v);
+    }
+    let dn = disk.as_ref().map_or(0, Vec::len);
+    if let Some(r) = fddrom {
+        let f = Fdd::init_in(Box::leak(Box::new_uninit()));
+        assert!(f.load_rom(&r));
+        s.attach_fdd(f);
+    }
     s.reset();
+    if let (Some(d), Some(f)) = (disk, s.hw.fdd.as_deref_mut()) {
+        let d = d.leak();
+        assert!(if d88 { f.insert_d88(0, d) } else { f.insert(0, Some(d), false) });
+    }
+    let mut j = 0;
     if let Some(t) = tape {
         s.hw.tape.insert(t);
     }
@@ -39,6 +65,10 @@ fn main() {
         while k < keys.len() && keys[k].0 <= f {
             s.key(keys[k].1, keys[k].2, keys[k].3);
             k += 1;
+        }
+        while j < joys.len() && joys[j].0 <= f {
+            s.hw.joy = joys[j].1;
+            j += 1;
         }
         s.run_frame();
         let (mut vh, mut ah) = (0xCBF2_9CE4_8422_2325u64, 0xCBF2_9CE4_8422_2325u64);
@@ -54,6 +84,18 @@ fn main() {
             recorded += n as u64;
             fnv(&mut rh, tmp[..n].iter().copied());
         }
+        let (mut ch, mut dh) = (0xCBF2_9CE4_8422_2325u64, 0xCBF2_9CE4_8422_2325u64);
+        if let Some(v) = s.hw.vdp.as_deref() {
+            fnv(&mut ch, v.fb.iter().copied());
+            fnv(&mut ch, v.reg.iter().copied().chain([v.status]));
+            fnv(&mut ch, v.vram.iter().copied());
+        }
+        if dn > 0 && (f + 1 == end || f % 100 == 0)
+            && let Some(d) = s.hw.fdd.as_deref().and_then(|x| x.card.drive[0].data.as_deref())
+        {
+            fnv(&mut dh, d.iter().copied());
+        }
+        write!(out, "card={ch:016X} disk={dh:016X} ").unwrap();
         writeln!(out, "{f} pc={:04X} t={} v={vh:016X} a={ah:016X} n={} tape={} rec={recorded}:{rh:016X}", s.cpu.pc, s.cpu.cycles, s.hw.psg.buf_n, s.hw.tape.bit).unwrap();
     }
 }

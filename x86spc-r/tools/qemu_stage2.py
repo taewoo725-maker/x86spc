@@ -30,6 +30,23 @@ ini = ("[Block]\r\nName=QEMUTESTSND\r\nClass=SOUND\r\nIds=1AF4:0012,1AF4:0022,1A
 open("BLOCK.INI", "w", newline="").write(ini)
 for f in ("BLOCK.INI", "QEMUTESTSND_v1.DRV"):
     run("mcopy", "-i", "u.img", f, "::/DRV/SOUND/QEMUTESTSND/" + f)
+# X86MSX 에서 가져온 실제 블록 (tools/drv_sync.py 가 usb/DRV 에 둔 것)
+REAL = []
+udrv = os.path.join(ROOT, "usb", "DRV")
+for c in ("SOUND", "TOUCH", "BOARD"):
+    cdir = os.path.join(udrv, c)
+    if not os.path.isdir(cdir):
+        continue
+    subprocess.run(["mmd", "-D", "s", "-i", "u.img", "::/DRV/" + c], stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+    for blk in sorted(os.listdir(cdir)):
+        run("mcopy", "-s", "-i", "u.img", os.path.join(cdir, blk), f"::/DRV/{c}/")
+        REAL.append(blk)
+# 디스크: 저장소의 읽기·쓰기 시험 디스크 (부팅 'C')
+sys.path.insert(0, os.path.join(ROOT, "..", "x86spc1000", "tools"))
+import mkfddtest
+open("DISK.DSK", "wb").write(mkfddtest.build(open(os.path.join(ROOT, "..", "x86spc1000", "tests", "fdd", "fddtest.bin"), "rb").read()))
+run("mcopy", "-i", "u.img", "DISK.DSK", "::/DISK.DSK")
+run("mcopy", "-i", "u.img", os.path.join(ROMS, "sd725a.bin"), "::/Machines/SPC-1000/sd725a.bin")
 shutil.copy("/usr/share/OVMF/OVMF_VARS_4M.fd", "vars.fd")
 
 q = subprocess.Popen([
@@ -66,6 +83,15 @@ def mon(cmd, pause=0.25):
 
 NAMES = {" ": "spc", "\n": "ret", '"': "shift-2", ".": "dot", ",": "comma"}
 
+def ppm(name):
+    d = open(name, "rb").read().split(b"\n", 3)
+    w, h = map(int, d[1].split())
+    return w, h, d[3]
+
+def pixel(name, x, y):
+    w, h, px = ppm(name)
+    return tuple(px[(y * w + x) * 3:][:3])
+
 def typ(s):
     for c in s:
         mon("sendkey " + NAMES.get(c, c), 0.3)
@@ -80,6 +106,14 @@ if ready:
     typ('sound 0,200\nsound 7,62\nsound 8,15\n')
     time.sleep(4)
     mon("screendump screen.ppm", 1)
+    # VDP-UNIT: 표시 켜고(R1=40h) 바탕색 7 → 카드 화면(하늘색)으로 바뀌어야 함
+    typ("out 51201,64\nout 51201,129\nout 51201,7\nout 51201,135\n")
+    time.sleep(2)
+    mon("screendump vdp.ppm", 1)
+    # 리셋 → 'C' 로 디스크 부팅
+    mon("sendkey f11", 1)
+    mon("sendkey c 2000", 8)
+    mon("screendump disk.ppm", 1)
     wait("frames 900 ", 30)
     mon("sendkey f12", 1)
 try:
@@ -89,7 +123,7 @@ except subprocess.TimeoutExpired:
     ended = False
     q.kill()
 text = log()
-print("\n".join(l for l in text.splitlines() if l.strip() and "BdsDxe" not in l and "DRVM" not in l and "stage:" not in l))
+print("\n".join(l for l in text.splitlines() if l.strip() and "BdsDxe" not in l and ("DRVM" not in l or "DRVM.load" in l or "DRVM.ini" in l or "DRVM.find" in l) and "stage:" not in l))
 loud = 0
 try:
     a = array.array("h")
@@ -101,11 +135,14 @@ except OSError:
 stats = [(int(m.group(1)), int(m.group(2))) for m in re.finditer(r"\((\d+) ms per 300, late (\d+)\)", text)]
 print("소리 표본(큰 것)", loud, " 프레임 통계", stats)
 checks = [
+    (f"X86MSX 블록 {len(REAL)}개를 거절 없이 읽음", all(f"{b}_v1.DRV res=fail" not in text for b in REAL) and (not REAL or "DRVM.load file=ALC298_v1.DRV res=ok" in text)),
+    ("디스크 카드 펌웨어를 읽음", "disk card true" in text),
     ("소리 블록이 올라가 코덱을 켬", "DRVM.sound start res=good" in text),
     ("USB 를 넘겨받음", "usb: taken over" in text),
     ("SPC-1000 이 돌기 시작", ready),
     ("소리가 남 (SOUND)", loud > 4000),
     ("속도: 300 프레임 4.9~5.2초", len(stats) >= 2 and all(4900 <= ms <= 5200 for ms, _ in stats[1:])),
+    ("VDP-UNIT 화면이 나옴", os.path.exists("vdp.ppm") and pixel("vdp.ppm", 640, 400) == (0x62, 0xE4, 0xEB)),
     ("F12 로 전원 끔", ended and "stopping" in text),
 ]
 for name, ok in checks:

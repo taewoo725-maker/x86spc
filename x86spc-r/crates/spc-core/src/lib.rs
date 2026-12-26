@@ -1,10 +1,13 @@
-//! 삼성 SPC-1000. C 판 `x86spc1000/src/spc.c` 를 그대로 옮김 (정답지). 디스크·VDP-UNIT 은 3단계.
+//! 삼성 SPC-1000. C 판 `x86spc1000/src/spc.c` 를 그대로 옮김 (정답지). 확장 슬롯: SD-725 디스크 카드([`fdd`]), VDP-UNIT(TMS9918A).
 #![cfg_attr(not(test), no_std)]
 
 use chips::psg::Psg;
+use chips::tms9918::Tms9918;
 use chips::z80::{Bus, Cycles, Z80};
 
+pub mod fdd;
 pub mod tape;
+pub use fdd::Fdd;
 pub use tape::Tape;
 
 pub const CPU_HZ: u32 = 4_000_000;
@@ -31,6 +34,10 @@ pub struct Hw {
     pub joy: u8,
     cass_out: u8,
     pub tape: Tape,
+    /// 디스크 확장 카드 (꽂았을 때)
+    pub fdd: Option<&'static mut Fdd>,
+    /// VDP-UNIT (꽂았을 때)
+    pub vdp: Option<&'static mut Tms9918>,
     /// 지금 명령이 시작한 시각 (장치 접근의 시각)
     now: Cycles,
 }
@@ -57,6 +64,7 @@ impl Bus for Hw {
                 self.ipl = !self.ipl;
                 0xFF
             }
+            0xC000 => self.ext_in(p),
             _ => 0xFF,
         }
     }
@@ -67,6 +75,7 @@ impl Bus for Hw {
             0x4000 => self.psg_out(p, v),
             0x6000 => self.cass_out(v),
             0xA000 => self.ipl = !self.ipl,
+            0xC000 => self.ext_out(p, v),
             _ => {}
         }
     }
@@ -78,6 +87,28 @@ impl Bus for Hw {
 }
 
 impl Hw {
+    /// 확장 슬롯 (C000~): 주소 비트 11 = VDP-UNIT(짝수 VRAM, 홀수 레지스터·상태), 그 밖 = 디스크 카드
+    fn ext_in(&mut self, p: u16) -> u8 {
+        if p & 0x800 != 0
+            && let Some(v) = self.vdp.as_deref_mut()
+        {
+            return if p & 1 != 0 { v.read_status() } else { v.read_data() };
+        }
+        self.fdd.as_deref().map_or(0xFF, |f| f.host_read(p))
+    }
+
+    fn ext_out(&mut self, p: u16, val: u8) {
+        if p & 0x800 != 0
+            && let Some(v) = self.vdp.as_deref_mut()
+        {
+            if p & 1 != 0 { v.write_ctrl(val) } else { v.write_data(val) }
+            return;
+        }
+        if let Some(f) = self.fdd.as_deref_mut() {
+            f.host_write(p, val);
+        }
+    }
+
     fn psg_in(&self, p: u16) -> u8 {
         if p & 1 == 0 {
             return 0xFF;
@@ -153,6 +184,8 @@ impl Spc1000 {
             core::ptr::addr_of_mut!((*p).cpu).write(Z80::new());
             core::ptr::addr_of_mut!((*p).hw.psg).write(Psg::new());
             core::ptr::addr_of_mut!((*p).hw.tape).write(Tape::new());
+            core::ptr::addr_of_mut!((*p).hw.fdd).write(None);
+            core::ptr::addr_of_mut!((*p).hw.vdp).write(None);
             &mut *p
         };
         s.cpu.cycles = 0;
@@ -188,6 +221,26 @@ impl Spc1000 {
         self.cpu.int_vec = 0xFF;
         h.psg.reset(self.cpu.cycles);
         h.psg.set_clock(CPU_HZ);
+        if let Some(f) = h.fdd.as_deref_mut() {
+            f.reset(self.cpu.cycles);
+        }
+        // C 판 앱의 리셋과 같이 VDP 카드도 (VRAM 은 둠)
+        if let Some(v) = h.vdp.as_deref_mut() {
+            v.reset();
+        }
+    }
+
+    /// 디스크 카드를 꽂음 (본체 시계에 맞춤)
+    pub fn attach_fdd(&mut self, f: &'static mut Fdd) {
+        f.reset(self.cpu.cycles);
+        self.hw.fdd = Some(f);
+    }
+
+    /// VDP-UNIT 을 꽂음
+    pub fn attach_vdp(&mut self, v: &'static mut Tms9918) {
+        v.vram.fill(0);
+        v.reset();
+        self.hw.vdp = Some(v);
     }
 
     pub fn key(&mut self, line: usize, bit: u32, down: bool) {
@@ -211,6 +264,13 @@ impl Spc1000 {
                 break;
             }
             self.line_budget -= need;
+            if let Some(v) = self.hw.vdp.as_deref_mut() {
+                // 끝난 줄을 그리고, 표시 영역(192줄) 끝에서 F 플래그
+                v.render_line(self.line as usize);
+                if self.line + 1 == 192 {
+                    v.frame_end();
+                }
+            }
             self.line += 1;
             if self.line == FSYNC_LINE {
                 self.cpu.int_line = true;
@@ -224,6 +284,9 @@ impl Spc1000 {
             let level = self.hw.tape.input;
             self.hw.now = self.cpu.cycles;
             self.hw.monitor(level);
+        }
+        if let Some(f) = self.hw.fdd.as_deref_mut() {
+            f.run(self.cpu.cycles);
         }
     }
 

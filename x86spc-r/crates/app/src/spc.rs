@@ -3,10 +3,11 @@
 use core::mem::MaybeUninit;
 
 use chips::mc6847::{self, Font};
+use chips::tms9918::{self, Tms9918};
 use hal::BspToken;
 use hal::uefi::file::BootVolume;
 use hal::uefi::gop::{Gop, ModeNow};
-use spc_core::{Spc1000, CPU_HZ};
+use spc_core::{CPU_HZ, Fdd, Spc1000};
 
 use crate::bootlog::{self, say};
 
@@ -15,16 +16,23 @@ pub struct Files {
     rom: &'static [u8],
     font: Option<&'static [u8]>,
     tape: Option<&'static [u8]>,
+    /// 디스크 카드 펌웨어와 드라이브 A 이미지 (D88 이면 참)
+    fdd_rom: Option<&'static [u8]>,
+    disk: Option<(&'static mut [u8], bool)>,
 }
 
 fn read(t: &BspToken, v: &BootVolume, path: &str) -> Option<&'static [u8]> {
+    read_mut(t, v, path).map(|d| &*d)
+}
+
+fn read_mut(t: &BspToken, v: &BootVolume, path: &str) -> Option<&'static mut [u8]> {
     let size = usize::try_from(v.size(t, path)?).ok()?;
     if size == 0 || size > 4 << 20 {
         return None;
     }
     let buf = hal::uefi::alloc_pages(t, size, false)?;
     let n = v.read(t, path, buf).ok()?;
-    Some(&buf[..n])
+    Some(&mut buf[..n])
 }
 
 pub fn read_files(t: &BspToken, v: &BootVolume) -> Option<Files> {
@@ -34,8 +42,10 @@ pub fn read_files(t: &BspToken, v: &BootVolume) -> Option<Files> {
     };
     let font = read(t, v, "Machines\\SPC-1000\\MC6847.ROM");
     let tape = read(t, v, "TAPE.CAS").or_else(|| read(t, v, "TAPE.TAP"));
-    say(t, format_args!("rom {} bytes, font {}, tape {}", rom.len(), font.is_some(), tape.map_or(0, <[u8]>::len)));
-    Some(Files { rom, font, tape })
+    let fdd_rom = read(t, v, "Machines\\SPC-1000\\sd725a.bin");
+    let disk = read_mut(t, v, "DISK.DSK").map(|d| (d, false)).or_else(|| read_mut(t, v, "DISK.D88").map(|d| (d, true)));
+    say(t, format_args!("rom {} bytes, font {}, tape {}, disk card {}, disk {}", rom.len(), font.is_some(), tape.map_or(0, <[u8]>::len), fdd_rom.is_some(), disk.as_ref().map_or(0, |d| d.0.len())));
+    Some(Files { rom, font, tape, fdd_rom, disk })
 }
 
 /// 320x240 그림을 화면 가운데 정수배로
@@ -124,7 +134,54 @@ pub trait Host {
     fn poll(&mut self, t: &BspToken, frame: u64) -> (crate::keys::Matrix, u8);
 }
 
-pub fn run(t: &BspToken, tsc_hz: u64, f: &Files, audio: Option<hal::hda::Hda>, host: &mut dyn Host) -> Option<hal::hda::Hda> {
+/// 0 으로 채운 새 영역을 `T` 자리로 (돌려주지 않음)
+fn zeroed<T>(t: &BspToken) -> Option<&'static mut MaybeUninit<T>> {
+    let mem = hal::uefi::alloc_pages(t, core::mem::size_of::<T>(), false)?;
+    // SAFETY: 4 KiB 정렬·크기 충분·0 으로 채운 새 영역
+    Some(unsafe { &mut *mem.as_mut_ptr().cast::<MaybeUninit<T>>() })
+}
+
+/// 디스크 카드(펌웨어가 있을 때)와 VDP-UNIT 을 꽂음
+fn attach(t: &BspToken, spc: &mut Spc1000, f: &mut Files) {
+    if let Some(rom) = f.fdd_rom
+        && let Some(slot) = zeroed::<Fdd>(t)
+    {
+        let fdd = Fdd::init_in(slot);
+        if fdd.load_rom(rom) {
+            spc.attach_fdd(fdd);
+        }
+    }
+    if let Some(v) = zeroed::<Tms9918>(t) {
+        // SAFETY: Tms9918 은 모든 칸이 0 이 올바른 값
+        spc.attach_vdp(unsafe { v.assume_init_mut() });
+    }
+    spc.reset();
+    if let (Some((data, d88)), Some(fdd)) = (f.disk.take(), spc.hw.fdd.as_deref_mut()) {
+        let ok = if d88 { fdd.insert_d88(0, data) } else { fdd.insert(0, Some(data), false) };
+        if !ok {
+            say(t, format_args!("disk image not recognised"));
+        }
+    }
+}
+
+/// VDP-UNIT 표시가 켜져 있으면 카드 화면, 아니면 본체(MC6847)
+fn compose(font: &Font, spc: &Spc1000, fb: &mut [u32]) {
+    match spc.hw.vdp.as_deref() {
+        Some(v) if v.reg[1] & 0x40 != 0 => {
+            fb.fill(tms9918::PALETTE[usize::from(v.backdrop())]);
+            let (bx, by) = ((mc6847::W - tms9918::W) / 2, (mc6847::H - tms9918::H) / 2);
+            for y in 0..tms9918::H {
+                let dst = &mut fb[(by + y) * mc6847::W + bx..][..tms9918::W];
+                for (d, &c) in dst.iter_mut().zip(&v.fb[y * tms9918::W..][..tms9918::W]) {
+                    *d = tms9918::PALETTE[usize::from(c & 15)];
+                }
+            }
+        }
+        _ => mc6847::render(font, &spc.hw.vram, spc.hw.gmode, fb),
+    }
+}
+
+pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda>, host: &mut dyn Host) -> Option<hal::hda::Hda> {
     let Some(mem) = hal::uefi::alloc_pages(t, core::mem::size_of::<Spc1000>(), false) else { return audio };
     // SAFETY: 4 KiB 정렬·크기 충분한 새 영역, 돌려주지 않음
     let slot = unsafe { &mut *mem.as_mut_ptr().cast::<MaybeUninit<Spc1000>>() };
@@ -133,7 +190,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &Files, audio: Option<hal::hda::Hda>, h
         say(t, format_args!("ROM size must be 32768"));
         return audio;
     }
-    spc.reset();
+    attach(t, spc, f);
     let mut font = Font::new();
     if let Some(d) = f.font {
         font.load(d);
@@ -155,13 +212,15 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &Files, audio: Option<hal::hda::Hda>, h
         }
         if special == crate::keys::F11 {
             spc.reset();
+            mark = hal::time::tsc();
+            next = mark + period;
         }
         spc.hw.kbd = keys.0;
         spc.run_frame();
         if let Some(s) = sound.as_mut() {
             s.push(&spc.hw.psg.buf[..spc.hw.psg.buf_n]);
         }
-        mc6847::render(&font, &spc.hw.vram, spc.hw.gmode, fb);
+        compose(&font, spc, fb);
         if spc.frame_count == 1 || fb != prev {
             screen.show(t, fb);
             prev.copy_from_slice(fb);

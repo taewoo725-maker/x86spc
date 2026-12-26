@@ -53,7 +53,7 @@ mod app {
         let t = unsafe { hal::uefi::init_with_image(st, image) };
         hal::uefi::watchdog_off(&t);
         hal::uefi::clear_screen(&t);
-        say(&t, format_args!("X86SPC (Rust) {} - stage 2", env!("CARGO_PKG_VERSION")));
+        say(&t, format_args!("X86SPC (Rust) {} - stage 3", env!("CARGO_PKG_VERSION")));
         let (tsc_hz, _) = hal::uefi::tsc_calibrate(&t);
         say(&t, format_args!("tsc {} MHz", tsc_hz / 1_000_000));
         let Some(stack) = hal::uefi::alloc_pages(&t, STACK, false) else {
@@ -86,7 +86,7 @@ mod app {
             Err(_) => say(t, format_args!("driver blocks: no boot volume")),
         }
         // ROM·테이프도 USB 를 넘겨받기 전에 읽는다
-        let files = BootVolume::open(t).ok().and_then(|v| spc::read_files(t, &v));
+        let mut files = BootVolume::open(t).ok().and_then(|v| spc::read_files(t, &v));
         match hal::uefi::gop::Gop::locate(t) {
             Some(g) => {
                 let m = g.now();
@@ -125,7 +125,7 @@ mod app {
         say(t, format_args!("workers: {} (cores {})", pool.workers, pool.cpus_enabled));
         let mut audio = open_sound(t);
         let mut input = Input { usb: usbio.as_mut(), ps2, fw_usb, usb_keys: keys::Matrix::NONE, ps2_keys: keys::Matrix::NONE, queue: [[0; 8]; 32], head: 0, len: 0, hold: 0, e0: false };
-        match files.as_ref() {
+        match files.as_mut() {
             Some(f) => audio = spc::run(t, tsc_hz, f, audio, &mut input),
             None => {
                 say(t, format_args!("press F12 to power off"));
