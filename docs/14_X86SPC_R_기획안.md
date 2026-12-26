@@ -122,3 +122,9 @@ x86spc-r/
 - **0단계 (2026-12-26)**: `x86spc-r/` 에 `hal`, `rt-sched`, `drvabi`, `drvmgr`, `usb-host`, `io-usb`, `fs`, `io-svc` 와 드라이버 블록 8개를 복사. 네트워크(`net`, `nic-pci`, `wifi`, 랜 블록, `drvmgr` 의 랜·무선 부분, QEMU 무선 시험 블록)와 MIDI 음원 연결을 끊음. 호스트 시험 전부 통과, UEFI 라이브러리·드라이버 블록 8개 빌드 성공. **실기·QEMU 확인 없음** (아직 앱이 없음).
 - 남은 것: `io-boot` 는 네트워크에 깊게 묶여 있어 1단계에서 네트워크를 걷어 내며 옮긴다. `io-usb`·`usb-host` 안의 무선 동글·랜·USB MIDI 코드는 아직 남아 있다(빌드에는 지장 없음, 1단계에서 지움).
 - **1단계 (2026-12-26)**: 앱 `crates/app`(`x86spc.efi`)과 `io-boot`(네트워크·MIDI·카메라 뺌) 추가. §10 의 순서로 드라이버 블록 → 화면 → USB 넘겨받기 → 일꾼 코어 → 소리를 켬. **QEMU 통과**(`python3 tools/qemu_stage1.py`, 7항목: 시험 소리 블록이 올라가 코덱을 켬, USB 넘겨받기, 키 입력, 삑 소리 파형, Esc 로 전원 끔). **실기 미확인.** 아직 없는 것: USB 소리·virtio 소리 열기, I2C 터치패드 읽기, 설정 파일, 제대로 된 화면·글꼴(지금은 펌웨어 글자), 진짜 드라이버 블록을 USB 에 담는 도구. `io-usb` 안의 랜·MIDI·카메라·무선 동글 코드는 남아 있음.
+- **2단계 (2026-12-26)**: `crates/chips`(Z80, MC6847, AY), `crates/spc-core`(SPC-1000), 앱의 실행 고리(`spc.rs`, `keys.rs`) 추가.
+  - **C 판과 같음**(`python tools/golden/run.py`): BASIC 입력·`SAVE` 녹음 2,496 프레임, 게임 테이프 2개 각 30,000 프레임에서 CPU 위치·시각, 화면, 소리 표본, 테이프 위치, 녹음 바이트가 프레임마다 같음.
+  - **ZEXDOC·ZEXALL ERROR 0** (`cargo run --release -p chips --example zex -- <zex.com>`).
+  - **QEMU 통과**(`tools/qemu_stage2.py`): 소리 블록 → USB 넘겨받기 → BASIC 입력 → `SOUND` 소리 → 300 프레임 5.01초·지연 0 → F12.
+  - 임시로 정한 것: ROM 은 `\Machines\SPC-1000\`, 테이프는 `\TAPE.CAS`(또는 `.TAP`) 하나, F11 리셋, F12 끄기. `SAVE` 한 것은 아직 USB 에 저장하지 않음.
+  - **실기 미확인.** PS/2 키보드 길은 QEMU 에서도 시험하지 못함. 디스크·VDP-UNIT 은 3단계, 메뉴·상태 저장은 4단계.

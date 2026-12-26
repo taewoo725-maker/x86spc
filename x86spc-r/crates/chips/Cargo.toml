@@ -1,0 +1,8 @@
+[package]
+name = "chips"
+description = "SPC·X1 이 쓰는 칩: Z80, MC6847, AY-3-8910"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]

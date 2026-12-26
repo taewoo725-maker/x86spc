@@ -6,13 +6,19 @@ version = 4
 name = "app"
 version = "0.0.1"
 dependencies = [
+ "chips",
  "drvabi",
  "drvmgr",
  "hal",
  "io-boot",
  "io-svc",
  "rt-sched",
+ "spc-core",
 ]
+
+[[package]]
+name = "chips"
+version = "0.0.1"
 
 [[package]]
 name = "drv-i2chid-amd-v1"
@@ -141,6 +147,13 @@ name = "rt-sched"
 version = "0.0.1"
 dependencies = [
  "hal",
+]
+
+[[package]]
+name = "spc-core"
+version = "0.0.1"
+dependencies = [
+ "chips",
 ]
 
 [[package]]

@@ -1,0 +1,239 @@
+//! 삼성 SPC-1000. C 판 `x86spc1000/src/spc.c` 를 그대로 옮김 (정답지). 디스크·VDP-UNIT 은 3단계.
+#![cfg_attr(not(test), no_std)]
+
+use chips::psg::Psg;
+use chips::z80::{Bus, Cycles, Z80};
+
+pub mod tape;
+pub use tape::Tape;
+
+pub const CPU_HZ: u32 = 4_000_000;
+/// 프레임당 T-state
+const FRAME_T: u64 = 66817;
+const LINES: u64 = 262;
+/// FSYNC(IRQ)가 걸리는 줄
+const FSYNC_LINE: u64 = 216;
+
+/// CPU 밖의 것 (메모리·포트)
+pub struct Hw {
+    pub ram: [u8; 65536],
+    pub rom: [u8; 32768],
+    pub vram: [u8; 8192],
+    /// 읽기가 ROM (리셋 직후). 포트 A000 접근마다 뒤집힘
+    pub ipl: bool,
+    pub gmode: u8,
+    psg_sel: u8,
+    psg_reg: [u8; 16],
+    pub psg: Psg,
+    /// 키보드 라인 (눌림 = 0)
+    pub kbd: [u8; 10],
+    /// 조이스틱 (눌림 = 1): 버튼1·오른쪽·왼쪽·위·아래·버튼2
+    pub joy: u8,
+    cass_out: u8,
+    pub tape: Tape,
+    /// 지금 명령이 시작한 시각 (장치 접근의 시각)
+    now: Cycles,
+}
+
+impl Bus for Hw {
+    #[inline]
+    fn read(&mut self, a: u16) -> u8 {
+        if self.ipl { self.rom[usize::from(a & 0x7FFF)] } else { self.ram[usize::from(a)] }
+    }
+    #[inline]
+    fn write(&mut self, a: u16, v: u8) {
+        self.ram[usize::from(a)] = v;
+    }
+    fn input(&mut self, p: u16) -> u8 {
+        match p & 0xE000 {
+            0x0000 => self.vram[usize::from(p & 0x1FFF)],
+            0x2000 => self.gmode,
+            0x4000 => self.psg_in(p),
+            0x8000 => {
+                let l = usize::from(p & 0x0F);
+                if l <= 9 { self.kbd[l] } else { 0xFF }
+            }
+            0xA000 => {
+                self.ipl = !self.ipl;
+                0xFF
+            }
+            _ => 0xFF,
+        }
+    }
+    fn output(&mut self, p: u16, v: u8) {
+        match p & 0xE000 {
+            0x0000 => self.vram[usize::from(p & 0x1FFF)] = v,
+            0x2000 => self.gmode = v,
+            0x4000 => self.psg_out(p, v),
+            0x6000 => self.cass_out(v),
+            0xA000 => self.ipl = !self.ipl,
+            _ => {}
+        }
+    }
+    #[inline]
+    fn begin(&mut self, cycles: Cycles, _sp: u16) -> Option<(bool, u8)> {
+        self.now = cycles;
+        None
+    }
+}
+
+impl Hw {
+    fn psg_in(&self, p: u16) -> u8 {
+        if p & 1 == 0 {
+            return 0xFF;
+        }
+        if self.psg_sel == 14 {
+            let mut v = 0x3Fu8;
+            if self.tape.input {
+                v |= 0x80;
+            }
+            if !self.tape.motor {
+                v |= 0x40;
+            }
+            return v & !(self.joy & 0x3F);
+        }
+        self.psg_reg[usize::from(self.psg_sel & 15)]
+    }
+
+    fn psg_out(&mut self, p: u16, v: u8) {
+        if p & 1 == 0 {
+            self.psg_sel = v & 15;
+            return;
+        }
+        let r = self.psg_sel & 15;
+        self.psg_reg[usize::from(r)] = v;
+        if r < 14 {
+            // 14·15 = 입출력 포트(카세트·조이스틱·프린터), 소리 아님
+            self.psg.sync(self.now);
+            self.psg.write(self.psg_sel, v);
+        }
+    }
+
+    /// 6000: bit0 카세트 출력, bit1 모터(하강 에지마다 토글)
+    fn cass_out(&mut self, v: u8) {
+        if self.cass_out & 0x02 != 0 && v & 0x02 == 0 {
+            self.tape.motor = !self.tape.motor;
+            if !self.tape.motor {
+                self.monitor(false);
+                self.tape.monitor_on = false;
+            }
+        }
+        if (v ^ self.cass_out) & 0x01 != 0 {
+            let level = v & 1 != 0;
+            if self.tape.motor {
+                self.monitor(level);
+            }
+            self.tape.record_edge(level, self.now);
+        }
+        self.cass_out = v;
+    }
+
+    /// 카세트 신호를 소리로
+    fn monitor(&mut self, level: bool) {
+        self.psg.sync(self.now);
+        self.psg.click = level;
+    }
+}
+
+pub struct Spc1000 {
+    pub cpu: Z80,
+    pub hw: Hw,
+    pub frame_count: u64,
+    line: u64,
+    line_budget: u64,
+}
+
+impl Spc1000 {
+    /// 큰 배열을 품으므로 앱은 이 크기의 메모리를 잡아 [`Spc1000::init_in`] 으로 만든다
+    pub fn init_in(slot: &mut core::mem::MaybeUninit<Self>) -> &mut Self {
+        let p = slot.as_mut_ptr();
+        // SAFETY: 모든 칸은 0 이 올바른 값이거나(배열·정수·bool) 바로 아래에서 다시 만든다(cpu·psg·tape).
+        let s = unsafe {
+            core::ptr::write_bytes(p.cast::<u8>(), 0, core::mem::size_of::<Self>());
+            core::ptr::addr_of_mut!((*p).cpu).write(Z80::new());
+            core::ptr::addr_of_mut!((*p).hw.psg).write(Psg::new());
+            core::ptr::addr_of_mut!((*p).hw.tape).write(Tape::new());
+            &mut *p
+        };
+        s.cpu.cycles = 0;
+        s.reset();
+        s
+    }
+
+    pub fn load_rom(&mut self, d: &[u8]) -> bool {
+        if d.len() != self.hw.rom.len() {
+            return false;
+        }
+        self.hw.rom.copy_from_slice(d);
+        true
+    }
+
+    pub fn reset(&mut self) {
+        let h = &mut self.hw;
+        h.ram.fill(0);
+        h.vram.fill(0);
+        h.ipl = true;
+        h.gmode = 0;
+        h.psg_sel = 0;
+        h.psg_reg = [0; 16];
+        h.kbd = [0xFF; 10];
+        h.cass_out = 0;
+        h.psg.click = false;
+        h.tape.stop();
+        self.frame_count = 0;
+        self.line = 0;
+        self.line_budget = 0;
+        self.cpu.reset();
+        self.cpu.int_hold = true;
+        self.cpu.int_vec = 0xFF;
+        h.psg.reset(self.cpu.cycles);
+        h.psg.set_clock(CPU_HZ);
+    }
+
+    pub fn key(&mut self, line: usize, bit: u32, down: bool) {
+        if line > 9 || bit > 7 {
+            return;
+        }
+        if down {
+            self.hw.kbd[line] &= !(1 << bit);
+        } else {
+            self.hw.kbd[line] |= 1 << bit;
+        }
+    }
+
+    /// 명령 1개 + 장치 진행
+    pub fn step(&mut self) {
+        let c = u64::from(self.cpu.step(&mut self.hw));
+        self.line_budget += c;
+        loop {
+            let need = FRAME_T * (self.line + 1) / LINES - FRAME_T * self.line / LINES;
+            if self.line_budget < need {
+                break;
+            }
+            self.line_budget -= need;
+            self.line += 1;
+            if self.line == FSYNC_LINE {
+                self.cpu.int_line = true;
+            }
+            if self.line >= LINES {
+                self.line = 0;
+                self.frame_count += 1;
+            }
+        }
+        if self.hw.tape.advance(c as i64) {
+            let level = self.hw.tape.input;
+            self.hw.now = self.cpu.cycles;
+            self.hw.monitor(level);
+        }
+    }
+
+    /// 한 프레임. 끝에서 소리를 프레임 끝까지 만들고, 표본은 `hw.psg.buf[..hw.psg.buf_n]`
+    pub fn run_frame(&mut self) {
+        self.hw.psg.buf_n = 0;
+        let target = self.frame_count + 1;
+        while self.frame_count < target {
+            self.step();
+        }
+        self.hw.psg.sync(self.cpu.cycles);
+    }
+}

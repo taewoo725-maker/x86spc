@@ -1,0 +1,92 @@
+//! PC 키(위치 기준) → SPC-1000 키 행렬. 표는 C 판 `kernel/keymap.c` `spc_layout` 그대로 (PS/2 세트 1, E0 키는 |80h).
+
+const MAP: &[(u8, u8, u8)] = &[
+    (0x02, 1, 7), (0x03, 2, 7), (0x04, 3, 7), (0x05, 4, 7), (0x06, 5, 7), (0x07, 6, 7), (0x08, 7, 7), (0x09, 8, 7), (0x0A, 9, 7), (0x0B, 9, 3),
+    (0x0C, 9, 2), (0x0D, 1, 0),
+    (0x10, 1, 6), (0x11, 2, 6), (0x12, 3, 6), (0x13, 4, 6), (0x14, 5, 6), (0x15, 6, 6), (0x16, 7, 6), (0x17, 8, 6), (0x18, 9, 6), (0x19, 7, 3),
+    (0x1A, 6, 2), (0x1B, 3, 3),
+    (0x1E, 1, 5), (0x1F, 2, 5), (0x20, 3, 5), (0x21, 4, 5), (0x22, 5, 5), (0x23, 6, 5), (0x24, 7, 5), (0x25, 8, 5), (0x26, 9, 5),
+    (0x27, 9, 4), (0x28, 8, 3), (0x2B, 5, 3),
+    (0x2C, 2, 2), (0x2D, 6, 3), (0x2E, 1, 4), (0x2F, 2, 4), (0x30, 3, 4), (0x31, 4, 4), (0x32, 5, 4),
+    (0x33, 6, 4), (0x34, 7, 4), (0x35, 8, 4),
+    (0x39, 1, 2), (0x1C, 1, 3), (0x9C, 1, 3), (0x0E, 3, 0), (0x01, 3, 2),
+    (0xCB, 5, 2), (0xCD, 4, 2), (0xC8, 7, 2), (0xD0, 8, 2),
+    (0x3B, 5, 1), (0x3C, 6, 1), (0x3D, 7, 1), (0x3E, 8, 1), (0x3F, 9, 1),
+    (0x29, 4, 3), (0x1D, 0, 2), (0x9D, 0, 2), (0x38, 0, 6), (0x46, 0, 4), (0xCF, 9, 0),
+    (0x2A, 0, 1), (0x36, 0, 1),
+];
+
+pub const F11: u8 = 0x57;
+pub const F12: u8 = 0x58;
+
+/// HID 키 번호(부트 보고) → 세트 1 코드 (0 = 없음)
+fn hid_to_set1(u: u8) -> u8 {
+    const LETTERS: [u8; 26] = [0x1E, 0x30, 0x2E, 0x20, 0x12, 0x21, 0x22, 0x23, 0x17, 0x24, 0x25, 0x26, 0x32, 0x31, 0x18, 0x19, 0x10, 0x13, 0x1F, 0x14, 0x16, 0x2F, 0x11, 0x2D, 0x15, 0x2C];
+    match u {
+        0x04..=0x1D => LETTERS[usize::from(u - 0x04)],
+        0x1E..=0x27 => u - 0x1E + 0x02,
+        0x28 => 0x1C,
+        0x29 => 0x01,
+        0x2A => 0x0E,
+        0x2C => 0x39,
+        0x2D => 0x0C,
+        0x2E => 0x0D,
+        0x2F => 0x1A,
+        0x30 => 0x1B,
+        0x31 => 0x2B,
+        0x33 => 0x27,
+        0x34 => 0x28,
+        0x35 => 0x29,
+        0x36..=0x38 => u - 0x36 + 0x33,
+        0x3A..=0x43 => u - 0x3A + 0x3B,
+        0x44 => F11,
+        0x45 => F12,
+        0x47 => 0x46,
+        0x4D => 0xCF,
+        0x4F => 0xCD,
+        0x50 => 0xCB,
+        0x51 => 0xD0,
+        0x52 => 0xC8,
+        0x58 => 0x9C,
+        _ => 0,
+    }
+}
+
+/// 키 행렬 (눌림 = 0)
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Matrix(pub [u8; 10]);
+
+impl Matrix {
+    pub const NONE: Self = Self([0xFF; 10]);
+    pub fn set(&mut self, code: u8, down: bool) {
+        for &(sc, row, bit) in MAP {
+            if sc == code {
+                if down {
+                    self.0[usize::from(row)] &= !(1 << bit);
+                } else {
+                    self.0[usize::from(row)] |= 1 << bit;
+                }
+            }
+        }
+    }
+}
+
+/// HID 부트 보고 하나를 행렬로. F11·F12 가 눌렸으면 그 코드를 함께 돌려줌
+pub fn hid_report(r: &[u8; 8]) -> (Matrix, u8) {
+    let mut m = Matrix::NONE;
+    let mut special = 0;
+    for (bit, code) in [0x1D, 0x2A, 0x38, 0, 0x9D, 0x36, 0xB8, 0].into_iter().enumerate() {
+        if r[0] & (1 << bit) != 0 && code != 0 {
+            m.set(code, true);
+        }
+    }
+    for &u in &r[2..] {
+        let c = hid_to_set1(u);
+        if c == F11 || c == F12 {
+            special = c;
+        } else if c != 0 {
+            m.set(c, true);
+        }
+    }
+    (m, special)
+}

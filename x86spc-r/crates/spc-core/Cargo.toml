@@ -1,0 +1,9 @@
+[package]
+name = "spc-core"
+description = "SPC 계열 기계 (지금은 SPC-1000)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+chips = { path = "../chips" }

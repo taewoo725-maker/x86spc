@@ -10,6 +10,10 @@ mod bootlog;
 mod bootvol;
 #[cfg(target_os = "uefi")]
 mod drvboot;
+#[cfg(target_os = "uefi")]
+mod keys;
+#[cfg(target_os = "uefi")]
+mod spc;
 
 #[cfg(not(target_os = "uefi"))]
 fn main() {}
@@ -25,6 +29,7 @@ mod app {
     use crate::bootlog::{self, say};
     use crate::bootvol::BootVol;
     use crate::drvboot;
+    use crate::{keys, spc};
 
     const STACK: usize = 8 << 20;
     static POOL: rt_sched::Pool = rt_sched::Pool::new();
@@ -48,7 +53,7 @@ mod app {
         let t = unsafe { hal::uefi::init_with_image(st, image) };
         hal::uefi::watchdog_off(&t);
         hal::uefi::clear_screen(&t);
-        say(&t, format_args!("X86SPC (Rust) {} - stage 1", env!("CARGO_PKG_VERSION")));
+        say(&t, format_args!("X86SPC (Rust) {} - stage 2", env!("CARGO_PKG_VERSION")));
         let (tsc_hz, _) = hal::uefi::tsc_calibrate(&t);
         say(&t, format_args!("tsc {} MHz", tsc_hz / 1_000_000));
         let Some(stack) = hal::uefi::alloc_pages(&t, STACK, false) else {
@@ -80,6 +85,8 @@ mod app {
             }
             Err(_) => say(t, format_args!("driver blocks: no boot volume")),
         }
+        // ROM·테이프도 USB 를 넘겨받기 전에 읽는다
+        let files = BootVolume::open(t).ok().and_then(|v| spc::read_files(t, &v));
         match hal::uefi::gop::Gop::locate(t) {
             Some(g) => {
                 let m = g.now();
@@ -116,50 +123,19 @@ mod app {
         }
         let pool = rt_sched::uefi::start(t, &POOL, rt_sched::uefi::StartConfig { reserve: usize::from(usbio.is_some()), ..Default::default() });
         say(t, format_args!("workers: {} (cores {})", pool.workers, pool.cpus_enabled));
-        // 기계 만들기는 2단계 (spc-core)
         let mut audio = open_sound(t);
-        beep(t, &mut audio);
-        say(t, format_args!("ready. keys are shown below; B = beep, Esc = power off"));
-
-        let mut last = [0u8; 8];
-        loop {
-            let mut beep_now = false;
-            let mut quit = false;
-            if let Some(st) = usbio.as_mut() {
-                while let Some(r) = st.poll_key_report() {
-                    if r != last {
-                        last = r;
-                        say(t, format_args!("usb key: mod {:02X} keys {:02X} {:02X} {:02X}", r[0], r[2], r[3], r[4]));
-                        quit |= r[2..].contains(&0x29);
-                        beep_now |= r[2..].contains(&0x05);
+        let mut input = Input { usb: usbio.as_mut(), ps2, fw_usb, usb_keys: keys::Matrix::NONE, ps2_keys: keys::Matrix::NONE, queue: [[0; 8]; 32], head: 0, len: 0, hold: 0, e0: false };
+        match files.as_ref() {
+            Some(f) => audio = spc::run(t, tsc_hz, f, audio, &mut input),
+            None => {
+                say(t, format_args!("press F12 to power off"));
+                loop {
+                    if spc::Host::poll(&mut input, t, 0).1 == keys::F12 {
+                        break;
                     }
+                    hal::uefi::stall(t, 1000);
                 }
-                drvboot::tick(st);
-                drvboot::usb_sound_tick(st);
             }
-            if ps2 {
-                hal::uefi::ps2::poll(t, |c| {
-                    say(t, format_args!("ps2 key: {c:02X}"));
-                    quit |= c == 0x01;
-                    beep_now |= c == 0x30;
-                });
-            }
-            if fw_usb > 0 {
-                hal::uefi::usbkbd::poll(t, |i, r| {
-                    say(t, format_args!("fw usb key {i}: keys {:02X} {:02X}", r[2], r[3]));
-                    quit |= r[2..].contains(&0x29);
-                    beep_now |= r[2..].contains(&0x05);
-                });
-            }
-            drvboot::touch_tick();
-            drvboot::board_tick();
-            if beep_now {
-                beep(t, &mut audio);
-            }
-            if quit {
-                break;
-            }
-            hal::uefi::stall(t, 1000);
         }
         if let Some(a) = audio.as_mut() {
             a.shutdown(t);
@@ -195,15 +171,73 @@ mod app {
         }
     }
 
-    /// 0.3 초 삑 (약 750 Hz 네모파)
-    fn beep(t: &BspToken, audio: &mut Option<hal::hda::Hda>) {
-        let Some(h) = audio.as_mut() else { return };
-        for (i, s) in h.ring().iter_mut().enumerate() {
-            *s = if (i / 2 / 32) % 2 == 0 { 3000 } else { -3000 };
+    /// 키 입력: USB(넘겨받은 것·펌웨어)는 HID 보고를 줄 세워 3 프레임씩 유지(짧게 친 키도 ROM 이 읽게), PS/2 는 세트 1 그대로
+    struct Input<'a> {
+        usb: Option<&'a mut io_boot::Storage>,
+        ps2: bool,
+        fw_usb: usize,
+        usb_keys: keys::Matrix,
+        ps2_keys: keys::Matrix,
+        queue: [[u8; 8]; 32],
+        head: usize,
+        len: usize,
+        hold: u32,
+        e0: bool,
+    }
+
+    impl spc::Host for Input<'_> {
+        fn poll(&mut self, t: &BspToken, _frame: u64) -> (keys::Matrix, u8) {
+            let mut special = 0;
+            let (queue, head, len) = (&mut self.queue, self.head, &mut self.len);
+            let mut push = |r: [u8; 8]| {
+                if *len < queue.len() {
+                    queue[(head + *len) % queue.len()] = r;
+                    *len += 1;
+                }
+            };
+            if let Some(st) = self.usb.as_deref_mut() {
+                while let Some(r) = st.poll_key_report() {
+                    push(r);
+                }
+                drvboot::tick(st);
+                drvboot::usb_sound_tick(st);
+            }
+            if self.fw_usb > 0 {
+                hal::uefi::usbkbd::poll(t, |_, r| push(*r));
+            }
+            if self.hold > 0 {
+                self.hold -= 1;
+            } else if self.len > 0 {
+                let (m, sp) = keys::hid_report(&self.queue[self.head]);
+                self.head = (self.head + 1) % self.queue.len();
+                self.len -= 1;
+                self.usb_keys = m;
+                special = sp;
+                self.hold = 2;
+            }
+            if self.ps2 {
+                let (e0, m) = (&mut self.e0, &mut self.ps2_keys);
+                hal::uefi::ps2::poll(t, |c| {
+                    if c == 0xE0 {
+                        *e0 = true;
+                        return;
+                    }
+                    let code = (c & 0x7F) | if *e0 { 0x80 } else { 0 };
+                    *e0 = false;
+                    let down = c & 0x80 == 0;
+                    if down && (code == keys::F11 || code == keys::F12) {
+                        special = code;
+                    }
+                    m.set(code, down);
+                });
+            }
+            drvboot::touch_tick();
+            drvboot::board_tick();
+            let mut both = self.usb_keys;
+            for (a, b) in both.0.iter_mut().zip(self.ps2_keys.0) {
+                *a &= b;
+            }
+            (both, special)
         }
-        h.flush(0, hal::hda::RING_FRAMES);
-        hal::uefi::stall(t, 300_000);
-        h.ring().fill(0);
-        h.flush(0, hal::hda::RING_FRAMES);
     }
 }
