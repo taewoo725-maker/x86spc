@@ -1,0 +1,28 @@
+# made in Kim.T.W.
+# X86SPC Rust 판 — 플랫폼 층은 NEWmsx 1.0.2 (cb9bdfa7) 에서 복사 (docs/14_X86SPC_R_기획안.md)
+[workspace]
+resolver = "3"
+members = ["crates/*", "drivers/*"]
+default-members = [
+    "crates/hal",
+    "crates/rt-sched",
+    "crates/drvabi",
+    "crates/drvmgr",
+    "crates/usb-host",
+    "crates/io-usb",
+    "crates/fs",
+    "crates/io-svc",
+]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+lto = true
+codegen-units = 1

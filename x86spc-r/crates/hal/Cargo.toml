@@ -1,0 +1,20 @@
+# made in Kim.T.W. 수정일 : 2026-12-19
+[package]
+name = "hal"
+description = "L1: CPU, paging, timer, AP wake, firmware boundary (only layer allowed to touch UEFI)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+# 시험판 전용 진단(기억속에규칙 4장): 부팅 볼륨 쓰기·UEFI 변수(`uefi::diag`)·TSC 보정 근거(`tsc_report`)·캐시 진단(`cache_diag`)·
+# VT-d 다시 읽기(`vtd::report`)·HDA 초기화 진단 줄(`hda::diag_dump`). 없으면(제품판) 진단 줄을 만들지도, 진단용 레지스터를 읽지도 않는다.
+diag = []
+
+[dependencies]
+drvabi = { path = "../drvabi" }
+
+[dev-dependencies]
+# 호스트 시험: 소리 블록(ALC298_v1)을 진짜 블록 코드·진짜 호스트 다리(drvmgr::sound)로 거쳐 71 개 verb 기록과 견준다
+drvmgr = { path = "../drvmgr" }
+drv-sound-alc298-v1 = { path = "../../drivers/sound_alc298_v1" }

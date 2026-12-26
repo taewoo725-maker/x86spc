@@ -1,0 +1,39 @@
+# made in Kim.T.W. 수정일 : 2026-12-19
+# QEMU 시험 블록 QEMUTESTSND (소리 종류) — QEMU 의 `intel-hda` + `hda-duplex` 코덱 (벤더 1AF4) 을 맡아 소리 블록 연결(찾기·올리기·갈고리·내장 표로 돌아가기·멈춤 건너뛰기)을
+# UEFI 실제 길에서 시험하려는 가짜 소리 블록. 파일마다 동작이 다르다 (빌드: tools\qemu_drv\build_qemutest_sound.ps1 → QEMUTESTSND_v<N>.DRV):
+#   v1 됨(코덱에 verb 를 보내 확인) · v2 init 실패(-5 → 같은 부팅에서 내장 표) · v3 init 에서 영영 멈춤 (감시 타이머·시도 중 표시)
+# 제품 USB·릴리스에는 넣지 않는다 (시험 전용).
+[package]
+name = "drv-qemutest-sound-v1"
+description = "QEMU test driver block QEMUTESTSND (SOUND class): serves QEMU's hda-duplex codec (vendor 1AF4) so the X86MSX sound-block wiring can be tested on the real UEFI path without real hardware."
+version = "1.0.0"
+edition.workspace = true
+license.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "QEMUTESTSND_v1"
+path = "src/bin/v1.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "QEMUTESTSND_v2"
+path = "src/bin/v2.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "QEMUTESTSND_v3"
+path = "src/bin/v3.rs"
+test = false
+bench = false
+
+[features]
+# build_drv 와 같은 빌드 줄을 쓰려고 둔 자리
+diag = []
+
+[dependencies]
+drvabi = { path = "../../crates/drvabi" }

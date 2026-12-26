@@ -1,0 +1,10 @@
+README.TXT|10
+Long File Name Test.txt|13
+한글 파일.txt|21
+ROMS/KONAMI/GAME.ROM|300000
+ROMS/KONAMI/small.rom|700
+EMPTY.TXT|0
+gap1.bin|5000
+gap3.bin|5000
+gap5.bin|5000
+FRAG.BIN|200000

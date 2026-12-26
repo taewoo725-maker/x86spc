@@ -1,0 +1,15 @@
+# made in Kim.T.W. 수정일 : 2026-12-19
+[package]
+name = "drvmgr"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+drvabi = { path = "../drvabi" }
+
+[dev-dependencies]
+# USB 오디오 블록 시험: 진짜 블록 코드(+서술자 시험 자료)와 내장 해석(usb-host)·호스트 연결(io-usb)을 견준다
+drv-usbaudio-v1 = { path = "../../drivers/usbaudio_v1", features = ["fixtures"] }
+usb-host = { path = "../usb-host" }
+io-usb = { path = "../io-usb" }

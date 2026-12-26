@@ -1,0 +1,18 @@
+# made in Kim.T.W. 수정일 : 2026-12-12
+[package]
+name = "rt-sched"
+description = "L2: multitasking runtime (RT1). Host backend = std threads for tests, UEFI backend = AP cores"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+# 호스트(PC) 구현: std 스레드로 일꾼을 띄운다. 시험·개발용.
+host = []
+# 시험판 전용 진단: 코어 간 TSC 편차·IA32_TSC_ADJUST 를 일꾼 띄울 때 모은다(`StartInfo::tsc_*`). 제품판에는 없음.
+diag = ["hal/diag"]
+
+[dependencies]
+hal = { path = "../hal" }
+
+[dev-dependencies]
