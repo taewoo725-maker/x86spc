@@ -31,6 +31,11 @@ impl Tms9918 {
         self.fb.fill(0);
     }
 
+    pub fn state(&mut self, v: &mut dyn crate::state::Visit) {
+        crate::items!(v; self.vram, self.reg, self.status, self.addr, self.latch, self.latch_full, self.read_buf, self.fb);
+        self.addr &= 0x3FFF;
+    }
+
     fn inc(&mut self) {
         self.addr = (self.addr + 1) & 0x3FFF;
     }

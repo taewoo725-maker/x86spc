@@ -3,7 +3,7 @@
 use hal::BspToken;
 use spc_core::Spc1000;
 
-use crate::bootlog::say;
+use crate::bootlog::serial;
 use crate::usbfs::Fs;
 
 const TAPE_CAP: usize = 4 << 20;
@@ -81,6 +81,9 @@ pub struct Media {
     pending: [bool; 2],
     quiet: [u32; 2],
     folder: Path,
+    /// 테이프·디스크를 마지막에 고른 폴더 (설정에 저장)
+    pub tape_dir: crate::settings::Text,
+    pub disk_dir: crate::settings::Text,
     items: [Item; MAX_ENTRIES],
     order: [u16; MAX_ENTRIES],
     n: usize,
@@ -129,7 +132,7 @@ impl Media {
         self.tape_len = n;
         self.tape_name = p;
         self.rewind(spc);
-        say(t, format_args!("tape: {} ({n} bytes)", p.name()));
+        serial(format_args!("tape: {} ({n} bytes)", p.name()));
         true
     }
 
@@ -159,9 +162,9 @@ impl Media {
         if ok {
             self.disk_path[d] = p;
             self.disk_d88[d] = d88;
-            say(t, format_args!("disk {}: {} ({n} bytes)", ['A', 'B'][d], p.name()));
+            serial(format_args!("disk {}: {} ({n} bytes)", ['A', 'B'][d], p.name()));
         } else {
-            say(t, format_args!("disk image not recognised: {}", p.name()));
+            serial(format_args!("disk image not recognised: {}", p.name()));
         }
         ok
     }
@@ -186,7 +189,7 @@ impl Media {
         }
         if let Some(data) = drive.data.as_deref() {
             let ok = fs.overwrite(t, st, self.disk_path[d].as_str(), data);
-            say(t, format_args!("disk {} save {}: {}", ['A', 'B'][d], if ok { "ok" } else { "FAILED" }, self.disk_path[d].name()));
+            serial(format_args!("disk {} save {}: {}", ['A', 'B'][d], if ok { "ok" } else { "FAILED" }, self.disk_path[d].name()));
         }
     }
 
@@ -228,7 +231,7 @@ impl Media {
         st.tape_busy = spc.hw.tape.motor;
         let motor = spc.hw.fdd.as_deref().is_some_and(|f| f.card.motor);
         st.disk_busy = [motor, motor];
-        st.shortcuts = &[(ui::Action::Reset, "F11"), (ui::Action::PowerOff, "F12")];
+        st.shortcuts = &[(ui::Action::StateSave, "F8"), (ui::Action::StateLoad, "F9"), (ui::Action::Reset, "F11"), (ui::Action::PowerOff, "F12")];
         st.disabled = match (fdd, self.tape_len > 0, disk(0).is_some(), disk(1).is_some()) {
             (false, _, _, _) => &[ui::Action::DiskInsert(0), ui::Action::DiskInsert(1), ui::Action::DiskEject(0), ui::Action::DiskEject(1)],
             (true, false, false, false) => &[ui::Action::TapeRewind, ui::Action::TapeEject, ui::Action::DiskEject(0), ui::Action::DiskEject(1)],
@@ -248,6 +251,11 @@ impl Media {
 
     /// 파일 고르기를 열 때: 마지막 폴더(없어졌으면 루트)를 읽음
     pub fn open_folder(&mut self, t: &BspToken, fs: &mut Fs, mut st: Option<&mut io_boot::Storage>, kind: Kind) {
+        let last = match kind {
+            Kind::Tape => self.tape_dir,
+            Kind::Disk(_) => self.disk_dir,
+        };
+        self.folder = Path::join("", last.as_str()).unwrap_or(Path::EMPTY);
         if !self.read_folder(t, fs, st.as_deref_mut(), kind) {
             self.folder = Path::EMPTY;
             self.read_folder(t, fs, st, kind);
@@ -303,6 +311,11 @@ impl Media {
                 self.read_folder(t, fs, st, kind);
             }
             ui::PickEvent::Choose(i) => {
+                let dir = crate::settings::Text::from_str(self.folder.as_str());
+                match kind {
+                    Kind::Tape => self.tape_dir = dir,
+                    Kind::Disk(_) => self.disk_dir = dir,
+                }
                 if let Some(p) = child(self, i) {
                     match kind {
                         Kind::Tape => {

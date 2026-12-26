@@ -147,4 +147,34 @@ impl Fs {
         }
         true
     }
+
+    /// 새 파일(또는 덮어쓰기)을 통째로. 64 KiB 를 넘으면 모음 버퍼에 나눠 담고 한 번에 저장 (끊겨도 옛것 또는 새것)
+    pub fn save(&mut self, t: &BspToken, st: Option<&mut io_boot::Storage>, path: &str, data: &[u8]) -> bool {
+        io_boot::allow_writes();
+        let Some(st) = st else {
+            let Some(v) = hal::uefi::file::boot_device_handle(t).and_then(|h| hal::uefi::sfs::Vol::open(t, h)) else { return false };
+            return v.write_file(path, data, true).is_ok();
+        };
+        let mut pb = [0u8; io_svc::PATH_MAX];
+        let Some(p) = svc_path(path, &mut pb) else { return false };
+        if let Some((dir, _)) = p.rsplit_once('/') {
+            let _ = self.call(st, |c, tag| c.mkdir(tag, dir).is_ok());
+        }
+        if data.len() <= CH {
+            return self.call(st, |c, tag| c.save(tag, p, data).is_ok()).is_some_and(|d| d.status == status::OK);
+        }
+        let mut at = 0;
+        while at < data.len() {
+            let n = (data.len() - at).min(CH);
+            let Some(d) = self.call(st, |c, tag| c.append(tag, at as u64, &data[at..at + n]).is_ok()) else { return false };
+            if d.status == status::BUSY {
+                continue;
+            }
+            if d.status != status::OK {
+                return false;
+            }
+            at += n;
+        }
+        self.call(st, |c, tag| c.commit(tag, p, data.len() as u64).is_ok()).is_some_and(|d| d.status == status::OK)
+    }
 }

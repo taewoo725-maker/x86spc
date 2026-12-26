@@ -254,6 +254,63 @@ impl Spc1000 {
         }
     }
 
+    /// 상태 파일 크기 (지금 꽂힌 장치 기준)
+    pub fn state_size(&mut self) -> usize {
+        let mut c = Counter(0);
+        self.visit(&mut c);
+        16 + c.0
+    }
+
+    /// `out`(≥ [`Spc1000::state_size`])에 상태를 씀. 쓴 바이트 수
+    pub fn save_state(&mut self, out: &mut [u8]) -> Option<usize> {
+        let size = self.state_size();
+        let out = out.get_mut(..size)?;
+        out[..8].copy_from_slice(STATE_MAGIC);
+        out[8..12].copy_from_slice(&chips::state::VERSION.to_le_bytes());
+        out[12..16].copy_from_slice(&self.state_flags().to_le_bytes());
+        let mut w = Writer { b: &mut out[16..], at: 0 };
+        self.visit(&mut w);
+        Some(size)
+    }
+
+    fn state_flags(&self) -> u32 {
+        u32::from(self.hw.fdd.is_some()) | u32::from(self.hw.vdp.is_some()) << 1
+    }
+
+    /// 상태 파일에 VDP-UNIT 이 꽂혀 있었는가 (머리가 틀리면 `None`)
+    pub fn state_has_vdp(data: &[u8]) -> Option<bool> {
+        if data.len() < 16 || &data[..8] != STATE_MAGIC || data[8..12] != chips::state::VERSION.to_le_bytes() {
+            return None;
+        }
+        Some(data[12] & 2 != 0)
+    }
+
+    /// 판·장치·크기가 모두 맞을 때만 불러온다 (아니면 아무것도 바꾸지 않음)
+    pub fn load_state(&mut self, data: &[u8]) -> bool {
+        if Self::state_has_vdp(data).is_none() || data[12..16] != self.state_flags().to_le_bytes() || data.len() != self.state_size() {
+            return false;
+        }
+        let mut r = Reader { b: &data[16..], at: 0 };
+        self.visit(&mut r);
+        true
+    }
+
+    fn visit(&mut self, v: &mut dyn chips::state::Visit) {
+        self.cpu.state(v);
+        let h = &mut self.hw;
+        chips::items!(v; h.ram, h.vram, h.ipl, h.gmode, h.psg_sel, h.psg_reg, h.cass_out, h.now, self.frame_count, self.line, self.line_budget);
+        h.psg.state(v);
+        h.tape.state(v);
+        if let Some(f) = h.fdd.as_deref_mut() {
+            f.state(v);
+        }
+        if let Some(d) = h.vdp.as_deref_mut() {
+            d.state(v);
+        }
+        self.line = self.line.min(LINES - 1);
+        h.psg_sel &= 15;
+    }
+
     /// 명령 1개 + 장치 진행
     pub fn step(&mut self) {
         let c = u64::from(self.cpu.step(&mut self.hw));
@@ -298,5 +355,34 @@ impl Spc1000 {
             self.step();
         }
         self.hw.psg.sync(self.cpu.cycles);
+    }
+}
+
+const STATE_MAGIC: &[u8; 8] = b"X86SPCST";
+
+struct Counter(usize);
+impl chips::state::Visit for Counter {
+    fn bytes(&mut self, b: &mut [u8]) {
+        self.0 += b.len();
+    }
+}
+struct Writer<'a> {
+    b: &'a mut [u8],
+    at: usize,
+}
+impl chips::state::Visit for Writer<'_> {
+    fn bytes(&mut self, b: &mut [u8]) {
+        self.b[self.at..self.at + b.len()].copy_from_slice(b);
+        self.at += b.len();
+    }
+}
+struct Reader<'a> {
+    b: &'a [u8],
+    at: usize,
+}
+impl chips::state::Visit for Reader<'_> {
+    fn bytes(&mut self, b: &mut [u8]) {
+        b.copy_from_slice(&self.b[self.at..self.at + b.len()]);
+        self.at += b.len();
     }
 }

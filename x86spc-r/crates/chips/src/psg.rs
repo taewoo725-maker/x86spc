@@ -73,6 +73,11 @@ impl Psg {
         self.next_sample_fp = now << 16;
     }
 
+    pub fn state(&mut self, v: &mut dyn crate::state::Visit) {
+        crate::items!(v; self.reg, self.tone_cnt, self.tone_out, self.noise_cnt, self.lfsr, self.noise_out, self.env_cnt, self.env_step,
+            self.env_attack, self.env_hold, self.env_alt, self.env_holding, self.click, self.next_tick, self.next_sample_fp, self.sample_fp, self.acc, self.acc_n);
+    }
+
     /// CPU 클럭(Hz) — `reset` 뒤에 부른다
     pub fn set_clock(&mut self, cpu_hz: u32) {
         self.sample_fp = u64::from(cpu_hz) * 65536 / RATE;

@@ -21,7 +21,7 @@ KEYS = {"1": (1, 7), "2": (2, 7), "3": (3, 7), "4": (4, 7), "5": (5, 7), "6": (6
 
 class Sc:
     def __init__(self):
-        self.ev, self.f, self.joys, self.extra = [], 0, [], []
+        self.ev, self.f, self.joys, self.extra, self.reload = [], 0, [], [], []
     def key(self, line, bit, frames=6):
         self.ev.append((self.f, line, bit, 1)); self.f += frames
         self.ev.append((self.f, line, bit, 0)); self.f += frames
@@ -72,6 +72,13 @@ def scenarios():
             s.f = f; s.key(1, 7, 20); s.key(1, 2, 20)
             s.joys += [(f + 100, 1), (f + 160, 4), (f + 220, 8), (f + 280, 0)]
         yield "vdp " + name, vdp_tape(name), s, total
+        if name == "frogger":                          # 상태 저장 → 새 기계에 불러오기 (테이프 읽는 중·게임 중)
+            s.reload = [1234, 30000, 64001, 80000]
+            yield "vdp " + name + " + 상태 저장", vdp_tape(name), s, total
+    s = Sc(); s.key(1, 4, 60)
+    s.extra = [("fdd", fddrom), ("disk", test_disk())]
+    s.reload = [65, 100, 150, 2000]
+    yield "disk fddtest + 상태 저장", None, s, 3000
     s = Sc(); s.boot_basic()
     s.type('10 PRINT 12345\nRUN\n'); s.wait(60)
     s.type('PLAY "CDEFGAB"\n'); s.wait(300)
@@ -93,13 +100,17 @@ rbin = os.path.join(ROOT, "target", "release", "examples", "golden.exe")
 rom = os.path.join(CSRC, "machines", "SPC-1000", "spcall.rom")
 font = os.path.join(CSRC, "machines", "SPC-1000", "MC6847.ROM")
 bad = 0
+only = sys.argv[1] if len(sys.argv) > 1 else ""
 for name, tape, sc, end in scenarios():
+    if only not in name:
+        continue
     res = []
     for conv, cmd in ((wsl, ["wsl.exe", cbin]), (os.path.abspath, [rbin])):
         lines = [f"rom {conv(rom)}", f"font {conv(font)}"]
         if tape:
             lines.append(f"tape {conv(tape)}")
         lines += [k if v is None else f"{k} {conv(v)}" for k, v in sc.extra]
+        lines += [f"reload {f}" for f in sc.reload]
         lines += [f"joy {f} {v}" for f, v in sorted(sc.joys) if f < end]
         lines += [f"end {end}"] + [f"key {f} {l} {b} {d}" for f, l, b, d in sorted(sc.ev, key=lambda e: e[0]) if f < end]
         p = os.path.join(OUT, f"{name}.{len(res)}.sc")

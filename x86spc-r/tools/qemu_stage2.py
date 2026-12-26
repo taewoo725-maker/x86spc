@@ -135,6 +135,29 @@ if ready:
     mon("sendkey t", 1)
     mon("sendkey ret", 3)
     mon("screendump after.ppm", 1)
+    # 상태 저장 → 글자 입력 → 불러오기 → 저장 때 화면으로 (리셋 → BASIC 부터)
+    mon("sendkey f11", 1)
+    mon("sendkey b 2000", 4)
+    typ("print 111\n")
+    time.sleep(1)
+    mon("sendkey f8", 3)
+    mon("sendkey ret", 2)
+    mon("screendump st_a.ppm", 1)
+    typ("print 222\nprint 333\n")
+    time.sleep(1)
+    mon("screendump st_b.ppm", 1)
+    mon("sendkey f9", 3)
+    mon("screendump st_c.ppm", 1)
+    # 음량 50%: F10 → 옵션 → 음량 → 50%
+    for k in ("f10", "left", "left", "left", "down", "down", "right", "down", "right", "down", "down", "ret", "f10"):
+        mon("sendkey " + k, 0.8)
+    # 키 편집: 옵션 → 키 편집 → 'A' 에 Q 키를 → 닫기
+    for k in ("f10", "left", "down", "ret"):
+        mon("sendkey " + k, 0.8)
+    mon("screendump keys.ppm", 1)
+    for k in ("down", "ret", "q", "esc"):
+        mon("sendkey " + k, 0.8)
+    time.sleep(3)
     mon("sendkey f12", 1)
 try:
     q.wait(30)
@@ -143,11 +166,40 @@ except subprocess.TimeoutExpired:
     ended = False
     q.kill()
 text = log()
+
+def differs(a, b):
+    """두 화면에서 다른 화소 수"""
+    x, y = ppm(a)[2], ppm(b)[2]
+    return sum(x[i:i + 3] != y[i:i + 3] for i in range(0, len(x), 3))
+
+# 다시 부팅: 저장한 설정과 상태가 남아 있는지
+text2 = ""
+if ended:
+    first = text
+    mons.close()
+    shutil.copy("sound.wav", "sound_first.wav")
+    for f in ("mon", "serial.txt"):
+        if os.path.exists(f):
+            os.remove(f)
+    q = subprocess.Popen(q.args)
+    if wait("SPC-1000 running", 90):
+        mons = socket.socket(socket.AF_UNIX)
+        mons.connect("mon")
+        time.sleep(2)
+        mon("sendkey f9", 3)
+        mon("sendkey f12", 1)
+    try:
+        q.wait(30)
+    except subprocess.TimeoutExpired:
+        q.kill()
+    text2 = log()
+    text = first
+print("재부팅:", " | ".join(l for l in dict.fromkeys(text2.splitlines()) if "settings" in l or "state" in l))
 print("\n".join(l for l in text.splitlines() if l.strip() and "BdsDxe" not in l and ("DRVM" not in l or "DRVM.load" in l or "DRVM.ini" in l or "DRVM.find" in l) and "stage:" not in l))
 loud = 0
 try:
     a = array.array("h")
-    d = open("sound.wav", "rb").read()[44:]
+    d = open("sound_first.wav" if os.path.exists("sound_first.wav") else "sound.wav", "rb").read()[44:]
     a.frombytes(d[: len(d) // 2 * 2])
     loud = sum(1 for v in a if abs(v) > 200)
 except OSError:
@@ -163,7 +215,18 @@ try:
     saved = len(a) == len(b) and diff > 0
 except (OSError, subprocess.CalledProcessError):
     pass
+try:
+    run("mcopy", "-n", "-i", "u.img", "::/X86SPC.INI", "OUT.INI")
+    ini = open("OUT.INI").read().split()
+except (OSError, subprocess.CalledProcessError):
+    ini = []
+print("INI:", ini)
+st = [differs("st_a.ppm", "st_b.ppm"), differs("st_a.ppm", "st_c.ppm")] if os.path.exists("st_c.ppm") else [0, 10 ** 9]
+print("상태 화면 차이 (입력 뒤, 불러온 뒤)", st)
 checks = [
+    ("상태 저장 뒤 입력한 것이 불러오기로 되돌아감", "state save ok" in text and "state load ok" in text and st[0] > 2000 and st[1] <= 900),
+    ("설정(음량·키)이 X86SPC.INI 에 저장됨", "Volume=50" in ini and "Key.1.5=10" in ini),
+    ("재부팅 뒤 설정을 읽고 상태를 불러옴", "settings loaded: volume 50" in text2 and "state load ok" in text2),
     ("디스크에 쓴 것이 USB 에 저장됨", saved and "disk A save ok" in text),
     ("메뉴에서 테이프를 골라 넣음", "tape: TEST.TAP" in text),
     (f"X86MSX 블록 {len(REAL)}개를 거절 없이 읽음", all(f"{b}_v1.DRV res=fail" not in text for b in REAL) and (not REAL or "DRVM.load file=ALC298_v1.DRV res=ok" in text)),

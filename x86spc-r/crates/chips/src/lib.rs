@@ -3,5 +3,6 @@
 
 pub mod mc6847;
 pub mod psg;
+pub mod state;
 pub mod tms9918;
 pub mod z80;

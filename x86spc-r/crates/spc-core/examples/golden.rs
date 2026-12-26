@@ -15,7 +15,7 @@ fn main() {
     let path = std::env::args().nth(1).expect("scenario");
     let text = std::fs::read_to_string(path).unwrap();
     let (mut rom, mut font, mut tape, mut end, mut keys) = (Vec::new(), Font::new(), None, 0u64, Vec::new());
-    let (mut vdp, mut fddrom, mut disk, mut d88, mut joys) = (false, None, None, false, Vec::new());
+    let (mut vdp, mut fddrom, mut disk, mut d88, mut joys, mut reload) = (false, None, None::<Vec<u8>>, false, Vec::new(), Vec::new());
     for l in text.lines() {
         let w: Vec<&str> = l.split_whitespace().collect();
         match w[0] {
@@ -29,34 +29,40 @@ fn main() {
                 disk = Some(std::fs::read(w[1]).unwrap());
             }
             "joy" => joys.push((w[1].parse::<u64>().unwrap(), w[2].parse::<u8>().unwrap())),
+            "reload" => reload.push(w[1].parse::<u64>().unwrap()),
             "end" => end = w[1].parse().unwrap(),
             "key" => keys.push((w[1].parse::<u64>().unwrap(), w[2].parse::<usize>().unwrap(), w[3].parse::<u32>().unwrap(), w[4] == "1")),
             _ => panic!("bad line {l}"),
         }
     }
-    let mut slot = Box::new_uninit();
-    let s = Spc1000::init_in(&mut slot);
-    assert!(s.load_rom(&rom));
-    if vdp {
-        // SAFETY: 모든 칸이 0 이 올바른 값
-        let v: &'static mut Tms9918 = Box::leak(unsafe { Box::<Tms9918>::new_zeroed().assume_init() });
-        s.attach_vdp(v);
-    }
+    // `reload N`: N 프레임에서 상태를 저장해 새 기계에 불러와 이어 감 (C 판 출력과 계속 같아야 함)
+    let make = |disk: Option<Vec<u8>>, rom: &[u8], fddrom: &Option<Vec<u8>>, tape: Option<&'static [u8]>| -> &'static mut Spc1000 {
+        let s = Spc1000::init_in(Box::leak(Box::new_uninit()));
+        assert!(s.load_rom(rom));
+        if vdp {
+            // SAFETY: 모든 칸이 0 이 올바른 값
+            let v: &'static mut Tms9918 = Box::leak(unsafe { Box::<Tms9918>::new_zeroed().assume_init() });
+            s.attach_vdp(v);
+        }
+        if let Some(r) = fddrom {
+            let f = Fdd::init_in(Box::leak(Box::new_uninit()));
+            assert!(f.load_rom(r));
+            s.attach_fdd(f);
+        }
+        s.reset();
+        if let (Some(d), Some(f)) = (disk, s.hw.fdd.as_deref_mut()) {
+            let d = d.leak();
+            assert!(if d88 { f.insert_d88(0, d) } else { f.insert(0, Some(d), false) });
+        }
+        if let Some(t) = tape {
+            s.hw.tape.insert(t);
+        }
+        s
+    };
+    let tape: Option<&'static [u8]> = tape.map(|t: &'static mut [u8]| &*t);
     let dn = disk.as_ref().map_or(0, Vec::len);
-    if let Some(r) = fddrom {
-        let f = Fdd::init_in(Box::leak(Box::new_uninit()));
-        assert!(f.load_rom(&r));
-        s.attach_fdd(f);
-    }
-    s.reset();
-    if let (Some(d), Some(f)) = (disk, s.hw.fdd.as_deref_mut()) {
-        let d = d.leak();
-        assert!(if d88 { f.insert_d88(0, d) } else { f.insert(0, Some(d), false) });
-    }
+    let mut s = make(disk, &rom, &fddrom, tape);
     let mut j = 0;
-    if let Some(t) = tape {
-        s.hw.tape.insert(t);
-    }
     let mut fb = vec![0u32; mc6847::W * mc6847::H];
     let mut out = std::io::BufWriter::new(std::io::stdout());
     let mut recorded = 0u64;
@@ -69,6 +75,16 @@ fn main() {
         while j < joys.len() && joys[j].0 <= f {
             s.hw.joy = joys[j].1;
             j += 1;
+        }
+        if reload.contains(&f) {
+            let mut st = vec![0u8; 1 << 20];
+            let n = s.save_state(&mut st).expect("save");
+            let disk = s.hw.fdd.as_deref().and_then(|x| x.card.drive[0].data.as_deref().map(<[u8]>::to_vec));
+            let new = make(disk, &rom, &fddrom, tape);
+            assert!(new.load_state(&st[..n]), "load");
+            new.hw.kbd = s.hw.kbd;
+            new.hw.joy = s.hw.joy;
+            s = new;
         }
         s.run_frame();
         let (mut vh, mut ah) = (0xCBF2_9CE4_8422_2325u64, 0xCBF2_9CE4_8422_2325u64);

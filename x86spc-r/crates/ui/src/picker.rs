@@ -271,7 +271,8 @@ impl Picker {
             f.draw(c, face, nx, ry, rh, e.name, p(14), fg, name_end.saturating_sub(nx));
             if e.is_dir {
                 f.draw(c, face, colr.saturating_sub(p(8)), ry, rh, "›", p(14), sub, p(12));
-            } else {
+            } else if e.size != u64::MAX {
+                // u64::MAX = 크기 없는 줄 (키 편집 목록)
                 let mut s = Text::new();
                 let _ = if e.size < 1024 {
                     write!(s, "{} B", e.size)

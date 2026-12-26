@@ -10,7 +10,9 @@ use hal::uefi::gop::{Gop, ModeNow};
 use spc_core::{CPU_HZ, Fdd, Spc1000};
 
 use crate::bootlog::{self, say};
+use crate::keyed::KeyEditor;
 use crate::media::{Kind, Media};
+use crate::settings::{self, Settings};
 use crate::usbfs::Fs;
 
 /// USB 를 넘겨받기 전에 펌웨어 길로 읽어 두는 것
@@ -19,6 +21,7 @@ pub struct Files {
     font: Option<&'static [u8]>,
     fdd_rom: Option<&'static [u8]>,
     ui: Option<ui::Fonts>,
+    ini: Option<&'static [u8]>,
 }
 
 fn read(t: &BspToken, v: &BootVolume, path: &str) -> Option<&'static [u8]> {
@@ -44,7 +47,8 @@ pub fn read_files(t: &BspToken, v: &BootVolume) -> Option<Files> {
         ui::Fonts::load(r, or("fonts\\ui600.uif"), or("fonts\\ui700.uif"), or("fonts\\mono500.uif")).ok()
     });
     say(t, format_args!("rom {} bytes, font {}, disk card {}, menu font {}", rom.len(), font.is_some(), fdd_rom.is_some(), ui.is_some()));
-    Some(Files { rom, font, fdd_rom, ui })
+    let ini = read(t, v, settings::PATH);
+    Some(Files { rom, font, fdd_rom, ui, ini })
 }
 
 /// 화면: 320x240 그림을 가운데 정수배로, 그 위에 메뉴
@@ -165,8 +169,11 @@ pub struct Polled {
 pub trait Host {
     fn poll(&mut self, t: &BspToken) -> Polled;
     fn storage(&mut self) -> Option<&mut io_boot::Storage>;
+    fn keymap(&mut self) -> &mut crate::keys::Keymap;
 }
 
+const HID_F8: u8 = 0x41;
+const HID_F9: u8 = 0x42;
 const HID_F10: u8 = 0x43;
 const HID_F11: u8 = 0x44;
 const HID_F12: u8 = 0x45;
@@ -202,6 +209,44 @@ enum Window {
     Menu,
     Pick(Kind),
     About,
+    /// 키 편집 목록
+    Keys,
+    /// 바꿀 PC 키를 기다림 (SPC 키 번호)
+    KeyWait(usize),
+    /// 알림 (Esc·Enter 로 닫음)
+    Notice(&'static str),
+}
+
+const STATE_PATH: &str = "States\\SPC1000.STA";
+const STATE_CAP: usize = 512 * 1024;
+
+fn save_state(t: &BspToken, fs: &mut Fs, host: &mut dyn Host, spc: &mut Spc1000, buf: &mut [u8]) -> &'static str {
+    let ok = spc.save_state(buf).is_some_and(|n| fs.save(t, host.storage(), STATE_PATH, &buf[..n]));
+    bootlog::serial(format_args!("state save {}", if ok { "ok" } else { "FAILED" }));
+    if ok { "# 상태 저장\n지금 상태를 \\States\\SPC1000.STA 에 저장했습니다.\n디스크 내용은 담지 않습니다." } else { "# 상태 저장\n저장하지 못했습니다." }
+}
+
+/// 실패하면 알림 글 (성공은 조용히)
+fn load_state(t: &BspToken, fs: &mut Fs, host: &mut dyn Host, spc: &mut Spc1000, card: &mut Option<&'static mut Tms9918>, buf: &mut [u8]) -> Option<&'static str> {
+    let Some(n) = fs.read(t, host.storage(), STATE_PATH, buf) else { return Some("# 상태 불러오기\n저장해 둔 상태가 없습니다.") };
+    let data = &buf[..n];
+    // VDP-UNIT 은 저장할 때와 같이 맞춤
+    match Spc1000::state_has_vdp(data) {
+        Some(true) => {
+            if let Some(v) = card.take() {
+                spc.attach_vdp(v);
+            }
+        }
+        Some(false) => {
+            if let Some(v) = spc.hw.vdp.take() {
+                *card = Some(v);
+            }
+        }
+        None => return Some("# 상태 불러오기\n이 판에서 쓸 수 없는 상태 파일입니다."),
+    }
+    let ok = spc.load_state(data);
+    bootlog::serial(format_args!("state load {}", if ok { "ok" } else { "FAILED" }));
+    (!ok).then_some("# 상태 불러오기\n상태 파일이 지금 장치 구성과 맞지 않습니다.")
 }
 
 pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda>, host: &mut dyn Host) -> Option<hal::hda::Hda> {
@@ -232,6 +277,28 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
     if let Some(d) = f.font {
         font.load(d);
     }
+    // 설정 (음량·VDP-UNIT·폴더·키)
+    let mut set = Settings::new();
+    if let Some(d) = f.ini {
+        set.parse(d, host.keymap());
+        bootlog::serial(format_args!("settings loaded: volume {}, {} bytes", set.volume, d.len()));
+    }
+    media.tape_dir = set.tape_dir;
+    media.disk_dir = set.disk_dir;
+    if !set.vdp_unit
+        && let Some(v) = spc.hw.vdp.take()
+    {
+        card = Some(v);
+    }
+    let (Some(state), Some(ini_buf), Some(ini_old), Some(editor)) = (
+        hal::uefi::alloc_pages(t, STATE_CAP, false),
+        hal::uefi::alloc_pages(t, settings::CAP, false),
+        hal::uefi::alloc_pages(t, settings::CAP, false),
+        KeyEditor::new(t),
+    ) else {
+        return audio;
+    };
+    let mut ini_old_len = set.write(host.keymap(), ini_old);
     // 시작 때 넣어 두는 것
     media.load_default(t, &mut fs, host.storage(), spc);
     let Some(mut screen) = Screen::new(t) else { return audio };
@@ -242,17 +309,30 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
     let mut picker = ui::Picker::new();
     let mut about = ui::About::new();
     let mut window = Window::None;
-    let (mut paused, mut volume, mut redraw, mut quit) = (false, 100u8, true, false);
+    let (mut paused, mut volume, mut redraw, mut quit) = (false, set.volume, true, false);
 
+    // 창에서 쓴 키(Enter·Esc 등)는 모두 뗄 때까지 기계에 넘기지 않음
+    let mut swallow = false;
     let period = tsc_hz * 66817 / u64::from(CPU_HZ);
     let mut next = hal::time::tsc() + period;
     let (mut late, mut mark, mut since) = (0u32, hal::time::tsc(), 0u32);
-    say(t, format_args!("SPC-1000 running. hold B for BASIC; F10 = menu, F11 = reset, F12 = power off"));
+    say(t, format_args!("SPC-1000 running. hold B for BASIC; F8/F9 = save/load state, F10 = menu, F11 = reset, F12 = power off"));
     while !quit {
         let input = host.poll(t);
         for &u in &input.pressed[..input.n] {
             let mut action = None;
-            if u == HID_F12 {
+            if let Window::KeyWait(i) = window {
+                // 다음에 누른 PC 키를 그 SPC 키에 (Esc 취소, Del 처음대로)
+                editor.pressed(host.keymap(), i, u);
+                window = Window::Keys;
+                redraw = true;
+                continue;
+            }
+            if u == HID_F8 {
+                action = Some(ui::Action::StateSave);
+            } else if u == HID_F9 {
+                action = Some(ui::Action::StateLoad);
+            } else if u == HID_F12 {
                 action = Some(ui::Action::PowerOff);
             } else if u == HID_F11 {
                 action = Some(ui::Action::Reset);
@@ -275,6 +355,17 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                         ui::MenuEvent::None => {}
                     },
                     Window::About => {
+                        if about.key(k) {
+                            window = Window::None;
+                        }
+                    }
+                    Window::Keys => match editor.key(host.keymap(), k) {
+                        crate::keyed::Event::None => {}
+                        crate::keyed::Event::Close => window = Window::None,
+                        crate::keyed::Event::Wait(i) => window = Window::KeyWait(i),
+                    },
+                    Window::KeyWait(_) => {}
+                    Window::Notice(_) => {
                         if about.key(k) {
                             window = Window::None;
                         }
@@ -311,6 +402,22 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                     }
                 },
                 ui::Action::Volume(v) => volume = v,
+                ui::Action::StateSave => {
+                    about = ui::About::new();
+                    window = Window::Notice(save_state(t, &mut fs, host, spc, state));
+                }
+                ui::Action::StateLoad => {
+                    if let Some(msg) = load_state(t, &mut fs, host, spc, &mut card, state) {
+                        about = ui::About::new();
+                        window = Window::Notice(msg);
+                    }
+                    mark = hal::time::tsc();
+                    since = 0;
+                }
+                ui::Action::KeyEdit => {
+                    editor.open(host.keymap());
+                    window = Window::Keys;
+                }
                 ui::Action::About => {
                     about = ui::About::new();
                     window = Window::About;
@@ -333,10 +440,30 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             break;
         }
 
+        // 창을 모두 닫았고 설정이 바뀌었으면 저장
+        if redraw && window == Window::None {
+            set.volume = volume;
+            set.vdp_unit = spc.hw.vdp.is_some();
+            set.tape_dir = media.tape_dir;
+            set.disk_dir = media.disk_dir;
+            let n = set.write(host.keymap(), ini_buf);
+            if ini_buf[..n] != ini_old[..ini_old_len] {
+                let ok = fs.save(t, host.storage(), settings::PATH, &ini_buf[..n]);
+                bootlog::serial(format_args!("settings save {}", if ok { "ok" } else { "FAILED" }));
+                ini_old[..n].copy_from_slice(&ini_buf[..n]);
+                ini_old_len = n;
+            }
+        }
+
+        swallow |= window != Window::None;
+
         // 메뉴가 떠 있거나 일시정지면 기계를 멈춤
         let run = window == Window::None && !paused;
         if run {
-            spc.hw.kbd = input.keys.0;
+            if swallow && input.keys == crate::keys::Matrix::NONE {
+                swallow = false;
+            }
+            spc.hw.kbd = if swallow { crate::keys::Matrix::NONE.0 } else { input.keys.0 };
             spc.run_frame();
             if let Some(s) = sound.as_mut() {
                 s.push(&spc.hw.psg.buf[..spc.hw.psg.buf_n], volume);
@@ -359,6 +486,11 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                         about.draw(&mut c, fonts, env!("CARGO_PKG_VERSION"), ui::ABOUT_TEXT);
                     }
                     Window::Pick(kind) => media.draw_picker(&mut c, fonts, &mut picker, kind),
+                    Window::Keys => editor.draw(&mut c, fonts),
+                    Window::KeyWait(i) => editor.draw_wait(&mut c, fonts, i),
+                    Window::Notice(msg) => {
+                        about.draw(&mut c, fonts, env!("CARGO_PKG_VERSION"), msg);
+                    }
                 }
             }
             screen.present(t, false);

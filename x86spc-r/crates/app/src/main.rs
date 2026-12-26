@@ -13,7 +13,11 @@ mod drvboot;
 #[cfg(target_os = "uefi")]
 mod keys;
 #[cfg(target_os = "uefi")]
+mod keyed;
+#[cfg(target_os = "uefi")]
 mod media;
+#[cfg(target_os = "uefi")]
+mod settings;
 #[cfg(target_os = "uefi")]
 mod usbfs;
 #[cfg(target_os = "uefi")]
@@ -128,7 +132,7 @@ mod app {
         let pool = rt_sched::uefi::start(t, &POOL, rt_sched::uefi::StartConfig { reserve: usize::from(usbio.is_some()), ..Default::default() });
         say(t, format_args!("workers: {} (cores {})", pool.workers, pool.cpus_enabled));
         let mut audio = open_sound(t);
-        let mut input = Input { usb: usbio.as_mut(), ps2, fw_usb, usb_keys: keys::Matrix::NONE, ps2_keys: keys::Matrix::NONE, queue: [[0; 8]; 32], head: 0, len: 0, hold: 0, e0: false, last: [0; 8] };
+        let mut input = Input { usb: usbio.as_mut(), ps2, fw_usb, usb_keys: keys::Matrix::NONE, ps2_keys: keys::Matrix::NONE, queue: [[0; 8]; 32], head: 0, len: 0, hold: 0, e0: false, last: [0; 8], map: keys::Keymap::new() };
         match files.as_mut() {
             Some(f) => audio = spc::run(t, tsc_hz, f, audio, &mut input),
             None => {
@@ -190,9 +194,14 @@ mod app {
         e0: bool,
         /// 직전 HID 보고 (새로 눌린 키를 가려냄)
         last: [u8; 8],
+        map: keys::Keymap,
     }
 
     impl spc::Host for Input<'_> {
+
+        fn keymap(&mut self) -> &mut keys::Keymap {
+            &mut self.map
+        }
 
         fn storage(&mut self) -> Option<&mut io_boot::Storage> {
             self.usb.as_deref_mut()
@@ -235,11 +244,11 @@ mod app {
                     }
                 }
                 self.last = r;
-                self.usb_keys = keys::hid_report(&r);
+                self.usb_keys = keys::hid_report(&self.map, &r);
                 self.hold = 2;
             }
             if self.ps2 {
-                let (e0, m) = (&mut self.e0, &mut self.ps2_keys);
+                let (e0, m, map) = (&mut self.e0, &mut self.ps2_keys, &self.map);
                 hal::uefi::ps2::poll(t, |c| {
                     if c == 0xE0 {
                         *e0 = true;
@@ -251,7 +260,7 @@ mod app {
                     if down {
                         press(keys::set1_to_hid(code));
                     }
-                    m.set(code, down);
+                    map.set(m, code, down);
                 });
             }
             drvboot::touch_tick();

@@ -23,6 +23,9 @@ pub enum Action {
     /// 음량 % (0·25·50·75·100)
     Volume(u8),
     About,
+    StateSave,
+    StateLoad,
+    KeyEdit,
 }
 
 /// 메뉴가 알리는 일
@@ -144,12 +147,16 @@ pub(crate) fn items(m: MenuId) -> &'static [Item] {
             Sub("디스크 A", MenuId::DiskA, Some(BLUE)),
             Sub("디스크 B", MenuId::DiskB, Some(BLUE)),
             Sep,
+            A("상태 저장", X::StateSave),
+            A("상태 불러오기", X::StateLoad),
+            Sep,
             A("전원 끄기", X::PowerOff),
         ],
         MenuId::Run => &[A("리셋", X::Reset), A("일시정지", X::Pause)],
         MenuId::Options => &[
             A("VDP-UNIT 꽂기", X::VdpUnit),
             Sub("음량", MenuId::Volume, None),
+            A("키 편집...", X::KeyEdit),
         ],
         MenuId::Help => &[A("X86SPC 정보", X::About)],
         MenuId::Tape => &[

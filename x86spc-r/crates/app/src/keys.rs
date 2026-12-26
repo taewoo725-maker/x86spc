@@ -1,6 +1,6 @@
 //! PC 키(위치 기준) → SPC-1000 키 행렬. 표는 C 판 `kernel/keymap.c` `spc_layout` 그대로 (PS/2 세트 1, E0 키는 |80h).
 
-const MAP: &[(u8, u8, u8)] = &[
+const DEFAULT: &[(u8, u8, u8)] = &[
     (0x02, 1, 7), (0x03, 2, 7), (0x04, 3, 7), (0x05, 4, 7), (0x06, 5, 7), (0x07, 6, 7), (0x08, 7, 7), (0x09, 8, 7), (0x0A, 9, 7), (0x0B, 9, 3),
     (0x0C, 9, 2), (0x0D, 1, 0),
     (0x10, 1, 6), (0x11, 2, 6), (0x12, 3, 6), (0x13, 4, 6), (0x14, 5, 6), (0x15, 6, 6), (0x16, 7, 6), (0x17, 8, 6), (0x18, 9, 6), (0x19, 7, 3),
@@ -52,23 +52,125 @@ fn hid_to_set1(u: u8) -> u8 {
     }
 }
 
+/// SPC-1000 키 (이름, 행, 비트) — 키 편집 목록 차례
+pub const SPC_KEYS: &[(&str, u8, u8)] = &[
+    ("A", 1, 5), ("B", 3, 4), ("C", 1, 4), ("D", 3, 5), ("E", 3, 6), ("F", 4, 5), ("G", 5, 5), ("H", 6, 5), ("I", 8, 6), ("J", 7, 5),
+    ("K", 8, 5), ("L", 9, 5), ("M", 5, 4), ("N", 4, 4), ("O", 9, 6), ("P", 7, 3), ("Q", 1, 6), ("R", 4, 6), ("S", 2, 5), ("T", 5, 6),
+    ("U", 7, 6), ("V", 2, 4), ("W", 2, 6), ("X", 6, 3), ("Y", 6, 6), ("Z", 2, 2),
+    ("1", 1, 7), ("2", 2, 7), ("3", 3, 7), ("4", 4, 7), ("5", 5, 7), ("6", 6, 7), ("7", 7, 7), ("8", 8, 7), ("9", 9, 7), ("0", 9, 3),
+    ("-", 9, 2), ("^", 1, 0), ("@", 6, 2), ("[", 3, 3), ("]", 5, 3), (";", 9, 4), (":", 8, 3), (",", 6, 4), (".", 7, 4), ("/", 8, 4),
+    ("SPACE", 1, 2), ("RETURN", 1, 3), ("BS", 3, 0), ("ESC", 3, 2), ("SHIFT", 0, 1), ("CTRL", 0, 2), ("GRAPH", 0, 6), ("BREAK", 0, 4),
+    ("IPL", 9, 0), ("LEFT", 5, 2), ("RIGHT", 4, 2), ("UP", 7, 2), ("DOWN", 8, 2), ("F1", 5, 1), ("F2", 6, 1), ("F3", 7, 1), ("F4", 8, 1), ("F5", 9, 1),
+];
+
+/// PC 키(세트 1) → SPC 행·비트. 키 편집기가 바꾼다
+pub struct Keymap {
+    map: [(u8, u8, u8); 128],
+    n: usize,
+}
+
+impl Keymap {
+    pub const fn new() -> Self {
+        let mut map = [(0u8, 0u8, 0u8); 128];
+        let mut i = 0;
+        while i < DEFAULT.len() {
+            map[i] = DEFAULT[i];
+            i += 1;
+        }
+        Self { map, n: DEFAULT.len() }
+    }
+
+    pub fn set(&self, m: &mut Matrix, code: u8, down: bool) {
+        for &(sc, row, bit) in &self.map[..self.n] {
+            if sc == code {
+                if down {
+                    m.0[usize::from(row)] &= !(1 << bit);
+                } else {
+                    m.0[usize::from(row)] |= 1 << bit;
+                }
+            }
+        }
+    }
+
+    /// 이 SPC 키에 걸린 PC 키들
+    pub fn codes(&self, row: u8, bit: u8) -> impl Iterator<Item = u8> + '_ {
+        self.map[..self.n].iter().filter(move |e| e.1 == row && e.2 == bit).map(|e| e.0)
+    }
+
+    fn retain(&mut self, keep: impl Fn(&(u8, u8, u8)) -> bool) {
+        let mut j = 0;
+        for i in 0..self.n {
+            if keep(&self.map[i]) {
+                self.map[j] = self.map[i];
+                j += 1;
+            }
+        }
+        self.n = j;
+    }
+
+    fn push(&mut self, e: (u8, u8, u8)) {
+        if self.n < self.map.len() {
+            self.map[self.n] = e;
+            self.n += 1;
+        }
+    }
+
+    /// SPC 키 하나를 PC 키 `codes` 로만 (그 PC 키들은 다른 SPC 키에서 뺌)
+    pub fn assign(&mut self, row: u8, bit: u8, codes: &[u8]) {
+        self.retain(|e| !(e.1 == row && e.2 == bit) && !codes.contains(&e.0));
+        for &c in codes {
+            self.push((c, row, bit));
+        }
+    }
+
+    /// 그 SPC 키를 처음 배열로
+    pub fn restore(&mut self, row: u8, bit: u8) {
+        let mut codes = [0u8; 4];
+        let mut n = 0;
+        for e in DEFAULT.iter().filter(|e| e.1 == row && e.2 == bit).take(4) {
+            codes[n] = e.0;
+            n += 1;
+        }
+        self.assign(row, bit, &codes[..n]);
+    }
+
+    /// 처음 배열과 다른가
+    pub fn changed(&self, row: u8, bit: u8) -> bool {
+        let def = || DEFAULT.iter().filter(move |e| e.1 == row && e.2 == bit).map(|e| e.0);
+        self.codes(row, bit).count() != def().count() || def().any(|c| !self.codes(row, bit).any(|d| d == c))
+    }
+}
+
+/// PC 키 이름 (세트 1)
+pub fn pc_name(code: u8) -> &'static str {
+    const NAMES: [&str; 0x46] = [
+        "?", "Esc", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=", "Backspace", "Tab",
+        "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "[", "]", "Enter", "왼 Ctrl", "A", "S",
+        "D", "F", "G", "H", "J", "K", "L", ";", "'", "`", "왼 Shift", "\\", "Z", "X", "C", "V",
+        "B", "N", "M", ",", ".", "/", "오른 Shift", "KP *", "왼 Alt", "Space", "CapsLock", "F1", "F2", "F3", "F4", "F5",
+        "F6", "F7", "F8", "F9", "F10", "NumLock",
+    ];
+    match code {
+        0..=0x45 => NAMES[usize::from(code)],
+        0x46 => "ScrollLock",
+        0x9C => "KP Enter",
+        0x9D => "오른 Ctrl",
+        0xB8 => "오른 Alt",
+        0xC8 => "↑",
+        0xCB => "←",
+        0xCD => "→",
+        0xCF => "End",
+        0xD0 => "↓",
+        _ => "?",
+    }
+}
+
 /// 키 행렬 (눌림 = 0)
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Matrix(pub [u8; 10]);
 
 impl Matrix {
     pub const NONE: Self = Self([0xFF; 10]);
-    pub fn set(&mut self, code: u8, down: bool) {
-        for &(sc, row, bit) in MAP {
-            if sc == code {
-                if down {
-                    self.0[usize::from(row)] &= !(1 << bit);
-                } else {
-                    self.0[usize::from(row)] |= 1 << bit;
-                }
-            }
-        }
-    }
 }
 
 /// 세트 1 코드 → HID 키 번호 (0 = 없음) — PS/2 키보드에서 메뉴 키를 알아보려고
@@ -76,18 +178,23 @@ pub fn set1_to_hid(code: u8) -> u8 {
     (4..=0x58u8).find(|&u| hid_to_set1(u) == code).unwrap_or(0)
 }
 
+/// HID 키 번호 → 세트 1 코드 (0 = 없음)
+pub fn set1_of_hid(u: u8) -> u8 {
+    hid_to_set1(u)
+}
+
 /// HID 부트 보고 하나를 행렬로
-pub fn hid_report(r: &[u8; 8]) -> Matrix {
+pub fn hid_report(map: &Keymap, r: &[u8; 8]) -> Matrix {
     let mut m = Matrix::NONE;
     for (bit, code) in [0x1D, 0x2A, 0x38, 0, 0x9D, 0x36, 0xB8, 0].into_iter().enumerate() {
         if r[0] & (1 << bit) != 0 && code != 0 {
-            m.set(code, true);
+            map.set(&mut m, code, true);
         }
     }
     for &u in &r[2..] {
         let c = hid_to_set1(u);
         if c != 0 {
-            m.set(c, true);
+            map.set(&mut m, c, true);
         }
     }
     m

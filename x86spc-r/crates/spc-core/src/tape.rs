@@ -55,6 +55,15 @@ impl Tape {
         }
     }
 
+    /// 테이프 그림 자체는 담지 않는다 (앱이 같은 테이프를 넣어 둔다). 다른 테이프면 위치만 맞춰 봄
+    pub(crate) fn state(&mut self, v: &mut dyn chips::state::Visit) {
+        chips::items!(v; self.bit, self.high, self.left, self.cur, self.input, self.motor, self.monitor_on, self.rec, self.rec_n,
+            self.rec_acc, self.rec_acc_n, self.rec_rise, self.rec_level);
+        self.cur &= 1;
+        self.rec_n = self.rec_n.min(REC_CAP);
+        self.bit = self.bit.min(self.total_bits());
+    }
+
     pub(crate) fn stop(&mut self) {
         self.motor = false;
         self.input = false;

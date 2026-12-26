@@ -244,6 +244,13 @@ impl Z80 {
         z
     }
 
+    /// 상태 저장·불러오기
+    pub fn state(&mut self, v: &mut dyn crate::state::Visit) {
+        crate::items!(v; self.af, self.bc, self.de, self.hl, self.ix, self.iy, self.sp, self.wz, self.af_, self.bc_, self.de_, self.hl_, self.pc,
+            self.i, self.r, self.iff1, self.iff2, self.im, self.halted, self.halt_ei, self.ei_delay, self.q, self.q_prev, self.r800, self.int_line,
+            self.int_vec, self.int_hold, self.m1_wait, self.r8c, self.r8_page, self.r8_delay, self.extra, self.cycles);
+    }
+
     /// 리셋 (C `z80_reset`): 레지스터·인터럽트 상태만. `m1_wait`·`r800`·`halt_ei`·`r8_delay`·`cycles`는 그대로.
     pub fn reset(&mut self) {
         self.af = 0xFFFF;

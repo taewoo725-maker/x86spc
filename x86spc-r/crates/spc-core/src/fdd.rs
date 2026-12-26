@@ -525,6 +525,27 @@ pub struct Fdd {
 }
 
 impl Fdd {
+    /// 펌웨어 ROM 과 디스크 내용은 담지 않는다 (파일이 따로 있음)
+    pub(crate) fn state(&mut self, v: &mut dyn chips::state::Visit) {
+        self.cpu.state(v);
+        let c = &mut self.card;
+        chips::items!(v; c.ram, c.host_data, c.host_ctl, c.portb, c.portc, c.phase, c.cmd, c.cmd_n, c.cmd_len, c.res, c.res_n, c.res_i,
+            c.buf, c.buf_n, c.buf_i, c.buf_write, c.ex_c, c.ex_h, c.ex_r, c.ex_n, c.ex_eot, c.ex_us, c.ex_op, c.fmt_left, c.irq,
+            c.eot_wait, c.eot_deadline, c.sis_st0, c.sis_pcn, c.sis_pending, c.motor, c.now);
+        for d in &mut c.drive {
+            chips::items!(v; d.pcn, d.idpos);
+        }
+        // 망가진 파일이 와도 배열 밖을 건드리지 않게
+        c.cmd_n = c.cmd_n.min(9);
+        c.res_n = c.res_n.min(8);
+        c.res_i = c.res_i.min(c.res_n);
+        c.buf_n = c.buf_n.min(1024);
+        c.buf_i = c.buf_i.min(c.buf_n.saturating_sub(1));
+        c.ex_us &= 3;
+    }
+}
+
+impl Fdd {
     /// 0 으로 채운 새 메모리에 만든다
     pub fn init_in(slot: &mut core::mem::MaybeUninit<Self>) -> &mut Self {
         let p = slot.as_mut_ptr();
