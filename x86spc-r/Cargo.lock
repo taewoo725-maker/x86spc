@@ -14,10 +14,12 @@ dependencies = [
  "io-svc",
  "rt-sched",
  "spc-core",
+ "spc1500-core",
  "title",
  "ui",
  "unzip",
  "usb-host",
+ "x1-core",
 ]
 
 [[package]]
@@ -161,6 +163,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "spc1500-core"
+version = "1.0.0"
+dependencies = [
+ "chips",
+]
+
+[[package]]
 name = "title"
 version = "1.0.0"
 
@@ -175,3 +184,10 @@ version = "1.0.0"
 [[package]]
 name = "usb-host"
 version = "1.0.0"
+
+[[package]]
+name = "x1-core"
+version = "1.0.0"
+dependencies = [
+ "chips",
+]

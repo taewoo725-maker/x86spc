@@ -21,6 +21,8 @@ pub enum Action {
     VdpUnit,
     /// 음량 % (0·25·50·75·100)
     Volume(u8),
+    /// 기종 (0 SPC-1000 · 1 SPC-1500 · 2 X1 · 3 X1 turbo)
+    Machine(u8),
     About,
     /// 시스템 보기 (CPU·메모리·디스크)
     SysView,
@@ -59,6 +61,9 @@ pub struct MenuState<'a> {
     pub shortcuts: &'a [(Action, &'a str)],
     /// 화면 오른쪽 위 기종 이름판 (빈 글 = 없음)
     pub machine: &'a str,
+    /// 지금 기종 번호와 고를 수 있는 기종 (비트)
+    pub machine_at: u8,
+    pub machines: u8,
 }
 
 impl Default for MenuState<'_> {
@@ -74,13 +79,15 @@ impl Default for MenuState<'_> {
             disabled: &[],
             shortcuts: &[],
             machine: "",
+            machine_at: 0,
+            machines: 1,
         }
     }
 }
 
 impl MenuState<'_> {
     fn enabled(&self, a: Action) -> bool {
-        !self.disabled.contains(&a)
+        !self.disabled.contains(&a) && !matches!(a, Action::Machine(i) if self.machines & (1 << i) == 0)
     }
 
     fn checked(&self, a: Action) -> bool {
@@ -88,6 +95,7 @@ impl MenuState<'_> {
             Action::Pause => self.paused,
             Action::VdpUnit => self.vdp_unit,
             Action::Volume(v) => v == self.volume,
+            Action::Machine(i) => i == self.machine_at,
             _ => false,
         }
     }
@@ -107,9 +115,10 @@ pub(crate) enum MenuId {
     Options,
     Help,
     Volume,
+    Machine,
 }
 
-const MENUS: usize = 5;
+const MENUS: usize = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Item {
@@ -135,12 +144,19 @@ pub(crate) fn items(m: MenuId) -> &'static [Item] {
         ],
         MenuId::Run => &[A("리셋", X::Reset), A("일시정지", X::Pause)],
         MenuId::Options => &[
+            Sub("기종", MenuId::Machine, None),
             A("VDP-UNIT 꽂기", X::VdpUnit),
             Sub("음량", MenuId::Volume, None),
             A("키 편집...", X::KeyEdit),
             A("시스템 보기 (CPU)...", X::SysView),
         ],
         MenuId::Help => &[A("X86SPC 정보", X::About)],
+        MenuId::Machine => &[
+            A("SPC-1000", X::Machine(0)),
+            A("SPC-1500", X::Machine(1)),
+            A("X1", X::Machine(2)),
+            A("X1 turbo", X::Machine(3)),
+        ],
         MenuId::Volume => &[
             A("0%", X::Volume(0)),
             A("25%", X::Volume(25)),
@@ -647,7 +663,7 @@ impl MenuBar {
             f.width(Face::Bold, "X86", p(14)),
             f.width(Face::Bold, "SPC", p(14)),
         );
-        let chip = "SPC-1000";
+        let chip = ["SPC-1000", "SPC-1500", "X1", "X1 turbo"][usize::from(st.machine_at) % 4];
         let gw = f.width(Face::Bold, chip, p(9)) + p(10);
         let tw = (aw + bw2).max(gw);
         let gx = hx + hw.saturating_sub(bw + p(8) + tw) / 2;
@@ -820,7 +836,7 @@ mod tests {
         };
         assert_eq!(labels(MenuId::File), ["카세트...", "디스크...", "상태 저장", "상태 불러오기", "전원 끄기"]);
         assert_eq!(labels(MenuId::Run), ["리셋", "일시정지"]);
-        assert_eq!(labels(MenuId::Options), ["VDP-UNIT 꽂기", "음량", "키 편집...", "시스템 보기 (CPU)..."]);
+        assert_eq!(labels(MenuId::Options), ["기종", "VDP-UNIT 꽂기", "음량", "키 편집...", "시스템 보기 (CPU)..."]);
         assert_eq!(labels(MenuId::Help), ["X86SPC 정보"]);
         assert_eq!(labels(MenuId::Volume).len(), 5);
     }

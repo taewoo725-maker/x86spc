@@ -22,6 +22,8 @@ drvmgr = { path = "../drvmgr" }
 rt-sched = { path = "../rt-sched" }
 chips = { path = "../chips" }
 spc-core = { path = "../spc-core" }
+spc1500-core = { path = "../spc1500-core" }
+x1-core = { path = "../x1-core" }
 ui = { path = "../ui" }
 title = { path = "../title" }
 unzip = { path = "../unzip" }

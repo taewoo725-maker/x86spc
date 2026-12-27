@@ -15,6 +15,8 @@ mod keys;
 #[cfg(target_os = "uefi")]
 mod keyed;
 #[cfg(target_os = "uefi")]
+mod machine;
+#[cfg(target_os = "uefi")]
 mod media;
 #[cfg(target_os = "uefi")]
 mod perf;

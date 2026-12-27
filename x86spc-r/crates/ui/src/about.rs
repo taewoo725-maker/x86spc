@@ -103,7 +103,7 @@ impl About {
         nx += f.draw(c, Face::Bold, nx, y + p(16), p(44), "SPC", p(36), ACC, tmax);
         let vmax = (x + w).saturating_sub(nx + p(24));
         f.draw(c, Face::Regular, nx + p(12), y + p(27), p(28), version, p(12), MUTED, vmax);
-        let sub = "x86 PC 에서 바로 켜지는 SPC-1000";
+        let sub = "x86 PC 에서 바로 켜지는 SPC-1000 · 1500 · X1";
         f.draw(c, Face::Regular, tx, y + p(62), p(24), sub, p(14), TEXT, tmax);
         // 본문
         let (by, bottom) = (y + h + p(16), fr.cmd_y.saturating_sub(p(10)));

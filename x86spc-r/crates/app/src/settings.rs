@@ -70,11 +70,13 @@ pub struct Settings {
     pub disk_dir: Text,
     pub tape_recent: Recent,
     pub disk_recent: Recent,
+    /// 기종 번호 (`machine::Kind`)
+    pub machine: usize,
 }
 
 impl Settings {
     pub const fn new() -> Self {
-        Self { volume: 100, vdp_unit: true, tape_dir: Text::EMPTY, disk_dir: Text::EMPTY, tape_recent: Recent::EMPTY, disk_recent: Recent::EMPTY }
+        Self { volume: 100, vdp_unit: true, tape_dir: Text::EMPTY, disk_dir: Text::EMPTY, tape_recent: Recent::EMPTY, disk_recent: Recent::EMPTY, machine: 0 }
     }
 
     pub fn parse(&mut self, data: &[u8], map: &mut Keymap) {
@@ -87,6 +89,7 @@ impl Settings {
                 "VdpUnit" => self.vdp_unit = v != "0",
                 "TapeDir" => self.tape_dir = Text::from_str(v),
                 "DiskDir" => self.disk_dir = Text::from_str(v),
+                "Machine" => self.machine = crate::machine::Kind::ALL.iter().position(|k| k.key() == v).unwrap_or(0),
                 "TapeRecent" => self.tape_recent.push_back(v),
                 "DiskRecent" => self.disk_recent.push_back(v),
                 _ => {
@@ -124,6 +127,7 @@ impl Settings {
         }
         let mut w = W(out, 0);
         let _ = write!(w, "Volume={}\r\nVdpUnit={}\r\nTapeDir={}\r\nDiskDir={}\r\n", self.volume, u8::from(self.vdp_unit), self.tape_dir.as_str(), self.disk_dir.as_str());
+        let _ = write!(w, "Machine={}\r\n", crate::machine::Kind::from_index(self.machine).key());
         for (key, r) in [("TapeRecent", &self.tape_recent), ("DiskRecent", &self.disk_recent)] {
             for t in &r.list[..r.n] {
                 let _ = write!(w, "{key}={}\r\n", t.as_str());

@@ -1,16 +1,16 @@
 //! SPC-1000 실행: 프레임 고리(입력 → 기계 → 화면 → 소리 → 시간 맞춤)와 F10 메뉴·파일 고르기.
 
-use core::mem::MaybeUninit;
 
 use chips::mc6847::{self, Font};
-use chips::tms9918::{self, Tms9918};
+use chips::tms9918::Tms9918;
 use hal::BspToken;
 use hal::uefi::file::BootVolume;
 use hal::uefi::gop::{Gop, ModeNow};
-use spc_core::{CPU_HZ, Fdd, Spc1000};
+use spc_core::{CPU_HZ, Spc1000};
 
 use crate::bootlog::{self, say};
 use crate::keyed::KeyEditor;
+use crate::machine::{self, Machine, Roms, zeroed};
 use crate::media::{Kind, Media};
 use crate::settings::{self, Settings};
 use crate::usbfs::Fs;
@@ -22,6 +22,7 @@ pub struct Files {
     fdd_rom: Option<&'static [u8]>,
     ui: Option<ui::Fonts>,
     ini: Option<&'static [u8]>,
+    roms: Roms,
 }
 
 fn read(t: &BspToken, v: &BootVolume, path: &str) -> Option<&'static [u8]> {
@@ -52,7 +53,33 @@ pub fn read_files(t: &BspToken, v: &BootVolume) -> Option<Files> {
     });
     say(t, format_args!("rom {} bytes, font {}, disk card {}, menu font {}", rom.len(), font.is_some(), fdd_rom.is_some(), ui.is_some()));
     let ini = read(t, v, settings::PATH);
-    Some(Files { rom, font, fdd_rom, ui, ini })
+    // 다른 기종의 ROM (있는 것만 메뉴에서 고를 수 있음)
+    let all = |dir: &str, names: &[&str], out: &mut [&'static [u8]]| {
+        names.iter().zip(out.iter_mut()).all(|(n, o)| {
+            let mut p = ui::Txt::<64>::new();
+            p.push("Machines\\").push(dir).push("\\").push(n);
+            read(t, v, p.as_str()).map(|d| *o = d).is_some()
+        })
+    };
+    let mut roms = Roms::default();
+    let mut a: [&'static [u8]; 6] = [&[]; 6];
+    if all("SPC-1500", &["ipl.rom", "basic.rom", "ss150fnt.bin", "ss151fnt.bin", "ss152fnt.bin", "ss153fnt.bin"], &mut a) {
+        roms.s1500 = Some(a);
+    }
+    let mut x: [&'static [u8]; 3] = [&[]; 3];
+    if all("X1", &["ipl.rom", "ank8.rom", "ank16.rom"], &mut x) {
+        roms.x1 = Some(x);
+    }
+    if all("X1turbo", &["ipl.rom", "ank8.rom", "ank16.rom"], &mut x) {
+        roms.x1turbo = Some(x);
+        for (i, k) in roms.kanji.iter_mut().enumerate() {
+            let mut p = ui::Txt::<64>::new();
+            p.push("Machines\\X1turbo\\kanji").num(i as u64 + 1).push(".rom");
+            *k = read(t, v, p.as_str());
+        }
+    }
+    say(t, format_args!("machines: {:04b}", roms.mask()));
+    Some(Files { rom, font, fdd_rom, ui, ini, roms })
 }
 
 /// 화면: 320x240 그림을 가운데 정수배로, 그 위에 메뉴
@@ -63,6 +90,9 @@ struct Screen {
     scale: usize,
     x: usize,
     y: usize,
+    /// 기계 그림 크기
+    sw: usize,
+    sh: usize,
 }
 
 impl Screen {
@@ -70,16 +100,25 @@ impl Screen {
         let gop = Gop::locate(t)?;
         let mode = gop.now();
         let back = hal::uefi::alloc_u32(t, mode.w as usize * mode.h as usize, false)?;
-        let scale = (mode.w as usize / mc6847::W).min(mode.h as usize / mc6847::H).max(1);
-        if (mode.w as usize) < mc6847::W * scale || (mode.h as usize) < mc6847::H * scale {
+        let mut s = Self { gop, mode, back, scale: 1, x: 0, y: 0, sw: 0, sh: 0 };
+        if !s.source(mc6847::W, mc6847::H) {
             return None;
         }
-        let x = (mode.w as usize - mc6847::W * scale) / 2;
-        let y = (mode.h as usize - mc6847::H * scale) / 2;
-        let mut s = Self { gop, mode, back, scale, x, y };
-        s.clear();
         s.present(t, false);
         Some(s)
+    }
+
+    /// 그림 크기를 바꿈: 가운데 정수배. 화면보다 크면 거짓
+    fn source(&mut self, sw: usize, sh: usize) -> bool {
+        let (mw, mh) = (self.mode.w as usize, self.mode.h as usize);
+        if mw < sw || mh < sh {
+            return false;
+        }
+        self.scale = (mw / sw).min(mh / sh);
+        (self.sw, self.sh) = (sw, sh);
+        (self.x, self.y) = ((mw - sw * self.scale) / 2, (mh - sh * self.scale) / 2);
+        self.clear();
+        true
     }
 
     fn clear(&mut self) {
@@ -90,13 +129,13 @@ impl Screen {
     fn draw(&mut self, fb: &[u32]) {
         let w = self.mode.w as usize;
         let s = self.scale;
-        for sy in 0..mc6847::H {
+        for sy in 0..self.sh {
             let first = (self.y + sy * s) * w + self.x;
-            for (sx, px) in fb[sy * mc6847::W..][..mc6847::W].iter().enumerate() {
+            for (sx, px) in fb[sy * self.sw..][..self.sw].iter().enumerate() {
                 self.back[first + sx * s..first + (sx + 1) * s].fill(*px & 0x00FF_FFFF);
             }
             for k in 1..s {
-                self.back.copy_within(first..first + mc6847::W * s, first + k * w);
+                self.back.copy_within(first..first + self.sw * s, first + k * w);
             }
         }
     }
@@ -109,7 +148,7 @@ impl Screen {
     fn present(&mut self, t: &BspToken, picture_only: bool) {
         let s = self.scale;
         let r = if picture_only {
-            (self.x as u32, self.y as u32, (self.x + mc6847::W * s) as u32, (self.y + mc6847::H * s) as u32)
+            (self.x as u32, self.y as u32, (self.x + self.sw * s) as u32, (self.y + self.sh * s) as u32)
         } else {
             (0, 0, self.mode.w, self.mode.h)
         };
@@ -196,8 +235,8 @@ impl Sound {
         }
     }
 
-    fn push(&mut self, samples: &[i16], volume: u8) {
-        let n = samples.len().min(RING);
+    fn push(&mut self, (left, right, gain): (&[i16], &[i16], i32), volume: u8) {
+        let n = left.len().min(right.len()).min(RING);
         let (play, ring) = match (self.on_usb, self.usb.as_mut(), self.hda.as_mut()) {
             (true, Some(u), _) => (u.port.raw_pos() as usize / 4 % RING, &mut *u.ring),
             (false, _, Some(h)) => (h.raw_pos() as usize / 4 % RING, h.ring()),
@@ -208,11 +247,11 @@ impl Sound {
             self.wp = (play + 2400) % RING;
         }
         let first = self.wp;
-        for &v in &samples[..n] {
-            // openMSX 와 같은 크기 (C 판 spcbridge)
-            let v = (i32::from(v) * 1196 / 1000 * i32::from(volume) / 100).clamp(-32768, 32767) as i16;
-            ring[self.wp * 2] = v;
-            ring[self.wp * 2 + 1] = v;
+        for (&l, &r) in left[..n].iter().zip(&right[..n]) {
+            // SPC 는 openMSX 와 같은 크기 (C 판 spcbridge)
+            let v = |v: i16| (i32::from(v) * gain / 1000 * i32::from(volume) / 100).clamp(-32768, 32767) as i16;
+            ring[self.wp * 2] = v(l);
+            ring[self.wp * 2 + 1] = v(r);
             self.wp = (self.wp + 1) % RING;
         }
         self.flush(first, n);
@@ -275,30 +314,6 @@ const HID_F10: u8 = 0x43;
 const HID_F11: u8 = 0x44;
 const HID_F12: u8 = 0x45;
 
-/// 0 으로 채운 새 영역을 `T` 자리로 (돌려주지 않음)
-fn zeroed<T>(t: &BspToken) -> Option<&'static mut MaybeUninit<T>> {
-    let mem = hal::uefi::alloc_pages(t, core::mem::size_of::<T>(), false)?;
-    // SAFETY: 4 KiB 정렬·크기 충분·0 으로 채운 새 영역
-    Some(unsafe { &mut *mem.as_mut_ptr().cast::<MaybeUninit<T>>() })
-}
-
-/// VDP-UNIT 표시가 켜져 있으면 카드 화면, 아니면 본체(MC6847)
-fn compose(font: &Font, spc: &Spc1000, fb: &mut [u32]) {
-    match spc.hw.vdp.as_deref() {
-        Some(v) if v.reg[1] & 0x40 != 0 => {
-            fb.fill(tms9918::PALETTE[usize::from(v.backdrop())]);
-            let (bx, by) = ((mc6847::W - tms9918::W) / 2, (mc6847::H - tms9918::H) / 2);
-            for y in 0..tms9918::H {
-                let dst = &mut fb[(by + y) * mc6847::W + bx..][..tms9918::W];
-                for (d, &c) in dst.iter_mut().zip(&v.fb[y * tms9918::W..][..tms9918::W]) {
-                    *d = tms9918::PALETTE[usize::from(c & 15)];
-                }
-            }
-        }
-        _ => mc6847::render(font, &spc.hw.vram, spc.hw.gmode, fb),
-    }
-}
-
 /// 떠 있는 창
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Window {
@@ -321,36 +336,44 @@ enum Window {
 }
 
 const LOG_PATH: &str = "X86SPC.LOG";
-const STATE_PATH: &str = "States\\SPC1000.STA";
-const STATE_CAP: usize = 512 * 1024;
+const STATE_CAP: usize = 4 << 20;
 
-fn save_state(t: &BspToken, fs: &mut Fs, host: &mut dyn Host, spc: &mut Spc1000, buf: &mut [u8]) -> &'static str {
-    let ok = spc.save_state(buf).is_some_and(|n| fs.save(t, host.storage(), STATE_PATH, &buf[..n]));
+fn save_state(t: &BspToken, fs: &mut Fs, host: &mut dyn Host, m: &mut Machine, buf: &mut [u8]) -> &'static str {
+    let path = m.kind().state_path();
+    let ok = m.save_state(buf).is_some_and(|n| fs.save(t, host.storage(), path, &buf[..n]));
     bootlog::serial(format_args!("state save {}", if ok { "ok" } else { "FAILED" }));
-    if ok { "# 상태 저장\n지금 상태를 \\States\\SPC1000.STA 에 저장했습니다.\n디스크 내용은 담지 않습니다." } else { "# 상태 저장\n저장하지 못했습니다." }
+    if ok { "# 상태 저장\n지금 상태를 \\States 폴더에 저장했습니다.\n디스크 내용은 담지 않습니다." } else { "# 상태 저장\n저장하지 못했습니다." }
 }
 
 /// 실패하면 알림 글 (성공은 조용히)
-fn load_state(t: &BspToken, fs: &mut Fs, host: &mut dyn Host, spc: &mut Spc1000, card: &mut Option<&'static mut Tms9918>, buf: &mut [u8]) -> Option<&'static str> {
-    let Some(n) = fs.read(t, host.storage(), STATE_PATH, buf) else { return Some("# 상태 불러오기\n저장해 둔 상태가 없습니다.") };
+fn load_state(t: &BspToken, fs: &mut Fs, host: &mut dyn Host, m: &mut Machine, card: &mut Option<&'static mut Tms9918>, buf: &mut [u8]) -> Option<&'static str> {
+    let Some(n) = fs.read(t, host.storage(), m.kind().state_path(), buf) else { return Some("# 상태 불러오기\n저장해 둔 상태가 없습니다.") };
     let data = &buf[..n];
     // VDP-UNIT 은 저장할 때와 같이 맞춤
-    match Spc1000::state_has_vdp(data) {
-        Some(true) => {
-            if let Some(v) = card.take() {
-                spc.attach_vdp(v);
+    if let Machine::S1000(spc) = m {
+        match Spc1000::state_has_vdp(data) {
+            Some(true) => {
+                if let Some(v) = card.take() {
+                    spc.attach_vdp(v);
+                }
             }
-        }
-        Some(false) => {
-            if let Some(v) = spc.hw.vdp.take() {
-                *card = Some(v);
+            Some(false) => {
+                if let Some(v) = spc.hw.vdp.take() {
+                    *card = Some(v);
+                }
             }
+            None => return Some("# 상태 불러오기\n이 판에서 쓸 수 없는 상태 파일입니다."),
         }
-        None => return Some("# 상태 불러오기\n이 판에서 쓸 수 없는 상태 파일입니다."),
     }
-    let ok = spc.load_state(data);
+    let ok = m.load_state(data);
     bootlog::serial(format_args!("state load {}", if ok { "ok" } else { "FAILED" }));
     (!ok).then_some("# 상태 불러오기\n상태 파일이 지금 장치 구성과 맞지 않습니다.")
+}
+
+fn menu_state<'a>(media: &'a Media, m: &Machine, mask: u8, paused: bool, volume: u8) -> ui::MenuState<'a> {
+    let mut st = media.menu_state(m, paused, volume);
+    st.machines = mask;
+    st
 }
 
 /// ROM 을 못 읽었을 때 화면에 적는 글
@@ -364,13 +387,8 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
         say(t, format_args!("ROM size must be 32768"));
         return audio;
     }
-    if let Some(rom) = f.fdd_rom
-        && let Some(slot) = zeroed::<Fdd>(t)
-    {
-        let fdd = Fdd::init_in(slot);
-        if fdd.load_rom(rom) {
-            spc.attach_fdd(fdd);
-        }
+    if let Some(rom) = f.fdd_rom {
+        machine::spc1000_fdd(t, spc, rom);
     }
     // VDP-UNIT 은 뺐다가 다시 꽂을 수 있게 들고 있음
     let mut card: Option<&'static mut Tms9918> = zeroed::<Tms9918>(t).map(|s| {
@@ -409,10 +427,25 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
         return audio;
     };
     let mut ini_old_len = set.write(host.keymap(), ini_old);
+    // 고른 기종. 만든 것은 다시 고를 때 쓰려고 둠
+    let mut slots: [Option<Machine>; 4] = [None, None, None, None];
+    let mut current = Machine::S1000(spc);
+    let want = machine::Kind::from_index(set.machine);
+    if want != machine::Kind::Spc1000
+        && let Some(m) = Machine::create(t, want, &f.roms)
+    {
+        slots[0] = Some(core::mem::replace(&mut current, m));
+    }
+    host.keymap().other = current.kind() != machine::Kind::Spc1000;
+    let m = &mut current;
     // 시작 때 넣어 두는 것
-    media.load_default(t, &mut fs, host.storage(), spc);
+    media.load_default(t, &mut fs, host.storage(), m);
     let Some(mut screen) = Screen::new(t) else { return audio };
-    let (Some(fb), Some(prev)) = (hal::uefi::alloc_u32(t, mc6847::W * mc6847::H, false), hal::uefi::alloc_u32(t, mc6847::W * mc6847::H, false)) else { return audio };
+    let (Some(fb), Some(prev)) = (hal::uefi::alloc_u32(t, machine::FB_MAX, false), hal::uefi::alloc_u32(t, machine::FB_MAX, false)) else { return audio };
+    {
+        let (w, h) = m.size();
+        screen.source(w, h);
+    }
     let mut sound = Sound::new(t, audio, host.storage());
 
     let mut menu = ui::MenuBar::new();
@@ -439,7 +472,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
     }
     // 창에서 쓴 키(Enter·Esc 등)는 모두 뗄 때까지 기계에 넘기지 않음
     let mut swallow = false;
-    let period = tsc_hz * 66817 / u64::from(CPU_HZ);
+    let mut period = tsc_hz * if m.kind() == machine::Kind::Spc1000 { 66817 } else { 66667 } / u64::from(CPU_HZ);
     let mut next = hal::time::tsc() + period;
     let (mut late, mut mark, mut since) = (0u32, hal::time::tsc(), 0u32);
     say(t, format_args!("SPC-1000 running. hold B for BASIC; F8/F9 = save/load state, F10 = menu, F11 = reset, F12 = power off"));
@@ -451,7 +484,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
         match window {
             Window::Tape => {
                 let (moved, e) = tape_win.step(now_ms);
-                redraw |= moved | tape_win.update(&media.tape_state(spc));
+                redraw |= moved | tape_win.update(&media.tape_state(m));
                 tape_ev = e;
             }
             Window::Disk => {
@@ -483,7 +516,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             } else if u == HID_F10 {
                 window = match window {
                     Window::None if f.ui.is_some() => {
-                        menu.show(&media.menu_state(spc, paused, volume));
+                        menu.show(&menu_state(media, m, f.roms.mask(), paused, volume));
                         Window::Menu
                     }
                     _ => Window::None,
@@ -499,7 +532,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                         ui::Key::Esc => window = Window::None,
                         _ => {}
                     },
-                    Window::Menu => match menu.key(k, &media.menu_state(spc, paused, volume)) {
+                    Window::Menu => match menu.key(k, &menu_state(media, m, f.roms.mask(), paused, volume)) {
                         ui::MenuEvent::Action(a) => action = Some(a),
                         ui::MenuEvent::Closed => window = Window::None,
                         ui::MenuEvent::None => {}
@@ -531,11 +564,11 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                         }
                     }
                     Window::Pick(kind) => {
-                        if media.pick_key(t, &mut fs, host.storage(), spc, &mut picker, kind, k) {
+                        if media.pick_key(t, &mut fs, host.storage(), m, &mut picker, kind, k) {
                             // 고르거나 그만두면 연 창으로. 바뀌었으면 들어가는 움직임
                             match kind {
                                 Kind::Tape => {
-                                    let st = media.tape_state(spc);
+                                    let st = media.tape_state(m);
                                     tape_win = ui::TapeWin::new(&st);
                                     if st.sig() != before {
                                         tape_win.inserted();
@@ -543,7 +576,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                                     window = Window::Tape;
                                 }
                                 Kind::Disk(d) => {
-                                    disk_win = media.disk_window(spc);
+                                    disk_win = media.disk_window(m);
                                     disk_win.focus(d as u8, media.disk_sig(d) != before);
                                     window = Window::Disk;
                                 }
@@ -562,31 +595,63 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             match a {
                 ui::Action::PowerOff => quit = true,
                 ui::Action::Reset => {
-                    spc.reset();
+                    m.reset();
                     paused = false;
                     mark = hal::time::tsc();
                     since = 0;
                 }
                 ui::Action::Pause => paused = !paused,
-                ui::Action::VdpUnit => match spc.hw.vdp.take() {
-                    Some(v) => card = Some(v),
-                    None => {
-                        if let Some(v) = card.take() {
-                            spc.attach_vdp(v);
+                ui::Action::VdpUnit => {
+                    if let Machine::S1000(spc) = m {
+                        match spc.hw.vdp.take() {
+                            Some(v) => card = Some(v),
+                            None => {
+                                if let Some(v) = card.take() {
+                                    spc.attach_vdp(v);
+                                }
+                            }
                         }
                     }
-                },
+                }
+                ui::Action::Machine(i) => {
+                    let kind = machine::Kind::from_index(usize::from(i));
+                    if kind != m.kind() {
+                        if let Some(next) = slots[kind.index()].take().or_else(|| Machine::create(t, kind, &f.roms)) {
+                            // 넣은 것은 저장하고 모두 뺌
+                            media.eject_disk(t, &mut fs, host.storage(), m, 0);
+                            media.eject_disk(t, &mut fs, host.storage(), m, 1);
+                            media.eject_tape(m);
+                            let old = core::mem::replace(m, next);
+                            let at = old.kind().index();
+                            slots[at] = Some(old);
+                            m.reset();
+                            host.keymap().other = kind != machine::Kind::Spc1000;
+                            let (w, h) = m.size();
+                            screen.source(w, h);
+                            prev.fill(u32::MAX);
+                            period = tsc_hz * if kind == machine::Kind::Spc1000 { 66817 } else { 66667 } / u64::from(CPU_HZ);
+                            set.machine = kind.index();
+                            paused = false;
+                            swallow = true;
+                            mark = hal::time::tsc();
+                            since = 0;
+                            bootlog::serial(format_args!("machine: {}", kind.key()));
+                        } else {
+                            bootlog::serial(format_args!("machine: cannot start {}", kind.key()));
+                        }
+                    }
+                }
                 ui::Action::Volume(v) => volume = v,
                 ui::Action::StateSave => {
                     about = ui::About::new();
-                    let msg = save_state(t, &mut fs, host, spc, state);
+                    let msg = save_state(t, &mut fs, host, m, state);
                     // 글꼴이 없으면 알림을 그릴 수 없으므로 창을 열지 않음 (보이지 않는 창이 기계를 멈추던 것)
                     if f.ui.is_some() {
                         window = Window::Notice(msg);
                     }
                 }
                 ui::Action::StateLoad => {
-                    if let Some(msg) = load_state(t, &mut fs, host, spc, &mut card, state) {
+                    if let Some(msg) = load_state(t, &mut fs, host, m, &mut card, state) {
                         about = ui::About::new();
                         if f.ui.is_some() {
                             window = Window::Notice(msg);
@@ -612,13 +677,13 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                 }
                 ui::Action::Tape => {
                     if f.ui.is_some() {
-                        tape_win = ui::TapeWin::new(&media.tape_state(spc));
+                        tape_win = ui::TapeWin::new(&media.tape_state(m));
                         window = Window::Tape;
                     }
                 }
                 ui::Action::Disk => {
                     if f.ui.is_some() {
-                        disk_win = media.disk_window(spc);
+                        disk_win = media.disk_window(m);
                         window = Window::Disk;
                     }
                 }
@@ -633,24 +698,24 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             redraw = true;
             match tape_ev {
                 ui::TapeEvent::Close => {
-                    menu.show(&media.menu_state(spc, paused, volume));
+                    menu.show(&menu_state(media, m, f.roms.mask(), paused, volume));
                     window = Window::Menu;
                 }
                 ui::TapeEvent::Insert => {
-                    before = media.tape_state(spc).sig();
+                    before = media.tape_state(m).sig();
                     media.open_folder(t, &mut fs, host.storage(), Kind::Tape);
                     picker.reset();
                     window = Window::Pick(Kind::Tape);
                 }
                 ui::TapeEvent::Pick(i) => {
                     let path = media.tape_recent.list[usize::from(i) % crate::settings::RECENT];
-                    if media.insert_tape(t, &mut fs, host.storage(), spc, path.as_str()) {
-                        tape_win = ui::TapeWin::new(&media.tape_state(spc));
+                    if media.insert_tape(t, &mut fs, host.storage(), m, path.as_str()) {
+                        tape_win = ui::TapeWin::new(&media.tape_state(m));
                         tape_win.inserted();
                     }
                 }
-                ui::TapeEvent::Eject => media.eject_tape(spc),
-                ui::TapeEvent::Rewind => media.rewind(spc),
+                ui::TapeEvent::Eject => media.eject_tape(m),
+                ui::TapeEvent::Rewind => media.rewind(m),
                 ui::TapeEvent::Loaded => window = Window::None,
                 _ => {}
             }
@@ -659,7 +724,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             redraw = true;
             match disk_ev {
                 ui::DiskEvent::Close => {
-                    menu.show(&media.menu_state(spc, paused, volume));
+                    menu.show(&menu_state(media, m, f.roms.mask(), paused, volume));
                     window = Window::Menu;
                 }
                 ui::DiskEvent::Insert(d) => {
@@ -671,32 +736,32 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                 }
                 ui::DiskEvent::Eject(d) => {
                     let d = usize::from(d & 1);
-                    media.eject_disk(t, &mut fs, host.storage(), spc, d);
-                    disk_win.update(media.drive(spc, d));
+                    media.eject_disk(t, &mut fs, host.storage(), m, d);
+                    disk_win.update(media.drive(m, d));
                 }
                 ui::DiskEvent::Next(d) => {
                     let d = usize::from(d & 1);
-                    media.next_disk(t, &mut fs, host.storage(), spc, d);
-                    disk_win.update(media.drive(spc, d));
+                    media.next_disk(t, &mut fs, host.storage(), m, d);
+                    disk_win.update(media.drive(m, d));
                 }
                 ui::DiskEvent::Wp(d) => {
                     let d = usize::from(d & 1);
-                    media.toggle_wp(spc, d);
-                    disk_win.update(media.drive(spc, d));
+                    media.toggle_wp(m, d);
+                    disk_win.update(media.drive(m, d));
                 }
                 ui::DiskEvent::Recent(_) => disk_win.note = "최근 파일이 없습니다",
                 ui::DiskEvent::Pick(d, i) => {
                     let d = usize::from(d & 1);
                     let path = media.disk_recent.list[usize::from(i) % crate::settings::RECENT];
-                    if media.insert_disk(t, &mut fs, host.storage(), spc, d, path.as_str(), 0) {
-                        disk_win = media.disk_window(spc);
+                    if media.insert_disk(t, &mut fs, host.storage(), m, d, path.as_str(), 0) {
+                        disk_win = media.disk_window(m);
                         disk_win.focus(d as u8, true);
                     } else {
                         disk_win.note = "파일을 넣지 못했습니다";
                     }
                 }
                 ui::DiskEvent::Run(_) => {
-                    spc.reset();
+                    m.reset();
                     paused = false;
                     window = Window::None;
                     mark = hal::time::tsc();
@@ -706,10 +771,17 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             }
         }
 
+        if m.turbo_dip_sync() {
+            m.reset();
+            bootlog::serial(format_args!("x1 turbo: boot device switched to match the disk"));
+        }
+
         // 창을 모두 닫았고 설정이 바뀌었으면 저장
         if redraw && window == Window::None {
             set.volume = volume;
-            set.vdp_unit = spc.hw.vdp.is_some();
+            if let Machine::S1000(spc) = m {
+                set.vdp_unit = spc.hw.vdp.is_some();
+            }
             set.tape_dir = media.tape_dir;
             set.disk_dir = media.disk_dir;
             set.tape_recent = media.tape_recent;
@@ -733,18 +805,17 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             if swallow && input.keys == crate::keys::Matrix::NONE {
                 swallow = false;
             }
-            spc.hw.kbd = if swallow { crate::keys::Matrix::NONE.0 } else { input.keys.0 };
-            spc.hw.joy = if swallow { 0 } else { spc_core::joy_from_pad(input.pad) };
-            spc.run_frame();
-            sound.push(&spc.hw.psg.buf[..spc.hw.psg.buf_n], volume);
-            media.save_tick(t, &mut fs, host.storage(), spc);
+            let keys = if swallow { crate::keys::Matrix::NONE } else { input.keys };
+            m.run_frame(&keys, if swallow { 0 } else { input.pad });
+            sound.push(m.audio(), volume);
+            media.save_tick(t, &mut fs, host.storage(), m);
             since += 1;
             meter.frame();
         }
         if meter.tick(t, period, perf) && matches!(window, Window::Sys(_)) {
             redraw = true;
         }
-        compose(&font, spc, fb);
+        m.render(&font, fb);
         if redraw {
             screen.clear();
             screen.draw(fb);
@@ -753,7 +824,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                 match window {
                     Window::None => {}
                     Window::Menu => {
-                        menu.draw(&mut c, fonts, &media.menu_state(spc, paused, volume));
+                        menu.draw(&mut c, fonts, &menu_state(media, m, f.roms.mask(), paused, volume));
                     }
                     Window::About => {
                         about.draw(&mut c, fonts, env!("CARGO_PKG_VERSION"), ui::ABOUT_TEXT);
@@ -793,12 +864,12 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             }
         }
         // 테이프가 도는 동안은 화면 위에 작은 녹음기 (다 읽으면 지움)
-        let reel = run && spc.hw.tape.motor && f.ui.is_some() && media.tape_state(spc).present;
+        let reel = run && m.tape_motor() && f.ui.is_some() && media.tape_state(m).present;
         // 창이 떠 있으면 화면은 다시 그릴 때만 바꿈 (시스템 보기는 1초마다)
         if run && window == Window::None && (reel || reel_shown || fb != prev) {
             screen.draw(fb);
             if reel && let Some(fonts) = f.ui.as_ref() {
-                let s = media.tape_state(spc);
+                let s = media.tape_state(m);
                 ui::draw_running(&mut screen.canvas(), fonts, s.name.as_str(), s.pos_kb, s.size_kb, now_ms);
             }
             screen.present(t, true);
@@ -807,7 +878,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
         reel_shown = reel;
         if since == 300 {
             let now = hal::time::tsc();
-            bootlog::serial(format_args!("frames 300 ({} ms per 300, late {late}) pc {:04X}", (now - mark) * 1000 / tsc_hz, spc.cpu.pc));
+            bootlog::serial(format_args!("frames 300 ({} ms per 300, late {late}) pc {:04X}", (now - mark) * 1000 / tsc_hz, m.pc()));
             mark = now;
             since = 0;
         }
@@ -830,6 +901,6 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
         }
     }
     fs.save(t, host.storage(), LOG_PATH, bootlog::text());
-    media.flush(t, &mut fs, host.storage(), spc);
+    media.flush(t, &mut fs, host.storage(), m);
     sound.finish()
 }

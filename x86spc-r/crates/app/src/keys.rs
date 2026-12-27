@@ -16,6 +16,24 @@ const DEFAULT: &[(u8, u8, u8)] = &[
     (0x2A, 0, 1), (0x36, 0, 1),
 ];
 
+/// SPC-1500·X1 배열 (C 판 `keymap.c` `spc15_layout`). 행 10·11 = X1 숫자패드
+const OTHER: &[(u8, u8, u8)] = &[
+    (0x02,1,7),(0x03,2,7),(0x04,3,7),(0x05,4,7),(0x06,5,7),(0x07,6,7),(0x08,7,7),(0x09,8,7),(0x0A,9,7),(0x0B,9,3),
+    (0x0C,9,2),(0x0D,1,0),
+    (0x10,1,6),(0x11,2,6),(0x12,3,6),(0x13,4,6),(0x14,5,6),(0x15,6,6),(0x16,7,6),(0x17,8,6),(0x18,9,6),(0x19,7,3),
+    (0x1A,6,2),(0x1B,2,3),
+    (0x1E,1,5),(0x1F,2,5),(0x20,3,5),(0x21,4,5),(0x22,5,5),(0x23,6,5),(0x24,7,5),(0x25,8,5),(0x26,9,5),
+    (0x27,9,4),(0x28,8,3),(0x2B,0,5),(0x29,3,3),
+    (0x2C,2,2),(0x2D,6,3),(0x2E,1,4),(0x2F,2,4),(0x30,3,4),(0x31,4,4),(0x32,5,4),
+    (0x33,6,4),(0x34,7,4),(0x35,8,4),
+    (0x39,1,2),(0x1C,1,3),(0x9C,1,3),(0x0E,3,0),(0x01,3,2),(0x0F,4,2),
+    (0xCB,2,1),(0xCD,1,1),(0xC8,3,1),(0xD0,4,1),(0xC7,4,3),(0xD3,4,0),
+    (0x3B,5,1),(0x3C,6,1),(0x3D,7,1),(0x3E,8,1),(0x3F,9,1),
+    (0x3A,2,0),(0x1D,0,2),(0x9D,0,2),(0x38,0,6),(0x46,0,4),(0xB8,9,0),(0x2A,0,1),(0x36,0,1),
+    (0x47,10,7),(0x4B,10,6),(0x4F,10,5),(0x48,10,4),(0x50,10,3),(0x49,10,2),(0x4D,10,1),(0x51,10,0),
+    (0x52,11,0),(0x53,11,1),(0x4A,11,2),(0x4E,11,3),(0x37,11,4),(0xB5,11,5),(0x4C,11,7),
+];
+
 const F11: u8 = 0x57;
 const F12: u8 = 0x58;
 
@@ -48,6 +66,26 @@ fn hid_to_set1(u: u8) -> u8 {
         0x51 => 0xD0,
         0x52 => 0xC8,
         0x58 => 0x9C,
+        // SPC-1500·X1 에서 쓰는 키: Tab, CapsLock, Home, Delete, 숫자패드
+        0x2B => 0x0F,
+        0x39 => 0x3A,
+        0x4A => 0xC7,
+        0x4C => 0xD3,
+        0x54 => 0xB5,
+        0x55 => 0x37,
+        0x56 => 0x4A,
+        0x57 => 0x4E,
+        0x59 => 0x4F,
+        0x5A => 0x50,
+        0x5B => 0x51,
+        0x5C => 0x4B,
+        0x5D => 0x4C,
+        0x5E => 0x4D,
+        0x5F => 0x47,
+        0x60 => 0x48,
+        0x61 => 0x49,
+        0x62 => 0x52,
+        0x63 => 0x53,
         _ => 0,
     }
 }
@@ -67,6 +105,8 @@ pub const SPC_KEYS: &[(&str, u8, u8)] = &[
 pub struct Keymap {
     map: [(u8, u8, u8); 128],
     n: usize,
+    /// SPC-1000 이 아닌 기종 (고정 배열, 키 편집 안 함)
+    pub other: bool,
 }
 
 impl Keymap {
@@ -77,11 +117,12 @@ impl Keymap {
             map[i] = DEFAULT[i];
             i += 1;
         }
-        Self { map, n: DEFAULT.len() }
+        Self { map, n: DEFAULT.len(), other: false }
     }
 
     pub fn set(&self, m: &mut Matrix, code: u8, down: bool) {
-        for &(sc, row, bit) in &self.map[..self.n] {
+        let table: &[(u8, u8, u8)] = if self.other { OTHER } else { &self.map[..self.n] };
+        for &(sc, row, bit) in table {
             if sc == code {
                 if down {
                     m.0[usize::from(row)] &= !(1 << bit);
@@ -167,15 +208,15 @@ pub fn pc_name(code: u8) -> &'static str {
 
 /// 키 행렬 (눌림 = 0)
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Matrix(pub [u8; 10]);
+pub struct Matrix(pub [u8; 13]);
 
 impl Matrix {
-    pub const NONE: Self = Self([0xFF; 10]);
+    pub const NONE: Self = Self([0xFF; 13]);
 }
 
 /// 세트 1 코드 → HID 키 번호 (0 = 없음) — PS/2 키보드에서 메뉴 키를 알아보려고
 pub fn set1_to_hid(code: u8) -> u8 {
-    (4..=0x58u8).find(|&u| hid_to_set1(u) == code).unwrap_or(0)
+    (4..=0x63u8).find(|&u| hid_to_set1(u) == code).unwrap_or(0)
 }
 
 /// HID 키 번호 → 세트 1 코드 (0 = 없음)

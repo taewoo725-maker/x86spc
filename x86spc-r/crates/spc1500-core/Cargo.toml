@@ -1,0 +1,9 @@
+[package]
+name = "spc1500-core"
+description = "삼성 SPC-1500 기계"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+chips = { path = "../chips" }

@@ -8,7 +8,7 @@
 
 | 항목 | 값 |
 |---|---|
-| 판 | **R1.0.0** (2026-12-27) — SPC-1000 만. 태그 `x86spc-r-v1.0.0` |
+| 판 | 낸 판은 **R1.0.0** (2026-12-27, SPC-1000 만. 태그 `x86spc-r-v1.0.0`). 그 뒤 main 에 카세트·디스크 창, 시스템 보기, **SPC-1500·X1·X1 turbo** (판 번호는 아직 안 올림) |
 | 시험 | PC 시험 456 통과, QEMU 두루 시험 270 통과. **실기 미확인** |
 | GitHub | <https://github.com/taewoo725-maker/x86spc> (public). GitHub 릴리스 최신은 `x86spc-r-v1.0.0` |
 | 판 폴더 | `X86SPC_R1.0.0\v1.0.0\` (사용자용·개발자용·개인판). **저장소에 없음** — 만든 PC 에만 있음 |
@@ -124,7 +124,7 @@ C 판 소스 `x86spc1000\`, `x86spc\`, 옛 판 폴더들은 H: 와 D: 모두 **`
 ## 7. 다음에 할 일
 1. **실기 확인** (`docs\15`)
 2. 화면 저장, `SAVE` 한 테이프 저장, 상태 여러 칸
-3. SPC-1500·X1 옮기기
+3. SPC-1500·X1 남은 것: X1 디스크로 부팅 확인, `SAVE` 한 테이프, ROM 카트리지·하드디스크 연결, X1 패드 조정
 
 알려진 것: GitHub 에는 다시 쓰기 전 커밋이 번호를 알면 아직 열린다 (2026-12-27, 그대로 두기로 함).
 
@@ -171,7 +171,14 @@ C 판 소스 `x86spc1000\`, `x86spc\`, 옛 판 폴더들은 H: 와 D: 모두 **`
 - 없는 것: 마우스, 녹음·빨리감기 단추(그림만), 7z, zip 속 wav
 - 테이프 읽는 소리는 넣거나 되감은 뒤 처음 2초만 (모터가 다시 켜져도 안 남)
 - **시스템 보기**(옵션 ▶ `시스템 보기 (CPU)...`): X86MSX `sysview.rs` 의 성능 탭을 `crates/ui/src/sys.rs`·`app/src/perf.rs` 로. CPU 코어별·메모리·디스크, 떠 있는 동안 기계는 계속 돎. 배치(책상 그림) 탭은 안 옮김
-- SPC-1500(`crates/spc1500-core`)·X1·X1 turbo(`crates/x1-core`) 코어는 별도 세션이 옮기는 중. 끝나면 앱에 기종 고르기 연결
+
+**⑧ SPC-1500·X1·X1 turbo**
+- 코어 `crates/spc1500-core`, `crates/x1-core` (별도 세션 두 개로 C 판에서 옮김, 화면·CPU·소리 해시가 C 와 같음. X1 은 디스크 358개 포함). YM2151 은 Nuked OPM(LGPL) 옮김 — 고지 추가
+- 앱: `app/src/machine.rs` 가 네 기종을 같은 모양으로 다룸. 메뉴 옵션 ▶ `기종`, `X86SPC.INI` 의 `Machine=`. ROM 이 없는 기종은 흐리게
+- ROM 자리: `Machines\SPC-1500\` (`ipl.rom`, `basic.rom`, `ss150fnt.bin`~`ss153fnt.bin`), `Machines\X1\` (`ipl.rom`, `ank8.rom`, `ank16.rom`), `Machines\X1turbo\` (앞의 셋 + `kanji1.rom`~`kanji4.rom`)
+- 상태 저장은 기종마다 따로(`States\SPC1500.STA` 등). VDP-UNIT·키 편집은 SPC-1000 만. X1 은 D88 만 읽어서 원시 `.dsk/.2d` 는 바꿔 넣고 쓰기 보호
+- QEMU 확인: 네 기종 켜기·전환·상태 저장, SPC-1500 디스크(CP/M `dir`)·BASIC·테이프 `load`(Lode Runner), X1 테이프 읽기
+- **확인 안 됨:** X1 디스크 부팅(앱에서), X1 turbo 의 게임, 실기
 
 ### 2026-12-26 (집) — Rust 판 시작
 - 0단계: X86MSX 1.0.2 의 플랫폼 층·드라이버를 복사(네트워크·MIDI 뺌), 기획안 `docs\14`

@@ -1,0 +1,9 @@
+[package]
+name = "x1-core"
+description = "Sharp X1 / X1 turbo 기계"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+chips = { path = "../chips" }

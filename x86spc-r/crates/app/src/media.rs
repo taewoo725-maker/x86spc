@@ -1,7 +1,7 @@
 //! 테이프·디스크 넣고 빼기, 파일 고르기 목록, 디스크에 쓴 내용 저장.
 
 use hal::BspToken;
-use spc_core::Spc1000;
+use crate::machine::{Kind as Sys, Machine};
 
 use crate::bootlog::serial;
 use crate::settings::Recent;
@@ -29,7 +29,7 @@ impl Kind {
     fn wants(self, name: &str) -> bool {
         let ext: &[&str] = match self {
             Self::Tape => &[".cas", ".tap", ".zip"],
-            Self::Disk(_) => &[".dsk", ".d88", ".zip"],
+            Self::Disk(_) => &[".dsk", ".d88", ".2d", ".zip"],
         };
         ext.iter().any(|e| ends_with(name, e))
     }
@@ -86,6 +86,8 @@ pub struct Media {
     disk: [&'static mut [u8]; 2],
     disk_path: [Path; 2],
     disk_d88: [bool; 2],
+    /// 쓰면 파일에 되쓸 수 있는 디스크
+    disk_save: [bool; 2],
     /// 지금 들어 있는 것의 이름 (zip 이면 안의 파일)
     tape_label: ui::Txt<64>,
     disk_label: [ui::Txt<64>; 2],
@@ -125,26 +127,26 @@ impl Media {
     }
 
     /// 시작 때: 루트의 `TAPE.CAS`(.TAP), `DISK.DSK`(.D88)
-    pub fn load_default(&mut self, t: &BspToken, fs: &mut Fs, mut st: Option<&mut io_boot::Storage>, spc: &mut Spc1000) {
+    pub fn load_default(&mut self, t: &BspToken, fs: &mut Fs, mut st: Option<&mut io_boot::Storage>, m: &mut Machine) {
         // 최근 목록은 손으로 넣은 것만 남김
         let (tape, disk) = (self.tape_recent, self.disk_recent);
         for n in ["TAPE.CAS", "TAPE.TAP"] {
-            if self.insert_tape(t, fs, st.as_deref_mut(), spc, n) {
+            if self.insert_tape(t, fs, st.as_deref_mut(), m, n) {
                 break;
             }
         }
         for n in ["DISK.DSK", "DISK.D88"] {
-            if self.insert_disk(t, fs, st.as_deref_mut(), spc, 0, n, 0) {
+            if self.insert_disk(t, fs, st.as_deref_mut(), m, 0, n, 0) {
                 break;
             }
         }
         (self.tape_recent, self.disk_recent) = (tape, disk);
     }
 
-    pub fn insert_tape(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, spc: &mut Spc1000, path: &str) -> bool {
+    pub fn insert_tape(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, m: &mut Machine, path: &str) -> bool {
         let Some(p) = Path::join("", path) else { return false };
         // 기계가 버퍼를 보고 있으므로 먼저 뺀 뒤에 덮어씀
-        self.eject_tape(spc);
+        self.eject_tape(m);
         let mut label = ui::Txt::new();
         let n = if ends_with(p.name(), ".zip") {
             let Some(z) = fs.read(t, st, p.as_str(), self.zip) else { return false };
@@ -167,37 +169,37 @@ impl Media {
         self.tape_name = p;
         self.tape_label = label;
         self.tape_recent.add(p.as_str());
-        self.rewind(spc);
+        self.rewind(m);
         serial(format_args!("tape: {} ({n} bytes)", label.as_str()));
         true
     }
 
-    pub fn rewind(&mut self, spc: &mut Spc1000) {
+    pub fn rewind(&mut self, m: &mut Machine) {
         // SAFETY: 버퍼는 끝까지 살고(돌려주지 않는 영역), 덮어쓰기 전에는 늘 테이프를 뺀다(`insert_tape`)
-        let image: &'static [u8] = unsafe { core::slice::from_raw_parts(self.tape.as_ptr(), self.tape_len) };
-        spc.hw.tape.insert(image);
+        let buf: &'static mut [u8] = unsafe { core::slice::from_raw_parts_mut(self.tape.as_mut_ptr(), self.tape.len()) };
+        m.tape_insert(buf, self.tape_len);
     }
 
-    pub fn eject_tape(&mut self, spc: &mut Spc1000) {
-        spc.hw.tape.insert(&[]);
+    pub fn eject_tape(&mut self, m: &mut Machine) {
+        m.tape_eject();
         self.tape_len = 0;
         self.tape_name = Path::EMPTY;
         self.tape_label = ui::Txt::new();
     }
 
-    pub fn insert_disk(&mut self, t: &BspToken, fs: &mut Fs, mut st: Option<&mut io_boot::Storage>, spc: &mut Spc1000, d: usize, path: &str, nth: u8) -> bool {
+    pub fn insert_disk(&mut self, t: &BspToken, fs: &mut Fs, mut st: Option<&mut io_boot::Storage>, m: &mut Machine, d: usize, path: &str, nth: u8) -> bool {
         let Some(p) = Path::join("", path) else { return false };
-        if spc.hw.fdd.is_none() {
+        if !m.has_disk_unit() {
             return false;
         }
-        self.eject_disk(t, fs, st.as_deref_mut(), spc, d);
+        self.eject_disk(t, fs, st.as_deref_mut(), m, d);
         let zipped = ends_with(p.name(), ".zip");
         let mut label = ui::Txt::new();
         let mut set = (0, 1);
         let (d88, n) = if zipped {
             let Some(z) = fs.read(t, st, p.as_str(), self.zip) else { return false };
             let mut name = [0u8; 64];
-            let Ok((n, l, total)) = unzip::extract_nth(&self.zip[..z], "dsk|d88", i32::from(nth), self.disk[d], &mut name) else {
+            let Ok((n, l, total)) = unzip::extract_nth(&self.zip[..z], "dsk|d88|2d", i32::from(nth), self.disk[d], &mut name) else {
                 serial(format_args!("disk: nothing usable in {}", p.name()));
                 return false;
             };
@@ -211,15 +213,30 @@ impl Media {
             label.push(p.name());
             (ends_with(p.name(), ".d88"), n)
         };
+        // X1 은 D88 만 받으므로 원시 이미지는 바꿔 넣음 (되쓰지 않음)
+        let (mut d88, mut n, mut converted) = (d88, n, false);
+        if matches!(m.kind(), Sys::X1 | Sys::X1Turbo) && !d88 {
+            if n > self.zip.len() {
+                return false;
+            }
+            self.zip[..n].copy_from_slice(&self.disk[d][..n]);
+            let Some(len) = x1_core::raw2d_to_d88(&self.zip[..n], self.disk[d]) else {
+                serial(format_args!("disk image not recognised: {}", p.name()));
+                return false;
+            };
+            (d88, n, converted) = (true, len, true);
+        }
         // SAFETY: 영역은 끝까지 살고, 덮어쓰기 전에는 늘 디스크를 뺀다(`eject_disk`)
         let image: &'static mut [u8] = unsafe { core::slice::from_raw_parts_mut(self.disk[d].as_mut_ptr(), n) };
-        let Some(fdd) = spc.hw.fdd.as_deref_mut() else { return false };
-        let ok = if d88 { fdd.insert_d88(d, image) } else { fdd.insert(d, Some(image), false) };
+        let ok = m.disk_insert(d, image, d88);
         if ok {
-            // zip 안의 디스크는 되쓸 수 없으므로 쓰기 보호
-            if zipped {
-                fdd.card.drive[d].wp = true;
+            // zip 안의 것과 바꿔 넣은 것은 되쓸 수 없으므로 쓰기 보호
+            if zipped || converted {
+                m.set_disk_wp(d, true);
             }
+            // SPC 의 D88 은 읽기만
+            let keep = !zipped && !converted && (!d88 || matches!(m.kind(), Sys::X1 | Sys::X1Turbo));
+            self.disk_save[d] = keep;
             self.disk_path[d] = p;
             self.disk_d88[d] = d88;
             self.disk_label[d] = label;
@@ -233,37 +250,32 @@ impl Media {
     }
 
     /// zip 안의 다음 디스크
-    pub fn next_disk(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, spc: &mut Spc1000, d: usize) {
+    pub fn next_disk(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, m: &mut Machine, d: usize) {
         let (at, total) = self.disk_set[d];
         if total > 1 {
             let p = self.disk_path[d];
-            self.insert_disk(t, fs, st, spc, d, p.as_str(), (at + 1) % total);
+            self.insert_disk(t, fs, st, m, d, p.as_str(), (at + 1) % total);
         }
     }
 
     /// 쓰기 보호 바꾸기 (zip 안의 디스크는 늘 보호)
-    pub fn toggle_wp(&mut self, spc: &mut Spc1000, d: usize) {
-        if !ends_with(self.disk_path[d].name(), ".zip")
-            && !self.disk_d88[d]
-            && self.disk_path[d].n > 0
-            && let Some(fdd) = spc.hw.fdd.as_deref_mut()
-        {
-            fdd.card.drive[d].wp = !fdd.card.drive[d].wp;
+    pub fn toggle_wp(&mut self, m: &mut Machine, d: usize) {
+        if self.disk_save[d] && self.disk_path[d].n > 0 {
+            let wp = m.disk_wp(d);
+            m.set_disk_wp(d, !wp);
         }
     }
 
     /// 디스크 창이 보여 줄 드라이브 상태
-    pub fn drive(&self, spc: &Spc1000, d: usize) -> ui::Drive {
+    pub fn drive(&self, m: &mut Machine, d: usize) -> ui::Drive {
         let mut v = ui::Drive { n: d as u8, set: (1, 1), ..ui::Drive::default() };
         if self.disk_path[d].n > 0 {
             v.present = true;
             v.name.push(self.disk_label[d].as_str());
             v.set = (self.disk_set[d].0 + 1, self.disk_set[d].1);
         }
-        if let Some(fdd) = spc.hw.fdd.as_deref() {
-            v.wp = fdd.card.drive[d].wp;
-            v.busy = u8::from(fdd.card.motor && v.present);
-        }
+        v.wp = m.disk_wp(d);
+        v.busy = u8::from(m.disk_motor() && v.present);
         v
     }
 
@@ -272,22 +284,22 @@ impl Media {
         self.disk_path[d].as_str().bytes().chain(self.disk_label[d].as_str().bytes()).fold(0x811C_9DC5, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193))
     }
 
-    pub fn disk_window(&self, spc: &Spc1000) -> ui::DiskWin {
-        let mut w = ui::DiskWin::new(&[self.drive(spc, 0), self.drive(spc, 1)]);
+    pub fn disk_window(&self, m: &mut Machine) -> ui::DiskWin {
+        let mut w = ui::DiskWin::new(&[self.drive(m, 0), self.drive(m, 1)]);
         for t in &self.disk_recent.list[..self.disk_recent.n] {
             w.add_recent(file_name(t.as_str()));
         }
         w
     }
 
-    pub fn tape_state(&self, spc: &Spc1000) -> ui::TapeState {
-        let tape = &spc.hw.tape;
-        let at = (self.tape_len as u64 * tape.bit).checked_div(tape.total_bits()).unwrap_or(0);
+    pub fn tape_state(&self, m: &Machine) -> ui::TapeState {
+        let (pos, total) = m.tape_at();
+        let at = (self.tape_len as u64 * pos).checked_div(total).unwrap_or(0);
         let mut s = ui::TapeState {
             present: self.tape_len > 0,
             size_kb: self.tape_len.div_ceil(1024) as u32,
             pos_kb: at.div_ceil(1024) as u32,
-            motor: tape.motor,
+            motor: m.tape_motor(),
             recent_n: self.tape_recent.n,
             ..ui::TapeState::default()
         };
@@ -298,38 +310,31 @@ impl Media {
         s
     }
 
-    pub fn eject_disk(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, spc: &mut Spc1000, d: usize) {
-        self.save(t, fs, st, spc, d);
-        if let Some(fdd) = spc.hw.fdd.as_deref_mut() {
-            fdd.insert(d, None, false);
-        }
+    pub fn eject_disk(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, m: &mut Machine, d: usize) {
+        self.save(t, fs, st, m, d);
+        m.disk_eject(d);
         self.disk_path[d] = Path::EMPTY;
         self.disk_label[d] = ui::Txt::new();
         self.disk_set[d] = (0, 1);
         self.pending[d] = false;
     }
 
-    fn save(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, spc: &mut Spc1000, d: usize) {
-        let Some(fdd) = spc.hw.fdd.as_deref_mut() else { return };
-        let drive = &mut fdd.card.drive[d];
-        let written = self.pending[d] || drive.dirty;
-        drive.dirty = false;
+    fn save(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, m: &mut Machine, d: usize) {
+        let written = m.disk_take_dirty(d) || self.pending[d];
         self.pending[d] = false;
-        if !written || self.disk_d88[d] || self.disk_path[d].n == 0 || ends_with(self.disk_path[d].name(), ".zip") {
+        if !written || !self.disk_save[d] || self.disk_path[d].n == 0 {
             return;
         }
-        if let Some(data) = drive.data.as_deref() {
+        if let Some(data) = m.disk_data(d) {
             let ok = fs.overwrite(t, st, self.disk_path[d].as_str(), data);
             serial(format_args!("disk {} save {}: {}", ['A', 'B'][d], if ok { "ok" } else { "FAILED" }, self.disk_path[d].name()));
         }
     }
 
     /// 프레임마다: 쓰기가 멎고 모터가 꺼진 뒤 2 초 지나면 저장
-    pub fn save_tick(&mut self, t: &BspToken, fs: &mut Fs, mut st: Option<&mut io_boot::Storage>, spc: &mut Spc1000) {
+    pub fn save_tick(&mut self, t: &BspToken, fs: &mut Fs, mut st: Option<&mut io_boot::Storage>, m: &mut Machine) {
         for d in 0..2 {
-            let Some(fdd) = spc.hw.fdd.as_deref_mut() else { return };
-            if fdd.card.drive[d].dirty {
-                fdd.card.drive[d].dirty = false;
+            if m.disk_take_dirty(d) {
                 self.pending[d] = true;
                 self.quiet[d] = 0;
             }
@@ -338,33 +343,38 @@ impl Media {
             }
             self.quiet[d] += 1;
             // 모터를 끄지 않는 프로그램도 있어, 쓰기 없이 10 초가 지나면 모터가 돌아도 저장
-            if (self.quiet[d] >= SAVE_AFTER && !fdd.card.motor) || self.quiet[d] >= 600 {
-                self.save(t, fs, st.as_deref_mut(), spc, d);
+            if (self.quiet[d] >= SAVE_AFTER && !m.disk_motor()) || self.quiet[d] >= 600 {
+                self.save(t, fs, st.as_deref_mut(), m, d);
             }
         }
     }
 
-    pub fn flush(&mut self, t: &BspToken, fs: &mut Fs, mut st: Option<&mut io_boot::Storage>, spc: &mut Spc1000) {
+    pub fn flush(&mut self, t: &BspToken, fs: &mut Fs, mut st: Option<&mut io_boot::Storage>, m: &mut Machine) {
         for d in 0..2 {
-            self.save(t, fs, st.as_deref_mut(), spc, d);
+            self.save(t, fs, st.as_deref_mut(), m, d);
         }
     }
 
-    pub fn menu_state<'a>(&'a self, spc: &Spc1000, paused: bool, volume: u8) -> ui::MenuState<'a> {
-        let fdd = spc.hw.fdd.is_some();
+    pub fn menu_state<'a>(&'a self, m: &Machine, paused: bool, volume: u8) -> ui::MenuState<'a> {
         let disk = |d: usize| (self.disk_path[d].n > 0).then(|| self.disk_label[d].as_str());
         let mut st = ui::MenuState::default();
         st.paused = paused;
-        st.vdp_unit = spc.hw.vdp.is_some();
+        st.vdp_unit = matches!(m, Machine::S1000(s) if s.hw.vdp.is_some());
         st.volume = volume;
         st.tape = (self.tape_len > 0).then(|| self.tape_label.as_str());
         st.disk = [disk(0), disk(1)];
-        st.tape_busy = spc.hw.tape.motor;
-        let motor = spc.hw.fdd.as_deref().is_some_and(|f| f.card.motor);
-        st.disk_busy = [motor, motor];
+        st.tape_busy = m.tape_motor();
+        st.disk_busy = [m.disk_motor(); 2];
         st.shortcuts = &[(ui::Action::StateSave, "F8"), (ui::Action::StateLoad, "F9"), (ui::Action::Reset, "F11"), (ui::Action::PowerOff, "F12")];
-        st.disabled = if fdd { &[] } else { &[ui::Action::Disk] };
-        st.machine = "삼성 SPC-1000";
+        st.disabled = match (m.kind(), m.has_disk_unit()) {
+            (Sys::Spc1000, true) => &[],
+            (Sys::Spc1000, false) => &[ui::Action::Disk],
+            // VDP-UNIT 과 키 편집은 SPC-1000 만
+            (_, true) => &[ui::Action::VdpUnit, ui::Action::KeyEdit],
+            (_, false) => &[ui::Action::VdpUnit, ui::Action::KeyEdit, ui::Action::Disk],
+        };
+        st.machine = m.kind().name();
+        st.machine_at = m.kind().index() as u8;
         st
     }
 
@@ -415,7 +425,7 @@ impl Media {
 
     /// 키 하나. 창을 닫아야 하면 참
     #[allow(clippy::too_many_arguments)]
-    pub fn pick_key(&mut self, t: &BspToken, fs: &mut Fs, mut st: Option<&mut io_boot::Storage>, spc: &mut Spc1000, picker: &mut ui::Picker, kind: Kind, key: ui::Key) -> bool {
+    pub fn pick_key(&mut self, t: &BspToken, fs: &mut Fs, mut st: Option<&mut io_boot::Storage>, m: &mut Machine, picker: &mut ui::Picker, kind: Kind, key: ui::Key) -> bool {
         let event = {
             let entries = entries(&self.items[..self.n], self.names);
             picker.key(key, &view(&entries[..self.n], &self.order[..self.n], self.folder.as_str(), kind))
@@ -447,10 +457,10 @@ impl Media {
                 if let Some(p) = child(self, i) {
                     match kind {
                         Kind::Tape => {
-                            self.insert_tape(t, fs, st.as_deref_mut(), spc, p.as_str());
+                            self.insert_tape(t, fs, st.as_deref_mut(), m, p.as_str());
                         }
                         Kind::Disk(d) => {
-                            self.insert_disk(t, fs, st, spc, d, p.as_str(), 0);
+                            self.insert_disk(t, fs, st, m, d, p.as_str(), 0);
                         }
                     }
                 }
