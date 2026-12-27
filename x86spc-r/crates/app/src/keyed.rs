@@ -4,11 +4,12 @@ use core::fmt::Write;
 
 use hal::BspToken;
 
-use crate::keys::{Keymap, SPC_KEYS, pc_name, set1_of_hid};
+use crate::keys::{Keymap, keys_of, pc_name, set1_of_hid};
 
 const ROW: usize = 64;
-/// 맨 위 줄 = 모두 처음대로
-const N: usize = SPC_KEYS.len() + 1;
+/// 줄 수 한도: 맨 위 줄(모두 처음대로) + 가장 긴 키 목록(X1)
+const N: usize = 112;
+const _: () = assert!(crate::keys::KEYS_X1.len() < N);
 
 pub enum Event {
     None,
@@ -21,6 +22,8 @@ pub struct KeyEditor {
     text: [[u8; ROW]; N],
     len: [usize; N],
     order: [u16; N],
+    /// 지금 기종의 줄 수
+    n: usize,
     picker: ui::Picker,
 }
 
@@ -49,7 +52,9 @@ impl KeyEditor {
         let mut l = Line(&mut self.text[0], 0);
         let _ = l.write_str("(모두 처음 배열로)");
         self.len[0] = l.1;
-        for (i, &(name, row, bit)) in SPC_KEYS.iter().enumerate() {
+        let keys = keys_of(map.kind);
+        self.n = keys.len() + 1;
+        for (i, &(name, row, bit)) in keys.iter().enumerate() {
             let mut l = Line(&mut self.text[i + 1], 0);
             let _ = write!(l, "{name:<8} ←  ");
             let mut first = true;
@@ -83,12 +88,12 @@ impl KeyEditor {
         let mut picker = self.picker;
         let event = {
             let entries = self.entries();
-            picker.key(k, &view(&entries, &self.order))
+            picker.key(k, &view(&entries[..self.n], &self.order[..self.n]))
         };
         self.picker = picker;
         match event {
             ui::PickEvent::Choose(0) => {
-                *map = Keymap::new();
+                map.reset_current();
                 self.refresh(map);
                 Event::None
             }
@@ -100,7 +105,7 @@ impl KeyEditor {
 
     /// 기다리던 중 눌린 키 (HID)
     pub fn pressed(&mut self, map: &mut Keymap, key: usize, hid: u8) {
-        let (_, row, bit) = SPC_KEYS[key];
+        let (_, row, bit) = keys_of(map.kind)[key];
         match hid {
             0x29 => {}                       // Esc: 취소
             0x4C => map.restore(row, bit),   // Del: 처음대로
@@ -119,16 +124,16 @@ impl KeyEditor {
         let mut picker = self.picker;
         {
             let entries = self.entries();
-            picker.draw(c, f, &view(&entries, &self.order));
+            picker.draw(c, f, &view(&entries[..self.n], &self.order[..self.n]));
         }
         self.picker = picker;
     }
 
-    pub fn draw_wait(&mut self, c: &mut ui::Canvas, f: &ui::Fonts, key: usize) {
+    pub fn draw_wait(&mut self, c: &mut ui::Canvas, f: &ui::Fonts, kind: usize, key: usize) {
         self.draw(c, f);
         let mut b = [0u8; 256];
         let mut at = 0;
-        for s in ["# 키 바꾸기: ", SPC_KEYS[key].0, "\n새 PC 키를 누르세요.\nEsc 취소 · Del 처음대로"] {
+        for s in ["# 키 바꾸기: ", keys_of(kind)[key].0, "\n새 PC 키를 누르세요.\nEsc 취소 · Del 처음대로"] {
             b[at..at + s.len()].copy_from_slice(s.as_bytes());
             at += s.len();
         }

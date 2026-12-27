@@ -18,6 +18,45 @@ X86SPC 는 GNU GPL v3 또는 그 이후 판으로 배포합니다. 아무 보증
 
 made in Kim.T.W.";
 
+/// 도움말 본문 (C 판 `help.h` 를 이 판의 키·메뉴에 맞춤)
+pub const HELP_TEXT: &str = "\
+# 바로 가기 키
+F7 일시정지 · F8 빠른 저장 · F9 빠른 불러오기
+F10 메뉴 열기·닫기 · F11 리셋 · F12 전원 끄기
+
+# 메뉴와 창
+↑↓ 고르기 · → Enter 열기 · ← Esc 한 단계 닫기
+목록에서는 글자 키로 그 글자로 시작하는 줄에 가고, PgUp·PgDn·Home·End 로 넘깁니다. Backspace 는 위 폴더.
+메뉴와 창이 열려 있으면 기계는 멈춥니다 (믹서·시스템 보기는 계속 돎).
+
+# 파일 메뉴
+카세트, 디스크, 빠른 저장·불러오기, 상태 저장(새 자리)·불러오기(목록), SPC 리부팅, PC 리부팅, 전원 끄기.
+
+# 실행·옵션·도움말 메뉴
+리셋, 일시정지, 기종(SPC-1000 · 1500 · X1 · X1 turbo), VDP-UNIT(SPC-1000), 음량, 믹서, 입력 장치, 키 편집, 시스템 보기, 도움말, 정보.
+
+# 상태 저장
+빠른 저장은 기종마다 한 자리, 상태 저장은 누를 때마다 \\States 폴더에 새 자리를 만듭니다. 다른 기종의 상태를 고르면 그 기종으로 바꾸고, 저장할 때 넣었던 테이프·디스크도 다시 넣습니다.
+디스크·테이프의 내용은 상태에 담지 않습니다.
+
+# 카세트 창
+Enter 고르기 · F3 되감기 · F4 꺼내기 · Esc 돌아가기
+
+# 디스크 창
+Enter 디스크 넣기 · F1 최근 파일 · F2 쓰기 보호 · F3 zip 안의 다음 디스크 · F4 꺼내기 · F5 리셋하고 실행
+
+# SPC-1000 키보드
+Shift = SHIFT, Ctrl = CTRL, 왼 Alt = GRAPH, ScrollLock = BREAK, End = IPL, PC 의 = 키는 ^. 켤 때 B 를 누르고 있으면 BASIC.
+
+# SPC-1500 · X1 키보드
+Tab, CapsLock, Home, Delete, 방향키를 그대로 씁니다. 왼 Alt = GRAPH, 오른 Alt = 한글, ScrollLock = BREAK. X1 은 숫자패드도 씁니다.
+
+# 키 편집
+옵션 → 키 편집: SPC 키를 고르고 Enter, 그다음 PC 키를 누릅니다. Del 은 그 키만 처음대로, 맨 윗줄은 모두 처음대로. 바꾼 키는 기종마다 따로 저장됩니다.
+
+# 게임패드
+Start = 메뉴, Select = 일시정지. 배치는 옵션 → 입력 장치.";
+
 /// 정보 창의 상태
 #[derive(Clone, Copy, Debug, Default)]
 pub struct About {
@@ -80,6 +119,16 @@ impl About {
     }
 
     /// `version` 은 머리 띠의 판 번호 글, `text` 는 본문([`ABOUT_TEXT`]). 돌려줌 = 그린 사각형
+    /// 도움말 창: 머리 띠 없이 본문([`HELP_TEXT`])만
+    pub fn draw_help(&mut self, c: &mut Canvas<'_>, f: &Fonts) -> Rect {
+        let k = Scale::of(c.width(), c.height());
+        let p = |v: u32| k.p(v);
+        let fr = frame(c, f, k, 800, 560, "X86SPC 도움말", "", &[("↑↓", "넘기기"), ("Esc", "닫기")]);
+        let (x, w) = (fr.x + p(25), fr.w.saturating_sub(p(50)));
+        self.body(c, f, k, (x, w, fr.body_y + p(14), fr.cmd_y.saturating_sub(p(10))), fr.x + fr.w, HELP_TEXT);
+        fr.rect
+    }
+
     pub fn draw(&mut self, c: &mut Canvas<'_>, f: &Fonts, version: &str, text: &str) -> Rect {
         let k = Scale::of(c.width(), c.height());
         let p = |v: u32| k.p(v);
@@ -106,8 +155,15 @@ impl About {
         f.draw(c, Face::Regular, nx + p(12), y + p(27), p(28), version, p(12), MUTED, vmax);
         let sub = "x86 PC 에서 바로 켜지는 SPC-1000 · 1500 · X1";
         f.draw(c, Face::Regular, tx, y + p(62), p(24), sub, p(14), TEXT, tmax);
-        // 본문
-        let (by, bottom) = (y + h + p(16), fr.cmd_y.saturating_sub(p(10)));
+        self.body(c, f, k, (x, w, y + h + p(16), fr.cmd_y.saturating_sub(p(10))), fr.x + fr.w, text);
+        fr.rect
+    }
+
+    /// 스크롤 본문. `at` = (왼쪽, 폭, 위, 아래), `right` = 창의 오른쪽 끝
+    fn body(&mut self, c: &mut Canvas<'_>, f: &Fonts, k: Scale, at: (u32, u32, u32, u32), right: u32, text: &str) {
+        let p = |v: u32| k.p(v);
+        let t = k.line();
+        let (x, w, by, bottom) = at;
         let (px, lh) = (p(14), p(25).max(1));
         let tw = w.saturating_sub(p(12));
         let vis = (bottom.saturating_sub(by) / lh).max(1) as usize;
@@ -127,8 +183,7 @@ impl About {
             }
             n += 1;
         });
-        let bx = (fr.x + fr.w).saturating_sub(p(14));
+        let bx = right.saturating_sub(p(14));
         scrollbar(c, k, bx, by, bottom.saturating_sub(by), top, vis, total);
-        fr.rect
     }
 }

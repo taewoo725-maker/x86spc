@@ -2,7 +2,10 @@
 
 use core::fmt::Write;
 
-use crate::keys::{Keymap, SPC_KEYS};
+use crate::keys::{Keymap, LAYOUTS, keys_of};
+
+/// 바꾼 키의 설정 이름 (배열마다). 첫 것은 전부터 쓰던 SPC-1000
+const KEY_PREFIX: [&str; LAYOUTS] = ["Key", "Key15", "KeyX1", "KeyX1t"];
 
 pub const PATH: &str = "X86SPC.INI";
 pub const CAP: usize = 8192;
@@ -108,13 +111,12 @@ impl Settings {
                 _ if self.input.parse(k, v) => {}
                 _ if self.mixer.parse(k, v) => {}
                 _ => {
-                    // Key.<행>.<비트>=<코드 16진>,...
+                    // Key.<행>.<비트>=<코드 16진>,... (Key15·KeyX1·KeyX1t = 다른 기종)
                     let mut p = k.split('.');
-                    if p.next() != Some("Key") {
-                        continue;
-                    }
+                    let head = p.next().unwrap_or("");
+                    let Some(kind) = KEY_PREFIX.iter().position(|&x| x == head) else { continue };
                     let (Some(Ok(row)), Some(Ok(bit))) = (p.next().map(str::parse::<u8>), p.next().map(str::parse::<u8>)) else { continue };
-                    if !SPC_KEYS.iter().any(|e| e.1 == row && e.2 == bit) {
+                    if !keys_of(kind).iter().any(|e| e.1 == row && e.2 == bit) {
                         continue;
                     }
                     let mut codes = [0u8; 4];
@@ -123,14 +125,16 @@ impl Settings {
                         codes[n] = c;
                         n += 1;
                     }
+                    let now = core::mem::replace(&mut map.kind, kind);
                     map.assign(row, bit, &codes[..n]);
+                    map.kind = now;
                 }
             }
         }
     }
 
     /// `out` 에 INI 글. 쓴 바이트 수
-    pub fn write(&self, map: &Keymap, out: &mut [u8]) -> usize {
+    pub fn write(&self, map: &mut Keymap, out: &mut [u8]) -> usize {
         struct W<'a>(&'a mut [u8], usize);
         impl Write for W<'_> {
             fn write_str(&mut self, s: &str) -> core::fmt::Result {
@@ -152,15 +156,20 @@ impl Settings {
                 let _ = write!(w, "{key}={}\r\n", t.as_str());
             }
         }
-        for &(_, row, bit) in SPC_KEYS {
-            if map.changed(row, bit) {
-                let _ = write!(w, "Key.{row}.{bit}=");
-                for (i, c) in map.codes(row, bit).enumerate() {
-                    let _ = write!(w, "{}{c:02X}", if i > 0 { "," } else { "" });
+        let now = map.kind;
+        for (kind, prefix) in KEY_PREFIX.iter().enumerate() {
+            map.kind = kind;
+            for &(_, row, bit) in keys_of(kind) {
+                if map.changed(row, bit) {
+                    let _ = write!(w, "{prefix}.{row}.{bit}=");
+                    for (i, c) in map.codes(row, bit).enumerate() {
+                        let _ = write!(w, "{}{c:02X}", if i > 0 { "," } else { "" });
+                    }
+                    let _ = w.write_str("\r\n");
                 }
-                let _ = w.write_str("\r\n");
             }
         }
+        map.kind = now;
         w.1
     }
 }

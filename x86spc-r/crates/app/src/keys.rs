@@ -101,40 +101,68 @@ pub const SPC_KEYS: &[(&str, u8, u8)] = &[
     ("IPL", 9, 0), ("LEFT", 5, 2), ("RIGHT", 4, 2), ("UP", 7, 2), ("DOWN", 8, 2), ("F1", 5, 1), ("F2", 6, 1), ("F3", 7, 1), ("F4", 8, 1), ("F5", 9, 1),
 ];
 
-/// PC 키(세트 1) → SPC 행·비트. 키 편집기가 바꾼다
-pub struct Keymap {
-    map: [(u8, u8, u8); 128],
-    n: usize,
-    /// SPC-1000 이 아닌 기종 (고정 배열, 키 편집 안 함)
-    pub other: bool,
+/// SPC-1500 키 (C 판 `fe_keyed.inc` `km_tab1500`)
+pub const KEYS_1500: &[(&str, u8, u8)] = &[
+    ("A", 1, 5), ("B", 3, 4), ("C", 1, 4), ("D", 3, 5), ("E", 3, 6), ("F", 4, 5), ("G", 5, 5), ("H", 6, 5), ("I", 8, 6),
+    ("J", 7, 5), ("K", 8, 5), ("L", 9, 5), ("M", 5, 4), ("N", 4, 4), ("O", 9, 6), ("P", 7, 3), ("Q", 1, 6), ("R", 4, 6),
+    ("S", 2, 5), ("T", 5, 6), ("U", 7, 6), ("V", 2, 4), ("W", 2, 6), ("X", 6, 3), ("Y", 6, 6), ("Z", 2, 2), ("1", 1, 7),
+    ("2", 2, 7), ("3", 3, 7), ("4", 4, 7), ("5", 5, 7), ("6", 6, 7), ("7", 7, 7), ("8", 8, 7), ("9", 9, 7), ("0", 9, 3),
+    ("-", 9, 2), ("=", 1, 0), ("`", 3, 3), ("[", 6, 2), ("]", 2, 3), ("\\", 0, 5), (";", 9, 4), ("'", 8, 3), (",", 6, 4),
+    (".", 7, 4), ("/", 8, 4), ("SPACE", 1, 2), ("RETURN", 1, 3), ("BS", 3, 0), ("ESC", 3, 2), ("TAB", 4, 2), ("CAPS", 2, 0),
+    ("SHIFT", 0, 1), ("CTRL", 0, 2), ("GRAPH", 0, 6), ("BREAK", 0, 4), ("한글", 9, 0), ("HOME", 4, 3), ("DEL", 4, 0),
+    ("LEFT", 2, 1), ("RIGHT", 1, 1), ("UP", 3, 1), ("DOWN", 4, 1), ("F1", 5, 1), ("F2", 6, 1), ("F3", 7, 1), ("F4", 8, 1),
+    ("F5", 9, 1),
+];
+
+/// X1·X1 turbo 키 = SPC-1500 + 숫자패드·F6~F10 (C 판 `km_x1_extra`, F6~F10 은 기본 PC 키 없음)
+pub const KEYS_X1: &[(&str, u8, u8)] = &[
+    ("A", 1, 5), ("B", 3, 4), ("C", 1, 4), ("D", 3, 5), ("E", 3, 6), ("F", 4, 5), ("G", 5, 5), ("H", 6, 5), ("I", 8, 6),
+    ("J", 7, 5), ("K", 8, 5), ("L", 9, 5), ("M", 5, 4), ("N", 4, 4), ("O", 9, 6), ("P", 7, 3), ("Q", 1, 6), ("R", 4, 6),
+    ("S", 2, 5), ("T", 5, 6), ("U", 7, 6), ("V", 2, 4), ("W", 2, 6), ("X", 6, 3), ("Y", 6, 6), ("Z", 2, 2), ("1", 1, 7),
+    ("2", 2, 7), ("3", 3, 7), ("4", 4, 7), ("5", 5, 7), ("6", 6, 7), ("7", 7, 7), ("8", 8, 7), ("9", 9, 7), ("0", 9, 3),
+    ("-", 9, 2), ("=", 1, 0), ("`", 3, 3), ("[", 6, 2), ("]", 2, 3), ("\\", 0, 5), (";", 9, 4), ("'", 8, 3), (",", 6, 4),
+    (".", 7, 4), ("/", 8, 4), ("SPACE", 1, 2), ("RETURN", 1, 3), ("BS", 3, 0), ("ESC", 3, 2), ("TAB", 4, 2), ("CAPS", 2, 0),
+    ("SHIFT", 0, 1), ("CTRL", 0, 2), ("GRAPH", 0, 6), ("BREAK", 0, 4), ("한글", 9, 0), ("HOME", 4, 3), ("DEL", 4, 0),
+    ("LEFT", 2, 1), ("RIGHT", 1, 1), ("UP", 3, 1), ("DOWN", 4, 1), ("F1", 5, 1), ("F2", 6, 1), ("F3", 7, 1), ("F4", 8, 1),
+    ("F5", 9, 1), ("KP7", 10, 7), ("KP8", 10, 4), ("KP9", 10, 2), ("KP4", 10, 6), ("KP5", 11, 7), ("KP6", 10, 1), ("KP1", 10, 5),
+    ("KP2", 10, 3), ("KP3", 10, 0), ("KP0", 11, 0), ("KP.", 11, 1), ("KP-", 11, 2), ("KP+", 11, 3), ("KP*", 11, 4),
+    ("KP/", 11, 5), ("F6", 12, 0), ("F7", 12, 1), ("F8", 12, 2), ("F9", 12, 3), ("F10", 12, 4),
+];
+
+/// 배열 수: SPC-1000 · SPC-1500 · X1 · X1 turbo (`machine::Kind` 차례, 바꾼 키는 기종마다 따로)
+pub const LAYOUTS: usize = 4;
+
+pub fn keys_of(kind: usize) -> &'static [(&'static str, u8, u8)] {
+    match kind {
+        0 => SPC_KEYS,
+        1 => KEYS_1500,
+        _ => KEYS_X1,
+    }
 }
 
-impl Keymap {
-    pub const fn new() -> Self {
+fn default_of(kind: usize) -> &'static [(u8, u8, u8)] {
+    if kind == 0 { DEFAULT } else { OTHER }
+}
+
+/// 배열 하나
+#[derive(Clone, Copy)]
+struct Table {
+    map: [(u8, u8, u8); 128],
+    n: usize,
+}
+
+impl Table {
+    const fn of(def: &[(u8, u8, u8)]) -> Self {
         let mut map = [(0u8, 0u8, 0u8); 128];
         let mut i = 0;
-        while i < DEFAULT.len() {
-            map[i] = DEFAULT[i];
+        while i < def.len() {
+            map[i] = def[i];
             i += 1;
         }
-        Self { map, n: DEFAULT.len(), other: false }
+        Self { map, n: def.len() }
     }
 
-    pub fn set(&self, m: &mut Matrix, code: u8, down: bool) {
-        let table: &[(u8, u8, u8)] = if self.other { OTHER } else { &self.map[..self.n] };
-        for &(sc, row, bit) in table {
-            if sc == code {
-                if down {
-                    m.0[usize::from(row)] &= !(1 << bit);
-                } else {
-                    m.0[usize::from(row)] |= 1 << bit;
-                }
-            }
-        }
-    }
-
-    /// 이 SPC 키에 걸린 PC 키들
-    pub fn codes(&self, row: u8, bit: u8) -> impl Iterator<Item = u8> + '_ {
+    fn codes(&self, row: u8, bit: u8) -> impl Iterator<Item = u8> + '_ {
         self.map[..self.n].iter().filter(move |e| e.1 == row && e.2 == bit).map(|e| e.0)
     }
 
@@ -149,35 +177,72 @@ impl Keymap {
         self.n = j;
     }
 
-    fn push(&mut self, e: (u8, u8, u8)) {
-        if self.n < self.map.len() {
-            self.map[self.n] = e;
-            self.n += 1;
+    fn assign(&mut self, row: u8, bit: u8, codes: &[u8]) {
+        self.retain(|e| !(e.1 == row && e.2 == bit) && !codes.contains(&e.0));
+        for &c in codes {
+            if self.n < self.map.len() {
+                self.map[self.n] = (c, row, bit);
+                self.n += 1;
+            }
         }
+    }
+}
+
+/// PC 키(세트 1) → SPC 행·비트. 키 편집기가 바꾼다
+pub struct Keymap {
+    tabs: [Table; LAYOUTS],
+    /// 지금 기종의 배열 (`machine::Kind` 번호)
+    pub kind: usize,
+}
+
+impl Keymap {
+    pub const fn new() -> Self {
+        let other = Table::of(OTHER);
+        Self { tabs: [Table::of(DEFAULT), other, other, other], kind: 0 }
+    }
+
+    pub fn set(&self, m: &mut Matrix, code: u8, down: bool) {
+        let t = &self.tabs[self.kind];
+        for &(sc, row, bit) in &t.map[..t.n] {
+            if sc == code {
+                if down {
+                    m.0[usize::from(row)] &= !(1 << bit);
+                } else {
+                    m.0[usize::from(row)] |= 1 << bit;
+                }
+            }
+        }
+    }
+
+    /// 지금 배열에서 이 SPC 키에 걸린 PC 키들
+    pub fn codes(&self, row: u8, bit: u8) -> impl Iterator<Item = u8> + '_ {
+        self.tabs[self.kind].codes(row, bit)
     }
 
     /// SPC 키 하나를 PC 키 `codes` 로만 (그 PC 키들은 다른 SPC 키에서 뺌)
     pub fn assign(&mut self, row: u8, bit: u8, codes: &[u8]) {
-        self.retain(|e| !(e.1 == row && e.2 == bit) && !codes.contains(&e.0));
-        for &c in codes {
-            self.push((c, row, bit));
-        }
+        self.tabs[self.kind].assign(row, bit, codes);
     }
 
     /// 그 SPC 키를 처음 배열로
     pub fn restore(&mut self, row: u8, bit: u8) {
         let mut codes = [0u8; 4];
         let mut n = 0;
-        for e in DEFAULT.iter().filter(|e| e.1 == row && e.2 == bit).take(4) {
+        for e in default_of(self.kind).iter().filter(|e| e.1 == row && e.2 == bit).take(4) {
             codes[n] = e.0;
             n += 1;
         }
         self.assign(row, bit, &codes[..n]);
     }
 
+    /// 지금 배열만 처음대로
+    pub fn reset_current(&mut self) {
+        self.tabs[self.kind] = Table::of(default_of(self.kind));
+    }
+
     /// 처음 배열과 다른가
     pub fn changed(&self, row: u8, bit: u8) -> bool {
-        let def = || DEFAULT.iter().filter(move |e| e.1 == row && e.2 == bit).map(|e| e.0);
+        let def = || default_of(self.kind).iter().filter(move |e| e.1 == row && e.2 == bit).map(|e| e.0);
         self.codes(row, bit).count() != def().count() || def().any(|c| !self.codes(row, bit).any(|d| d == c))
     }
 }
@@ -197,6 +262,24 @@ pub fn pc_name(code: u8) -> &'static str {
         0x9C => "KP Enter",
         0x9D => "오른 Ctrl",
         0xB8 => "오른 Alt",
+        0x47 => "KP 7",
+        0x48 => "KP 8",
+        0x49 => "KP 9",
+        0x4A => "KP -",
+        0x4B => "KP 4",
+        0x4C => "KP 5",
+        0x4D => "KP 6",
+        0x4E => "KP +",
+        0x4F => "KP 1",
+        0x50 => "KP 2",
+        0x51 => "KP 3",
+        0x52 => "KP 0",
+        0x53 => "KP .",
+        0x57 => "F11",
+        0x58 => "F12",
+        0xB5 => "KP /",
+        0xC7 => "Home",
+        0xD3 => "Delete",
         0xC8 => "↑",
         0xCB => "←",
         0xCD => "→",

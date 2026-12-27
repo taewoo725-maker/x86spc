@@ -21,7 +21,7 @@ macro_rules! ints {
         }
     })* };
 }
-ints!(u16, u32, u64, i32, i64);
+ints!(u16, u32, u64, i16, i32, i64);
 
 impl Item for u8 {
     fn item(&mut self, v: &mut dyn Visit) {

@@ -28,6 +28,8 @@ mod titleboot;
 mod usbfs;
 #[cfg(target_os = "uefi")]
 mod spc;
+#[cfg(target_os = "uefi")]
+mod stateslots;
 
 #[cfg(not(target_os = "uefi"))]
 fn main() {}

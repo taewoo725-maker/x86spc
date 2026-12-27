@@ -602,6 +602,70 @@ impl Media {
         self.save_hd(t, fs, st, m);
     }
 
+    // ------------------------------------------------ 상태 자리에 함께 적는 매체
+
+    /// 상태 파일 뒤에 붙일 꼬리: [테이프 경로] [드라이브마다 zip 속 차례·쓰기 보호·경로] [꼬리 길이] "X86SPCMD". 쓴 바이트 수
+    pub fn state_tail(&self, m: &mut Machine, out: &mut [u8]) -> Option<usize> {
+        let mut at = 0;
+        let mut put = |b: &[u8]| {
+            out.get_mut(at..at + b.len())?.copy_from_slice(b);
+            at += b.len();
+            Some(())
+        };
+        let mut len = 0;
+        let tape = self.tape_name.as_str();
+        put(&(tape.len() as u16).to_le_bytes())?;
+        put(tape.as_bytes())?;
+        len += 2 + tape.len();
+        for d in 0..2 {
+            let path = self.disk_path[d].as_str();
+            put(&[self.disk_set[d].0, u8::from(m.disk_wp(d))])?;
+            put(&(path.len() as u16).to_le_bytes())?;
+            put(path.as_bytes())?;
+            len += 4 + path.len();
+        }
+        put(&(len as u32).to_le_bytes())?;
+        put(TAIL_MAGIC)?;
+        Some(at)
+    }
+
+    /// 저장할 때의 매체로 맞춤. 같은 것이 들어 있으면 그대로 둠. 넣지 못한 것이 있으면 거짓
+    pub fn restore_tail(&mut self, t: &BspToken, fs: &mut Fs, mut st: Option<&mut io_boot::Storage>, m: &mut Machine, tail: &[u8]) -> bool {
+        fn text<'a>(b: &mut &'a [u8]) -> Option<&'a str> {
+            let (n, rest) = b.split_first_chunk::<2>()?;
+            let (s, rest) = rest.split_at_checked(usize::from(u16::from_le_bytes(*n)))?;
+            *b = rest;
+            core::str::from_utf8(s).ok()
+        }
+        let mut b = tail;
+        let Some(tape) = text(&mut b) else { return false };
+        let mut ok = true;
+        if tape.is_empty() {
+            self.eject_tape(m);
+        } else if tape != self.tape_name.as_str() {
+            ok &= self.insert_tape(t, fs, st.as_deref_mut(), m, tape);
+        }
+        for d in 0..2 {
+            let Some((&[nth, wp], rest)) = b.split_first_chunk::<2>() else { return false };
+            b = rest;
+            let Some(path) = text(&mut b) else { return false };
+            if path.is_empty() {
+                if self.disk_path[d].n > 0 {
+                    self.eject_disk(t, fs, st.as_deref_mut(), m, d);
+                }
+                continue;
+            }
+            if path != self.disk_path[d].as_str() || nth != self.disk_set[d].0 {
+                ok &= self.insert_disk(t, fs, st.as_deref_mut(), m, d, path, nth);
+            }
+            // zip 안의 것 등 되쓸 수 없는 것은 늘 보호
+            if self.disk_save[d] {
+                m.set_disk_wp(d, wp != 0);
+            }
+        }
+        ok
+    }
+
     pub fn menu_state<'a>(&'a self, m: &Machine, paused: bool, volume: u8) -> ui::MenuState<'a> {
         let disk = |d: usize| (self.disk_path[d].n > 0).then(|| self.disk_label[d].as_str());
         let mut st = ui::MenuState::default();
@@ -616,13 +680,13 @@ impl Media {
         st.disabled = match (m.kind(), m.has_disk_unit()) {
             (Sys::Spc1000, true) => &[ui::Action::HardDisk, ui::Action::HardEject, ui::Action::NewTape],
             (Sys::Spc1000, false) => &[ui::Action::Disk, ui::Action::HardDisk, ui::Action::HardEject, ui::Action::NewTape],
-            // VDP-UNIT 과 키 편집은 SPC-1000 만
-            (Sys::X1Turbo, _) if self.hd_path.n > 0 => &[ui::Action::VdpUnit, ui::Action::KeyEdit],
-            (Sys::X1Turbo, _) => &[ui::Action::VdpUnit, ui::Action::KeyEdit, ui::Action::HardEject],
-            (Sys::Spc1500, true) => &[ui::Action::VdpUnit, ui::Action::KeyEdit, ui::Action::HardDisk, ui::Action::HardEject, ui::Action::NewTape],
-            (Sys::Spc1500, false) => &[ui::Action::VdpUnit, ui::Action::KeyEdit, ui::Action::Disk, ui::Action::HardDisk, ui::Action::HardEject, ui::Action::NewTape],
-            (_, true) => &[ui::Action::VdpUnit, ui::Action::KeyEdit, ui::Action::HardDisk, ui::Action::HardEject],
-            (_, false) => &[ui::Action::VdpUnit, ui::Action::KeyEdit, ui::Action::Disk, ui::Action::HardDisk, ui::Action::HardEject],
+            // VDP-UNIT 은 SPC-1000 만
+            (Sys::X1Turbo, _) if self.hd_path.n > 0 => &[ui::Action::VdpUnit],
+            (Sys::X1Turbo, _) => &[ui::Action::VdpUnit, ui::Action::HardEject],
+            (Sys::Spc1500, true) => &[ui::Action::VdpUnit, ui::Action::HardDisk, ui::Action::HardEject, ui::Action::NewTape],
+            (Sys::Spc1500, false) => &[ui::Action::VdpUnit, ui::Action::Disk, ui::Action::HardDisk, ui::Action::HardEject, ui::Action::NewTape],
+            (_, true) => &[ui::Action::VdpUnit, ui::Action::HardDisk, ui::Action::HardEject],
+            (_, false) => &[ui::Action::VdpUnit, ui::Action::Disk, ui::Action::HardDisk, ui::Action::HardEject],
         };
         st.board = ui::BoardState { set: self.board, cart: self.cart_in, tape_cmd: m.tape_cmd() };
         st.machine = m.kind().name();
@@ -737,6 +801,19 @@ impl Media {
         }
         false
     }
+}
+
+const TAIL_MAGIC: &[u8; 8] = b"X86SPCMD";
+
+/// 상태 파일을 (기계 상태, 매체 꼬리)로 나눔. 꼬리가 없으면(빠른 저장·옛 파일) 통째로 상태
+pub fn split_tail(data: &[u8]) -> (&[u8], Option<&[u8]>) {
+    let split = || {
+        let rest = data.strip_suffix(TAIL_MAGIC)?;
+        let (rest, len) = rest.split_last_chunk::<4>()?;
+        let at = rest.len().checked_sub(u32::from_le_bytes(*len) as usize)?;
+        Some((&rest[..at], &rest[at..]))
+    };
+    split().map_or((data, None), |(a, b)| (a, Some(b)))
 }
 
 fn file_name(path: &str) -> &str {
