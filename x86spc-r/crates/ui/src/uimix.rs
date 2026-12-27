@@ -85,13 +85,6 @@ pub(crate) fn section(c: &mut Canvas<'_>, f: &Fonts, k: Scale, x: u32, y: u32, w
     rect(c, x, y + p(34), w, k.line(), LINE);
 }
 
-/// 스위치 44×24
-pub(crate) fn switch(c: &mut Canvas<'_>, k: Scale, x: u32, y: u32, on: bool) {
-    let p = |v: u32| k.p(v);
-    rrect(c, x, y, p(44), p(24), p(12), if on { ACC } else { CHIP });
-    rrect(c, if on { x + p(44 - 3 - 18) } else { x + p(3) }, y + p(3), p(18), p(18), p(9), if on { ON_ACC } else { TEXT });
-}
-
 /// 키 칩(고정폭 글). `right` 에 오른쪽 끝을 맞춤. 돌려줌 = 폭
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn chip_right(c: &mut Canvas<'_>, f: &Fonts, k: Scale, right: u32, y: u32, h: u32, s: &str, hot: bool) -> u32 {

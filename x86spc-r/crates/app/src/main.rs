@@ -147,29 +147,19 @@ mod app {
                 None => titleboot::stop(t),
             }
         }
-        let (ps2, ps2_mouse);
-        let mut fw_usb = 0;
-        // PS/2 는 늘 켬 (X86MSX 와 같음): 노트북 자판·터치패드. 8042 가 없으면 아무 일도 없음
-        {
-            let info = hal::uefi::ps2::start(t);
-            ps2 = info.present;
-            ps2_mouse = info.mouse.then(|| usb_host::hidmouse::Ps2Mouse::new(hal::uefi::ps2::mouse_packet_size()));
+        let (mut ps2, mut fw_usb) = (false, 0);
+        if firmware_input {
+            ps2 = hal::uefi::ps2::start(t).present;
+            if usbio.is_none() {
+                fw_usb = hal::uefi::usbkbd::scan(t);
+            }
+            say(t, format_args!("input: PS/2 {ps2}, firmware USB keyboards {fw_usb}"));
         }
-        if firmware_input && usbio.is_none() {
-            fw_usb = hal::uefi::usbkbd::scan(t);
-        }
-        // I2C 터치패드 (AMD, 그리고 PS/2 마우스가 없는 인텔). 블록 후보가 멈추면 다음 부팅이 그 파일을 건너뜀
-        drvboot::touch_try(true);
-        let mut probe = hal::uefi::i2ctp::Probe::default();
-        let i2c = hal::uefi::i2ctp::init(t, &mut probe, ps2_mouse.is_some()).map(|tp| hal::uefi::i2ctp::install(t, tp)).is_some();
-        drvboot::touch_try(false);
-        drvboot::touch_used(probe.blk);
-        say(t, format_args!("input: PS/2 {ps2} (mouse {}), firmware USB keyboards {fw_usb}, I2C touchpad {i2c} (amd {}, i2c devices {}, block {})", ps2_mouse.is_some(), probe.amd, probe.devs, probe.blk));
         let pool = rt_sched::uefi::start(t, &POOL, rt_sched::uefi::StartConfig { reserve: usize::from(usbio.is_some()), ..Default::default() });
         say(t, format_args!("workers: {} (cores {})", pool.workers, pool.cpus_enabled));
         CPUS.store(pool.cpus_enabled as u32, core::sync::atomic::Ordering::Relaxed);
         let mut audio = open_sound(t);
-        let mut input = Input { usb: usbio.as_mut(), ps2, fw_usb, usb_keys: keys::Matrix::NONE, ps2_keys: keys::Matrix::NONE, queue: [[0; 8]; 32], head: 0, len: 0, hold: 0, e0: false, pads: [0; 2], faces: [0; 2], ps2_held: [false; 256], ps2_mouse, i2c, tsc_ms: (tsc_hz / 1000).max(1), pad_keys: 0, usb_buttons: 0, ps2_buttons: 0, ps2_seen: keys::Matrix::NONE, ps2_queue: [keys::Matrix::NONE; 32], ps2_head: 0, ps2_len: 0, ps2_hold: 0, last: [0; 8], map: keys::Keymap::new() };
+        let mut input = Input { usb: usbio.as_mut(), ps2, fw_usb, usb_keys: keys::Matrix::NONE, ps2_keys: keys::Matrix::NONE, queue: [[0; 8]; 32], head: 0, len: 0, hold: 0, e0: false, pads: [0; 2], faces: [0; 2], ps2_held: [false; 256], pad_keys: 0, ps2_seen: keys::Matrix::NONE, ps2_queue: [keys::Matrix::NONE; 32], ps2_head: 0, ps2_len: 0, ps2_hold: 0, last: [0; 8], map: keys::Keymap::new() };
         match files.as_mut() {
             Some(f) => audio = spc::run(t, tsc_hz, f, audio, &mut input),
             None => {
@@ -237,14 +227,6 @@ mod app {
         faces: [u8; 2],
         /// PS/2 에서 눌려 있는 키 (세트 1, 확장은 0x80)
         ps2_held: [bool; 256],
-        /// PS/2 마우스가 켜져 있으면 그 묶음 모으개
-        ps2_mouse: Option<usb_host::hidmouse::Ps2Mouse>,
-        /// 마우스의 지금 단추 [USB, PS/2]
-        usb_buttons: u8,
-        ps2_buttons: u8,
-        /// I2C 터치패드가 켜졌음, 1 ms 의 TSC
-        i2c: bool,
-        tsc_ms: u64,
         /// 직전의 Start·Select
         pad_keys: u8,
         /// PS/2 도 USB 처럼 바뀐 모양을 줄 세워 3 프레임씩 (`ps2_seen` = 마지막으로 받은 모양)
@@ -283,16 +265,7 @@ mod app {
                 queue[(head + *len) % queue.len()] = r;
                 *len += 1;
             };
-            let mut mouse: [Option<(i32, i32, i32, u8)>; 3] = [None, None, None];
             if let Some(st) = self.usb.as_deref_mut() {
-                if st.mouse_now() {
-                    mouse[0] = Some((0, 0, 0, self.usb_buttons));
-                }
-                while let Some(e) = st.poll_mouse() {
-                    self.usb_buttons = e.buttons;
-                    let (x, y, z, _) = mouse[0].unwrap_or((0, 0, 0, 0));
-                    mouse[0] = Some((x + i32::from(e.dx), y + i32::from(e.dy), z + i32::from(e.wheel), e.buttons));
-                }
                 while let Some(r) = st.poll_key_report() {
                     push(r);
                 }
@@ -364,20 +337,6 @@ mod app {
                     self.ps2_hold = 2;
                 }
             }
-            if let Some(ms) = self.ps2_mouse.as_mut() {
-                let (mut x, mut y, mut z) = (0, 0, 0);
-                let buttons = &mut self.ps2_buttons;
-                hal::uefi::ps2::take_aux(|b| {
-                    if let Some(mv) = ms.byte(b) {
-                        (x, y, z, *buttons) = (x + mv.dx, y + mv.dy, z + mv.dz, mv.buttons);
-                    }
-                });
-                mouse[1] = Some((x, y, z, self.ps2_buttons));
-            }
-            if self.i2c {
-                // IO 코어가 돌면 쌓인 것을 가져가기만 함
-                mouse[2] = Some(hal::uefi::i2ctp::main_poll(t, (hal::time::tsc() / self.tsc_ms) as u32));
-            }
             drvboot::touch_tick();
             drvboot::board_tick();
             let mut both = self.usb_keys;
@@ -409,7 +368,7 @@ mod app {
                     n += 1;
                 }
             }
-            spc::Polled { keys: both, pressed, n, pads: self.pads, face: self.faces, pad_mask: mask, held, mouse }
+            spc::Polled { keys: both, pressed, n, pads: self.pads, face: self.faces, pad_mask: mask, held }
         }
     }
 }

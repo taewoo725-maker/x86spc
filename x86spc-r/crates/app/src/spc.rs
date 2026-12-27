@@ -313,8 +313,6 @@ pub struct Polled {
     pub pad_mask: u8,
     /// 지금 눌려 있는 PC 키 (세트 1, 확장은 0x80)
     pub held: [bool; 256],
-    /// 마우스 [USB, PS/2, I2C 터치패드]: 연결돼 있으면 이번 프레임의 (dx, dy, 휠, 단추)
-    pub mouse: [Option<(i32, i32, i32, u8)>; 3],
 }
 
 /// 바깥(앱)이 주는 입력과 저장 장치
@@ -348,7 +346,7 @@ enum Window {
     Keys,
     /// 바꿀 PC 키를 기다림 (SPC 키 번호)
     KeyWait(usize),
-    /// 입력 장치 창. 기계는 멈춤
+    /// 조이스틱 창. 기계는 멈춤
     Input,
     /// 믹서 창. 기계는 계속 돎
     Mixer,
@@ -475,8 +473,8 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
     let mut mixer_win = ui::MixerWin::new(|_| true);
     // 지난 프레임에 눌려 있던 키 (키 잡기), 연결된 패드
     let (mut held_before, mut mask_before) = ([false; 256], 0u8);
-    // 마우스 [USB, PS/2, I2C] 가 연결돼 있었나, 스피커 보정 필터, 믹서에 적을 저장 결과
-    let (mut mice_before, mut spk, mut mix_note) = ([false; 3], ui::spkfx::SpkFx::default(), "");
+    // 스피커 보정 필터, 믹서에 적을 저장 결과
+    let (mut spk, mut mix_note) = (ui::spkfx::SpkFx::default(), "");
     let mut about = ui::About::new();
     let mut tape_win = ui::TapeWin::new(&ui::TapeState::default());
     let mut disk_win = ui::DiskWin::new(&[]);
@@ -521,28 +519,6 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             }
             _ => {}
         }
-        // 마우스 장치를 목록에 넣고 뺌, 이동량 모음
-        use ui::mousein::DevKind;
-        for (i, kind) in [DevKind::UsbOwn, DevKind::Ps2, DevKind::I2c].into_iter().enumerate() {
-            let here = input.mouse[i].is_some();
-            if here != mice_before[i] {
-                mice_before[i] = here;
-                if here {
-                    set.input.set.add(kind, 0);
-                } else {
-                    set.input.set.remove(kind, 0);
-                }
-                redraw |= window == Window::Input;
-            }
-            if let Some((dx, dy, dz, b)) = input.mouse[i] {
-                set.input.set.feed(kind, 0, dx, dy, dz, b);
-            }
-        }
-        set.input.set.apply_prefs(set.input.touchpad, set.input.off_mask);
-        if !set.input.port_explicit {
-            set.input.mouse_port = if set.input.set.count() > 0 { 0 } else { -1 };
-        }
-        let (_, mdx, mdy, mdz, mbuttons) = set.input.set.take();
         // 조이스틱 포트 값
         let pad = |n: usize| (input.pad_mask & (1 << n) != 0).then(|| input.pads[n & 1]);
         let joy_out = set.input.joy.frame(&input.held, pad, false, false);
@@ -560,7 +536,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
         held_before = input.held;
         let pad_buttons = input.pads[0] | input.pads[1];
         for &u in &input.pressed[..if taken { 0 } else { input.n }] {
-            // 입력 장치 창에서 패드의 START·SELECT 는 시험만
+            // 조이스틱 창에서 패드의 START·SELECT 는 시험만
             if window == Window::Input && ((u == HID_F10 && pad_buttons & 0x40 != 0) || (u == HID_F7 && pad_buttons & 0x80 != 0)) {
                 continue;
             }
@@ -938,23 +914,18 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
         if meter.tick(t, period, perf) && matches!(window, Window::Sys(_)) {
             redraw = true;
         }
-        // 입력 장치 창의 시험 칸
+        // 조이스틱 창의 시험 칸
         let port = if window == Window::Input { input_win.shown_port(&set.input) } else { 0 };
         let shown = set.input.joy.pad_of(port).unwrap_or(0);
         let shown_on = input.pad_mask & (1 << shown) != 0;
         let test = ui::Probe {
-            dx: mdx,
-            dy: mdy,
-            dz: mdz,
-            buttons: mbuttons,
-            kind: set.input.set.moved(),
             pad: shown_on.then(|| input.pads[shown & 1]),
             face: if shown_on { input.face[shown & 1] } else { 0 },
             port: port as u8,
             value: joy_out.port[port],
         };
         let env = ui::InputEnv { pad: [0, 1].map(|n| (input.pad_mask & (1 << n) != 0).then_some("USB gamepad")) };
-        let test_moved = window == Window::Input && input_win.tick(&set.input, test, now_ms as u32);
+        let test_moved = window == Window::Input && input_win.tick(test, now_ms as u32);
         m.render(&font, fb);
         if redraw {
             screen.clear();
