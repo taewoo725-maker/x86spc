@@ -369,9 +369,9 @@ impl Media {
         st.disabled = match (m.kind(), m.has_disk_unit()) {
             (Sys::Spc1000, true) => &[],
             (Sys::Spc1000, false) => &[ui::Action::Disk],
-            // VDP-UNIT 과 키 편집은 SPC-1000 만
-            (_, true) => &[ui::Action::VdpUnit, ui::Action::KeyEdit],
-            (_, false) => &[ui::Action::VdpUnit, ui::Action::KeyEdit, ui::Action::Disk],
+            // VDP-UNIT 은 SPC-1000 만
+            (_, true) => &[ui::Action::VdpUnit],
+            (_, false) => &[ui::Action::VdpUnit, ui::Action::Disk],
         };
         st.machine = m.kind().name();
         st.machine_at = m.kind().index() as u8;

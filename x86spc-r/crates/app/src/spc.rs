@@ -457,7 +457,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
     {
         slots[0] = Some(core::mem::replace(&mut current, m));
     }
-    host.keymap().other = current.kind() != machine::Kind::Spc1000;
+    host.keymap().kind = current.kind().index();
     let m = &mut current;
     // 시작 때 넣어 두는 것
     media.load_default(t, &mut fs, host.storage(), m);
@@ -727,7 +727,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                             let at = old.kind().index();
                             slots[at] = Some(old);
                             m.reset();
-                            host.keymap().other = kind != machine::Kind::Spc1000;
+                            host.keymap().kind = kind.index();
                             let (w, h) = m.size();
                             screen.source(w, h);
                             prev.fill(u32::MAX);
@@ -995,7 +995,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                         mixer_win.draw(&mut c, fonts, &set.mixer, mix_note);
                     }
                     Window::Sys(sel) => ui::draw_sys(&mut c, fonts, sel, perf),
-                    Window::KeyWait(i) => editor.draw_wait(&mut c, fonts, i),
+                    Window::KeyWait(i) => editor.draw_wait(&mut c, fonts, m.kind().index(), i),
                     Window::Notice(msg) => {
                         about.draw(&mut c, fonts, env!("CARGO_PKG_VERSION"), msg);
                     }
