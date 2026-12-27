@@ -28,8 +28,14 @@ pub enum Action {
     About,
     /// 시스템 보기 (CPU·메모리·디스크)
     SysView,
+    /// 빠른 저장·불러오기 (F8·F9)
     StateSave,
     StateLoad,
+    /// 새 자리에 상태 저장, 저장해 둔 상태 목록
+    SlotSave,
+    SlotList,
+    /// 도움말 창
+    Help,
     KeyEdit,
     /// 입력 장치 창
     Input,
@@ -143,8 +149,10 @@ pub(crate) fn items(m: MenuId) -> &'static [Item] {
             A("카세트...", X::Tape),
             A("디스크...", X::Disk),
             Sep,
-            A("상태 저장", X::StateSave),
-            A("상태 불러오기", X::StateLoad),
+            A("빠른 저장", X::StateSave),
+            A("빠른 불러오기", X::StateLoad),
+            A("상태 저장", X::SlotSave),
+            A("상태 불러오기...", X::SlotList),
             Sep,
             A("SPC 리부팅", X::Reset),
             Sep,
@@ -161,7 +169,7 @@ pub(crate) fn items(m: MenuId) -> &'static [Item] {
             A("키 편집...", X::KeyEdit),
             A("시스템 보기 (CPU)...", X::SysView),
         ],
-        MenuId::Help => &[A("X86SPC 정보", X::About)],
+        MenuId::Help => &[A("도움말...", X::Help), A("X86SPC 정보", X::About)],
         MenuId::Machine => &[
             A("SPC-1000", X::Machine(0)),
             A("SPC-1500", X::Machine(1)),
@@ -845,10 +853,10 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         };
-        assert_eq!(labels(MenuId::File), ["카세트...", "디스크...", "상태 저장", "상태 불러오기", "SPC 리부팅", "PC 리부팅", "전원 끄기"]);
+        assert_eq!(labels(MenuId::File), ["카세트...", "디스크...", "빠른 저장", "빠른 불러오기", "상태 저장", "상태 불러오기...", "SPC 리부팅", "PC 리부팅", "전원 끄기"]);
         assert_eq!(labels(MenuId::Run), ["리셋", "일시정지"]);
         assert_eq!(labels(MenuId::Options), ["기종", "VDP-UNIT 꽂기", "음량", "믹서...", "입력 장치...", "키 편집...", "시스템 보기 (CPU)..."]);
-        assert_eq!(labels(MenuId::Help), ["X86SPC 정보"]);
+        assert_eq!(labels(MenuId::Help), ["도움말...", "X86SPC 정보"]);
         assert_eq!(labels(MenuId::Volume).len(), 5);
     }
 
@@ -876,7 +884,7 @@ mod tests {
         run(&mut mb, &st, &[Left, Up]);
         assert!(!mb.dropped);
         assert_eq!(mb.bar, 3);
-        assert_eq!(run(&mut mb, &st, &[Enter, Enter]), MenuEvent::Action(Action::About));
+        assert_eq!(run(&mut mb, &st, &[Enter, Enter]), MenuEvent::Action(Action::Help));
         // Esc 는 한 단계씩, 끝에서 닫힘
         assert_eq!(run(&mut mb, &st, &[Esc]), MenuEvent::None);
         assert_eq!(run(&mut mb, &st, &[Esc]), MenuEvent::Closed);
@@ -892,7 +900,7 @@ mod tests {
         assert_eq!((mb.bar, mb.depth, mb.sel[0]), (1, 0, 0));
         // 파일의 맨 위에서 ↑ → 마지막 줄(전원 끄기)
         run(&mut mb, &st, &[Left, Up, Enter, Up]);
-        assert_eq!(mb.sel[0], 10 - 1);
+        assert_eq!(mb.sel[0], 12 - 1);
     }
 
     #[test]

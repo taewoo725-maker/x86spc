@@ -22,7 +22,7 @@ mod sys;
 mod tape;
 mod window;
 
-pub use about::{ABOUT_TEXT, About};
+pub use about::{ABOUT_TEXT, About, HELP_TEXT};
 pub use canvas::{Canvas, Rect};
 pub use disk::{DiskWin, Drive, Event as DiskEvent, RECENT as DISK_RECENT};
 pub use input::{Env as InputEnv, InEvent, InputState, InputWin, Probe, TAB_JOY, TAB_MOUSE};

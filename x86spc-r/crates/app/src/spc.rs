@@ -11,8 +11,9 @@ use spc_core::{CPU_HZ, Spc1000};
 use crate::bootlog::{self, say};
 use crate::keyed::KeyEditor;
 use crate::machine::{self, Machine, Roms, zeroed};
-use crate::media::{Kind, Media};
+use crate::media::{self, Kind, Media};
 use crate::settings::{self, Settings};
+use crate::stateslots::{self, Slot, Slots};
 use crate::usbfs::Fs;
 
 /// USB 를 넘겨받기 전에 펌웨어 길로 읽어 두는 것
@@ -344,6 +345,9 @@ enum Window {
     /// 시스템 보기 (고른 항목). 기계는 계속 돎
     Sys(usize),
     About,
+    Help,
+    /// 저장해 둔 상태 목록
+    States,
     /// 키 편집 목록
     Keys,
     /// 바꿀 PC 키를 기다림 (SPC 키 번호)
@@ -369,7 +373,10 @@ fn save_state(t: &BspToken, fs: &mut Fs, host: &mut dyn Host, m: &mut Machine, b
 /// 실패하면 알림 글 (성공은 조용히)
 fn load_state(t: &BspToken, fs: &mut Fs, host: &mut dyn Host, m: &mut Machine, card: &mut Option<&'static mut Tms9918>, buf: &mut [u8]) -> Option<&'static str> {
     let Some(n) = fs.read(t, host.storage(), m.kind().state_path(), buf) else { return Some("# 상태 불러오기\n저장해 둔 상태가 없습니다.") };
-    let data = &buf[..n];
+    apply_state(m, card, &buf[..n])
+}
+
+fn apply_state(m: &mut Machine, card: &mut Option<&'static mut Tms9918>, data: &[u8]) -> Option<&'static str> {
     // VDP-UNIT 은 저장할 때와 같이 맞춤
     if let Machine::S1000(spc) = m {
         match Spc1000::state_has_vdp(data) {
@@ -389,6 +396,30 @@ fn load_state(t: &BspToken, fs: &mut Fs, host: &mut dyn Host, m: &mut Machine, c
     let ok = m.load_state(data);
     bootlog::serial(format_args!("state load {}", if ok { "ok" } else { "FAILED" }));
     (!ok).then_some("# 상태 불러오기\n상태 파일이 지금 장치 구성과 맞지 않습니다.")
+}
+
+/// 새 자리에 저장 (들어 있는 매체의 경로도 함께)
+fn save_slot(t: &BspToken, fs: &mut Fs, host: &mut dyn Host, m: &mut Machine, media: &Media, buf: &mut [u8]) -> &'static str {
+    let ok = stateslots::next(t, fs, host.storage(), m.kind()).is_some_and(|slot| {
+        let Some(n) = m.save_state(buf) else { return false };
+        let Some(tail) = media.state_tail(m, &mut buf[n..]) else { return false };
+        fs.save(t, host.storage(), slot.path().as_str(), &buf[..n + tail])
+    });
+    bootlog::serial(format_args!("state slot save {}", if ok { "ok" } else { "FAILED" }));
+    if ok { "# 상태 저장\n\\States 폴더의 새 자리에 저장했습니다.\n디스크 내용은 담지 않습니다." } else { "# 상태 저장\n저장하지 못했습니다." }
+}
+
+/// 목록에서 고른 자리 (기종은 부르는 쪽이 이미 맞춤). 알릴 것이 있으면 알림 글
+#[allow(clippy::too_many_arguments)]
+fn load_slot(t: &BspToken, fs: &mut Fs, host: &mut dyn Host, m: &mut Machine, media: &mut Media, card: &mut Option<&'static mut Tms9918>, buf: &mut [u8], slot: Slot) -> Option<&'static str> {
+    if m.kind() != slot.kind {
+        return Some("# 상태 불러오기\n그 기종을 켤 수 없습니다.");
+    }
+    let Some(n) = fs.read(t, host.storage(), slot.path().as_str(), buf) else { return Some("# 상태 불러오기\n파일을 읽지 못했습니다.") };
+    let (data, tail) = media::split_tail(&buf[..n]);
+    // 테이프 위치를 되살리려면 매체가 먼저 들어 있어야 함
+    let media_ok = tail.is_none_or(|x| media.restore_tail(t, fs, host.storage(), m, x));
+    apply_state(m, card, data).or((!media_ok).then_some("# 상태 불러오기\n상태는 불러왔지만 저장할 때의 테이프·디스크를 넣지 못했습니다."))
 }
 
 fn menu_state<'a>(media: &'a Media, m: &Machine, mask: u8, paused: bool, volume: u8) -> ui::MenuState<'a> {
@@ -447,6 +478,9 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
     ) else {
         return audio;
     };
+    let Some(slot_win) = Slots::new(t) else { return audio };
+    // 목록에서 고른 상태 (기종을 바꾼 뒤에 불러옴)
+    let mut pending: Option<Slot> = None;
     let mut ini_old_len = set.write(host.keymap(), ini_old);
     // 고른 기종. 만든 것은 다시 고를 때 쓰려고 둠
     let mut slots: [Option<Machine>; 4] = [None, None, None, None];
@@ -606,7 +640,15 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                         ui::MenuEvent::Closed => window = Window::None,
                         ui::MenuEvent::None => {}
                     },
-                    Window::About => {
+                    Window::States => match slot_win.key(k) {
+                        stateslots::Event::None => {}
+                        stateslots::Event::Close => window = Window::None,
+                        stateslots::Event::Load(s) => {
+                            pending = Some(s);
+                            action = Some(ui::Action::Machine(s.kind.index() as u8));
+                        }
+                    },
+                    Window::About | Window::Help => {
                         if about.key(k) {
                             window = Window::None;
                         }
@@ -764,6 +806,25 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                     mark = hal::time::tsc();
                     since = 0;
                 }
+                ui::Action::SlotSave => {
+                    about = ui::About::new();
+                    let msg = save_slot(t, &mut fs, host, m, media, state);
+                    if f.ui.is_some() {
+                        window = Window::Notice(msg);
+                    }
+                }
+                ui::Action::SlotList => {
+                    if f.ui.is_some() {
+                        slot_win.open(t, &mut fs, host.storage());
+                        window = Window::States;
+                    }
+                }
+                ui::Action::Help => {
+                    if f.ui.is_some() {
+                        about = ui::About::new();
+                        window = Window::Help;
+                    }
+                }
                 ui::Action::KeyEdit => {
                     editor.open(host.keymap());
                     window = Window::Keys;
@@ -803,6 +864,15 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                         window = Window::Disk;
                     }
                 }
+            }
+            if let Some(s) = pending.take() {
+                if let Some(msg) = load_slot(t, &mut fs, host, m, media, &mut card, state, s) {
+                    about = ui::About::new();
+                    window = Window::Notice(msg);
+                }
+                swallow = true;
+                mark = hal::time::tsc();
+                since = 0;
             }
         }
         if quit {
@@ -988,6 +1058,10 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                         }
                         media.draw_picker(&mut c, fonts, &mut picker, kind);
                     }
+                    Window::Help => {
+                        about.draw_help(&mut c, fonts);
+                    }
+                    Window::States => slot_win.draw(&mut c, fonts),
                     Window::Keys => editor.draw(&mut c, fonts),
                     Window::Input => input_win.draw(&mut c, fonts, &set.input, &env),
                     Window::Mixer => {
