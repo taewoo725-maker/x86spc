@@ -9,6 +9,8 @@ mod bootlog;
 #[cfg(target_os = "uefi")]
 mod bootvol;
 #[cfg(target_os = "uefi")]
+mod capture;
+#[cfg(target_os = "uefi")]
 mod drvboot;
 #[cfg(target_os = "uefi")]
 mod keys;

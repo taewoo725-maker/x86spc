@@ -153,6 +153,21 @@ impl Fs {
         true
     }
 
+    /// 루트 바로 아래 폴더를 만듦 (이미 있으면 그대로)
+    pub fn mkdir(&mut self, t: &BspToken, st: Option<&mut io_boot::Storage>, dir: &str) {
+        io_boot::allow_writes();
+        match st {
+            Some(st) => {
+                let _ = self.call(st, |c, tag| c.mkdir(tag, dir).is_ok());
+            }
+            None => {
+                if let Some(v) = hal::uefi::file::boot_device_handle(t).and_then(|h| hal::uefi::sfs::Vol::open(t, h)) {
+                    let _ = v.mkdir(dir, true);
+                }
+            }
+        }
+    }
+
     /// 새 파일(또는 덮어쓰기)을 통째로. 64 KiB 를 넘으면 모음 버퍼에 나눠 담고 한 번에 저장 (끊겨도 옛것 또는 새것)
     pub fn save(&mut self, t: &BspToken, st: Option<&mut io_boot::Storage>, path: &str, data: &[u8]) -> bool {
         io_boot::allow_writes();

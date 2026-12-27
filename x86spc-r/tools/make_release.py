@@ -103,7 +103,7 @@ for need in ("DRV/", "fonts/"):
 usb["읽어주세요.txt"] = text(GUIDE)
 usb["x86spc.ini.예시"] = INI.replace("\n", "\r\n").encode()
 MACHINES = ["SPC-1000", "SPC-1500", "X1", "X1turbo"]
-DIRS = [*("Machines/" + m for m in MACHINES), "Storage Device/CAS", "Storage Device/DISK", "States"]
+DIRS = [*("Machines/" + m for m in MACHINES), "Storage Device/CAS", "Storage Device/DISK", "States", "Screenshots", "Audio"]
 full = {**usb, **LICENSES}
 
 def zip_tree(path, files):

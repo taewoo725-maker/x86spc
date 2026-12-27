@@ -151,6 +151,9 @@ pub struct Media {
     pub disk_dir: crate::settings::Text,
     /// 마지막에 넣은 하드디스크 파일 (설정에 저장, turbo 를 켤 때 다시 넣음. 빼면 비움)
     pub hd_dir: crate::settings::Text,
+    /// 메뉴에 보일 화면 설정·녹음 중 (설정에 저장하는 것은 `video`)
+    pub video: ui::VideoPrefs,
+    pub recording: bool,
     items: [Item; MAX_ENTRIES],
     order: [u16; MAX_ENTRIES],
     n: usize,
@@ -717,7 +720,7 @@ impl Media {
         st.disk = [disk(0), disk(1)];
         st.tape_busy = m.tape_motor();
         st.disk_busy = [m.disk_motor(); 2];
-        st.shortcuts = &[(ui::Action::StateSave, "F8"), (ui::Action::StateLoad, "F9"), (ui::Action::Reset, "F11"), (ui::Action::PowerOff, "F12")];
+        st.shortcuts = &[(ui::Action::StateSave, "F8"), (ui::Action::StateLoad, "F9"), (ui::Action::Reset, "F11"), (ui::Action::PowerOff, "F12"), (ui::Action::Screenshot, "PrtSc"), (ui::Action::AudioRec, "LShift+F7")];
         st.disabled = match (m.kind(), m.has_disk_unit()) {
             (Sys::Spc1000, true) => &[ui::Action::HardDisk, ui::Action::HardEject, ui::Action::NewTape],
             (Sys::Spc1000, false) => &[ui::Action::Disk, ui::Action::HardDisk, ui::Action::HardEject, ui::Action::NewTape],
@@ -730,6 +733,8 @@ impl Media {
             (_, false) => &[ui::Action::VdpUnit, ui::Action::Disk, ui::Action::HardDisk, ui::Action::HardEject],
         };
         st.board = ui::BoardState { set: self.board, cart: self.cart_in, tape_cmd: m.tape_cmd() };
+        st.video = self.video;
+        st.recording = self.recording;
         st.machine = m.kind().name();
         st.machine_at = m.kind().index() as u8;
         st

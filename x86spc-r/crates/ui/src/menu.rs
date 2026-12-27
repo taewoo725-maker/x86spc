@@ -55,6 +55,18 @@ pub enum Action {
     TapeFast,
     /// 디스크 빠르게 읽기 켬/끔
     DiskFast,
+    /// 화면 저장 (PNG)
+    Screenshot,
+    /// 소리 저장 시작·멈춤 (WAV)
+    AudioRec,
+    /// 모니터 색 (0 컬러 · 1 흑백 · 2 녹색 · 3 호박색)
+    Monitor(u8),
+    /// 스캔라인 세기 %
+    Scanlines(u8),
+    /// 화면 비율 ([`crate::VideoPrefs::aspect`])
+    Aspect(u8),
+    /// 화면 저장을 보이는 화면 그대로
+    ShotFull,
 }
 
 /// 메뉴가 알리는 일
@@ -96,6 +108,10 @@ pub struct MenuState<'a> {
     pub machines: u8,
     /// 본체 스위치 상태
     pub board: BoardState,
+    /// 화면 설정
+    pub video: crate::VideoPrefs,
+    /// 소리 녹음 중
+    pub recording: bool,
 }
 
 impl Default for MenuState<'_> {
@@ -117,6 +133,8 @@ impl Default for MenuState<'_> {
             machine_at: 0,
             machines: 1,
             board: BoardState::default(),
+            video: crate::VideoPrefs::new(),
+            recording: false,
         }
     }
 }
@@ -138,6 +156,11 @@ impl MenuState<'_> {
             Action::DiskFast => self.disk_fast,
             Action::Machine(i) => i == self.machine_at,
             Action::Board(op) => self.board.checked(op, self.machine_at),
+            Action::AudioRec => self.recording,
+            Action::Monitor(i) => i == self.video.monitor,
+            Action::Scanlines(v) => v == self.video.scanlines,
+            Action::Aspect(v) => v == self.video.aspect,
+            Action::ShotFull => self.video.shot_full,
             _ => false,
         }
     }
@@ -161,9 +184,12 @@ pub(crate) enum MenuId {
     Board,
     Front,
     Speed,
+    Monitor,
+    Scanlines,
+    Aspect,
 }
 
-const MENUS: usize = 9;
+const MENUS: usize = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Item {
@@ -190,6 +216,9 @@ pub(crate) fn items(m: MenuId) -> &'static [Item] {
             A("상태 저장", X::SlotSave),
             A("상태 불러오기...", X::SlotList),
             Sep,
+            A("화면 저장", X::Screenshot),
+            A("소리 저장 (시작/멈춤)", X::AudioRec),
+            Sep,
             A("SPC 리부팅", X::Reset),
             Sep,
             A("PC 리부팅", X::Reboot),
@@ -203,6 +232,10 @@ pub(crate) fn items(m: MenuId) -> &'static [Item] {
             Sub("속도", MenuId::Speed, None),
             A("테이프 빠르게 읽기", X::TapeFast),
             A("디스크 빠르게 읽기", X::DiskFast),
+            Sub("모니터 색", MenuId::Monitor, None),
+            Sub("스캔라인", MenuId::Scanlines, None),
+            Sub("화면 비율", MenuId::Aspect, None),
+            A("전체화면 스크린샷", X::ShotFull),
             A("믹서...", X::Mixer),
             A("조이스틱...", X::Input),
             A("키 편집...", X::KeyEdit),
@@ -244,6 +277,25 @@ pub(crate) fn items(m: MenuId) -> &'static [Item] {
             A("2배", X::Speed(200)),
             A("4배", X::Speed(400)),
             A("최대", X::Speed(0)),
+        ],
+        MenuId::Monitor => &[
+            A("컬러", X::Monitor(0)),
+            A("흑백", X::Monitor(1)),
+            A("녹색", X::Monitor(2)),
+            A("호박색", X::Monitor(3)),
+        ],
+        MenuId::Scanlines => &[
+            A("끔", X::Scanlines(0)),
+            A("20%", X::Scanlines(20)),
+            A("40%", X::Scanlines(40)),
+            A("60%", X::Scanlines(60)),
+            A("80%", X::Scanlines(80)),
+            A("100%", X::Scanlines(100)),
+        ],
+        MenuId::Aspect => &[
+            A("정수배", X::Aspect(crate::ASPECT_INT)),
+            A("4:3", X::Aspect(crate::ASPECT_43)),
+            A("화면 가득", X::Aspect(crate::ASPECT_FULL)),
         ],
         MenuId::Volume => &[
             A("0%", X::Volume(0)),
@@ -922,9 +974,9 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         };
-        assert_eq!(labels(MenuId::File), ["카세트...", "새 테이프 (X1 저장용)", "디스크...", "하드 디스크 넣기...", "하드 디스크 빼기", "빠른 저장", "빠른 불러오기", "상태 저장", "상태 불러오기...", "SPC 리부팅", "PC 리부팅", "전원 끄기"]);
+        assert_eq!(labels(MenuId::File), ["카세트...", "새 테이프 (X1 저장용)", "디스크...", "하드 디스크 넣기...", "하드 디스크 빼기", "빠른 저장", "빠른 불러오기", "상태 저장", "상태 불러오기...", "화면 저장", "소리 저장 (시작/멈춤)", "SPC 리부팅", "PC 리부팅", "전원 끄기"]);
         assert_eq!(labels(MenuId::Run), ["리셋", "일시정지", "X1 앞면 단추"]);
-        assert_eq!(labels(MenuId::Options), ["기종", "VDP-UNIT 꽂기", "음량", "속도", "테이프 빠르게 읽기", "디스크 빠르게 읽기", "믹서...", "조이스틱...", "키 편집...", "시스템 보기 (CPU)...", "본체 스위치"]);
+        assert_eq!(labels(MenuId::Options), ["기종", "VDP-UNIT 꽂기", "음량", "속도", "테이프 빠르게 읽기", "디스크 빠르게 읽기", "모니터 색", "스캔라인", "화면 비율", "전체화면 스크린샷", "믹서...", "조이스틱...", "키 편집...", "시스템 보기 (CPU)...", "본체 스위치"]);
         assert_eq!(labels(MenuId::Help), ["도움말...", "X86SPC 정보"]);
         assert_eq!(labels(MenuId::Volume).len(), 5);
         assert_eq!(labels(MenuId::Speed), ["1배", "2배", "4배", "최대"]);
@@ -970,7 +1022,7 @@ mod tests {
         assert_eq!((mb.bar, mb.depth, mb.sel[0]), (1, 0, 0));
         // 파일의 맨 위에서 ↑ → 마지막 줄(전원 끄기)
         run(&mut mb, &st, &[Left, Up, Enter, Up]);
-        assert_eq!(mb.sel[0], 15 - 1);
+        assert_eq!(mb.sel[0], 18 - 1);
     }
 
     #[test]

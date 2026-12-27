@@ -16,6 +16,7 @@ mod menu;
 mod mixwin;
 pub mod spkfx;
 mod uimix;
+mod video;
 mod mswin;
 mod picker;
 mod sys;
@@ -32,6 +33,7 @@ pub use mswin::Txt;
 pub use tape::{Event as TapeEvent, RECENT as TAPE_RECENT, State as TapeState, TapeWin, draw_running};
 pub use font::{Face, FontError, Fonts, FONT_PATHS};
 pub use menu::{Action, MenuBar, MenuEvent, MenuState};
+pub use video::{ASPECT_43, ASPECT_FULL, ASPECT_INT, VideoPrefs, draw_toast, png, wav_header};
 pub use picker::{Entry, PickEvent, Picker, PickerView, sort_entries};
 pub use sys::{IoRow, Perf, Series, draw_sys, ROWS as SYS_ROWS, WORKERS as SYS_WORKERS};
 
