@@ -620,7 +620,7 @@ impl X1 {
     }
 
     // ------------------------------------------------ 상태 저장
-    /// ROM·꽂은 매체·확장 RAM·FM 칩은 담지 않는다 (C 판과 같음)
+    /// ROM·꽂은 매체·확장 RAM 은 담지 않는다. FM 칩은 [`X1::visit_fm`] 이 뒤에 덧붙임
     fn visit(&mut self, v: &mut dyn chips::state::Visit) {
         self.cpu.state(v);
         let h = &mut self.hw;
@@ -643,10 +643,29 @@ impl X1 {
         h.frame_len = h.frame_len.max(1000);
     }
 
-    pub fn state_size(&mut self) -> usize {
+    /// turbo 의 FM(YM2151) 덩이. 본체 덩이 뒤에 덧붙이므로 이것이 없는 옛 파일도 읽는다 (둘째 CTC 는 본체 덩이에 있음)
+    fn visit_fm(&mut self, v: &mut dyn chips::state::Visit) {
+        let h = &mut self.hw;
+        h.opm.state(v);
+        chips::items!(v; h.fm_on, h.fm_clk);
+        h.fm_clk %= 64;
+        h.fm_on &= h.fm_present;
+        h.fm_n = 0;
+    }
+
+    /// FM 덩이가 없는 상태 파일의 크기
+    fn base_size(&mut self) -> usize {
         let mut c = Counter(0);
         self.visit(&mut c);
         16 + c.0 + 8
+    }
+
+    pub fn state_size(&mut self) -> usize {
+        let mut c = Counter(0);
+        if self.hw.model == Model::X1Turbo {
+            self.visit_fm(&mut c);
+        }
+        self.base_size() + c.0
     }
 
     /// `out`(≥ [`X1::state_size`])에 상태를 씀. 쓴 바이트 수
@@ -658,6 +677,9 @@ impl X1 {
         out[12..16].copy_from_slice(&(self.hw.model as u32).to_le_bytes());
         let mut w = Writer { b: &mut out[16..size - 8], at: 0 };
         self.visit(&mut w);
+        if self.hw.model == Model::X1Turbo {
+            self.visit_fm(&mut w);
+        }
         let sum = checksum(&out[..size - 8]);
         out[size - 8..].copy_from_slice(&sum.to_le_bytes());
         Some(size)
@@ -673,7 +695,12 @@ impl X1 {
 
     /// 판·기종·크기·검사합이 모두 맞을 때만 불러온다 (아니면 아무것도 바꾸지 않음)
     pub fn load_state(&mut self, data: &[u8]) -> bool {
-        if Self::state_model(data) != Some(self.hw.model) || data.len() != self.state_size() {
+        if Self::state_model(data) != Some(self.hw.model) {
+            return false;
+        }
+        // 옛 파일(FM 덩이 없음)도 받음
+        let old = data.len() == self.base_size();
+        if !old && data.len() != self.state_size() {
             return false;
         }
         let end = data.len() - 8;
@@ -682,6 +709,15 @@ impl X1 {
         }
         let mut r = Reader { b: &data[16..end], at: 0 };
         self.visit(&mut r);
+        if self.hw.model == Model::X1Turbo {
+            if old {
+                // FM 소리는 프로그램이 다시 쓸 때부터
+                (self.hw.fm_on, self.hw.fm_clk, self.hw.fm_n) = (false, 0, 0);
+                self.hw.opm.reset();
+            } else {
+                self.visit_fm(&mut r);
+            }
+        }
         self.hw.tape.pos = self.hw.tape.pos.min(self.hw.tape.bits());
         true
     }
@@ -718,5 +754,55 @@ impl chips::state::Visit for Reader<'_> {
     fn bytes(&mut self, b: &mut [u8]) {
         b.copy_from_slice(&self.b[self.at..self.at + b.len()]);
         self.at += b.len();
+    }
+}
+
+#[cfg(test)]
+mod fm_state_tests {
+    use super::*;
+
+    fn turbo() -> std::boxed::Box<X1> {
+        let mut slot = std::boxed::Box::new_uninit();
+        X1::init_in(&mut slot, Model::X1Turbo);
+        // SAFETY: `init_in` 이 모든 칸을 채웠음
+        unsafe { slot.assume_init() }
+    }
+
+    fn sound(x: &mut X1) -> std::vec::Vec<i32> {
+        x.hw.fm_n = 0;
+        x.hw.fm_advance(64 * 200);
+        x.hw.fm_l[..x.hw.fm_n].to_vec()
+    }
+
+    #[test]
+    fn fm_is_saved_and_old_files_still_load() {
+        let mut x = turbo();
+        x.hw.fm_on = true;
+        x.hw.opm.reset();
+        // 채널 0 을 소리 냄
+        for (r, v) in [(0x20u8, 0xC7u8), (0x28, 0x4A), (0x40, 0x01), (0x60, 0x00), (0x80, 0x1F), (0xE0, 0x0F), (0x08, 0x78)] {
+            x.hw.opm.write(0, r);
+            x.hw.fm_advance(64 * 4);
+            x.hw.opm.write(1, v);
+            x.hw.fm_advance(64 * 4);
+        }
+        let mut a = std::vec![0u8; x.state_size()];
+        x.save_state(&mut a).unwrap();
+        let first = sound(&mut x);
+        assert!(first.iter().any(|&s| s != 0), "FM 이 소리를 내지 않음");
+        x.hw.opm.reset();
+        assert!(x.load_state(&a));
+        assert!(x.hw.fm_on);
+        assert_eq!(sound(&mut x), first);
+
+        // FM 덩이가 없는 옛 파일
+        let base = x.base_size();
+        assert!(base < a.len());
+        let mut old = a[..base - 8].to_vec();
+        old.extend_from_slice(&checksum(&old).to_le_bytes());
+        assert!(x.load_state(&old));
+        assert!(!x.hw.fm_on);
+        // 크기가 어느 쪽도 아니면 거절
+        assert!(!x.load_state(&a[..a.len() - 1]));
     }
 }

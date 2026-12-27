@@ -405,6 +405,56 @@ fn b(v: bool) -> u8 {
 }
 
 impl Opm {
+    /// 상태 저장·불러오기. 칸을 모두 풀어 받으므로 칸을 더하고 여기를 빠뜨리면 컴파일이 안 된다
+    #[rustfmt::skip]
+    pub(crate) fn state(&mut self, v: &mut dyn chips::state::Visit) {
+        let Self {
+            cycles, ic, ic2, write_data, write_a, write_a_en, write_d, write_d_en, write_busy, write_busy_cnt, mode_address,
+            lfo_am_lock, lfo_pm_lock, lfo_counter1, lfo_counter1_of1, lfo_counter1_of2, lfo_counter2, lfo_counter2_load,
+            lfo_counter2_of, lfo_counter2_of_lock, lfo_counter2_of_lock2, lfo_counter3_clock, lfo_counter3, lfo_counter3_step,
+            lfo_frq_update, lfo_clock, lfo_clock_lock, lfo_test, lfo_val, lfo_val_carry, lfo_out1, lfo_out2, lfo_out2_b,
+            lfo_mult_carry, lfo_trig_sign, lfo_saw_sign, lfo_bit_counter, eg_state, eg_level, eg_rate, eg_sl, eg_tl, eg_zr,
+            eg_timershift_lock, eg_timer_lock, eg_inchi, eg_shift, eg_clock, eg_clockcnt, eg_inc, eg_ratemax, eg_instantattack,
+            eg_inclinear, eg_incattack, eg_mute, eg_outtemp, eg_out, eg_am, eg_timercarry, eg_timer, eg_timer2, eg_timerbstop,
+            eg_serial, eg_serial_bit, eg_test, pg_fnum, pg_kcode, pg_inc, pg_phase, pg_reset, pg_reset_latch, pg_serial,
+            op_phase_in, op_mod_in, op_phase, op_logsin, op_atten, op_exp, op_pow, op_sign, op_out, op_connect, op_counter,
+            op_fbupdate, op_fbshift, op_c1update, op_modtable, op_m1, op_c1, op_mod, op_fb, op_mixl, op_mixr, mix, mix2,
+            mix_serial, mix_bits, mix_top_bits_lock, mix_sign_lock, mix_sign_lock2, mix_exp_lock, mix_clamp_low, mix_clamp_high,
+            mix_out_bit, smp_so, smp_sh1, smp_sh2, noise_lfsr, noise_timer, noise_timer_of, noise_update, noise_bit, mode_test,
+            mode_kon_operator, mode_kon_channel, reg_address, reg_address_ready, reg_data, reg_data_ready, ch_rl, ch_fb,
+            ch_connect, ch_kc, ch_kf, ch_pms, ch_ams, sl_dt1, sl_mul, sl_tl, sl_ks, sl_ar, sl_am_e, sl_d1r, sl_dt2, sl_d2r,
+            sl_d1l, sl_rr, noise_en, noise_freq, timer_a_reg, timer_b_reg, timer_a_temp, timer_a_do_reset, timer_a_do_load,
+            timer_a_inc, timer_a_val, timer_a_of, timer_a_load, timer_a_status, timer_b_sub, timer_b_sub_of, timer_b_inc,
+            timer_b_val, timer_b_of, timer_b_do_reset, timer_b_do_load, timer_b_temp, timer_b_status, lfo_freq_hi, lfo_freq_lo,
+            lfo_pmd, lfo_amd, lfo_wave, timer_irqa, timer_irqb, timer_loada, timer_loadb, timer_reseta, timer_resetb, mode_csm,
+            nc_active, nc_active_lock, nc_sign, nc_sign_lock, nc_sign_lock2, nc_out, op_mix, kon_csm, kon_csm_lock,
+            kon_chanmatch, kon, kon2, mode_kon, dac_osh1, dac_osh2, dac_bits, dac_output
+        } = self;
+        chips::items!(v;
+            cycles, ic, ic2, write_data, write_a, write_a_en, write_d, write_d_en, write_busy, write_busy_cnt, mode_address,
+            lfo_am_lock, lfo_pm_lock, lfo_counter1, lfo_counter1_of1, lfo_counter1_of2, lfo_counter2, lfo_counter2_load,
+            lfo_counter2_of, lfo_counter2_of_lock, lfo_counter2_of_lock2, lfo_counter3_clock, lfo_counter3, lfo_counter3_step,
+            lfo_frq_update, lfo_clock, lfo_clock_lock, lfo_test, lfo_val, lfo_val_carry, lfo_out1, lfo_out2, lfo_out2_b,
+            lfo_mult_carry, lfo_trig_sign, lfo_saw_sign, lfo_bit_counter, eg_state, eg_level, eg_rate, eg_sl, eg_tl, eg_zr,
+            eg_timershift_lock, eg_timer_lock, eg_inchi, eg_shift, eg_clock, eg_clockcnt, eg_inc, eg_ratemax, eg_instantattack,
+            eg_inclinear, eg_incattack, eg_mute, eg_outtemp, eg_out, eg_am, eg_timercarry, eg_timer, eg_timer2, eg_timerbstop,
+            eg_serial, eg_serial_bit, eg_test, pg_fnum, pg_kcode, pg_inc, pg_phase, pg_reset, pg_reset_latch, pg_serial,
+            op_phase_in, op_mod_in, op_phase, op_logsin, op_atten, op_exp, op_pow, op_sign, op_out, op_connect, op_counter,
+            op_fbupdate, op_fbshift, op_c1update, op_modtable, op_m1, op_c1, op_mod, op_fb, op_mixl, op_mixr, mix, mix2,
+            mix_serial, mix_bits, mix_top_bits_lock, mix_sign_lock, mix_sign_lock2, mix_exp_lock, mix_clamp_low, mix_clamp_high,
+            mix_out_bit, smp_so, smp_sh1, smp_sh2, noise_lfsr, noise_timer, noise_timer_of, noise_update, noise_bit, mode_test,
+            mode_kon_operator, mode_kon_channel, reg_address, reg_address_ready, reg_data, reg_data_ready, ch_rl, ch_fb,
+            ch_connect, ch_kc, ch_kf, ch_pms, ch_ams, sl_dt1, sl_mul, sl_tl, sl_ks, sl_ar, sl_am_e, sl_d1r, sl_dt2, sl_d2r,
+            sl_d1l, sl_rr, noise_en, noise_freq, timer_a_reg, timer_b_reg, timer_a_temp, timer_a_do_reset, timer_a_do_load,
+            timer_a_inc, timer_a_val, timer_a_of, timer_a_load, timer_a_status, timer_b_sub, timer_b_sub_of, timer_b_inc,
+            timer_b_val, timer_b_of, timer_b_do_reset, timer_b_do_load, timer_b_temp, timer_b_status, lfo_freq_hi, lfo_freq_lo,
+            lfo_pmd, lfo_amd, lfo_wave, timer_irqa, timer_irqb, timer_loada, timer_loadb, timer_reseta, timer_resetb, mode_csm,
+            nc_active, nc_active_lock, nc_sign, nc_sign_lock, nc_sign_lock2, nc_out, op_mix, kon_csm, kon_csm_lock,
+            kon_chanmatch, kon, kon2, mode_kon, dac_osh1, dac_osh2, dac_bits, dac_output);
+        // 깨진 파일이 표 밖을 가리키지 않게
+        *cycles &= 31;
+    }
+
     /// 전원 투입: 0 으로 지우고 /IC 를 건 채 32 x 64 클럭 (원본 `OPM_Reset`)
     pub fn reset(&mut self) {
         *self = Self::default();
