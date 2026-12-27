@@ -176,6 +176,9 @@ version = "1.1.0"
 [[package]]
 name = "ui"
 version = "1.1.0"
+dependencies = [
+ "title",
+]
 
 [[package]]
 name = "unzip"

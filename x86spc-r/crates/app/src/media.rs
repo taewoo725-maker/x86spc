@@ -103,6 +103,9 @@ pub struct Media {
     /// 테이프·디스크를 마지막에 고른 폴더 (설정에 저장)
     pub tape_dir: crate::settings::Text,
     pub disk_dir: crate::settings::Text,
+    /// 메뉴에 보일 화면 설정·녹음 중 (설정에 저장하는 것은 `video`)
+    pub video: ui::VideoPrefs,
+    pub recording: bool,
     items: [Item; MAX_ENTRIES],
     order: [u16; MAX_ENTRIES],
     n: usize,
@@ -365,7 +368,7 @@ impl Media {
         st.disk = [disk(0), disk(1)];
         st.tape_busy = m.tape_motor();
         st.disk_busy = [m.disk_motor(); 2];
-        st.shortcuts = &[(ui::Action::StateSave, "F8"), (ui::Action::StateLoad, "F9"), (ui::Action::Reset, "F11"), (ui::Action::PowerOff, "F12")];
+        st.shortcuts = &[(ui::Action::StateSave, "F8"), (ui::Action::StateLoad, "F9"), (ui::Action::Reset, "F11"), (ui::Action::PowerOff, "F12"), (ui::Action::Screenshot, "PrtSc"), (ui::Action::AudioRec, "LShift+F7")];
         st.disabled = match (m.kind(), m.has_disk_unit()) {
             (Sys::Spc1000, true) => &[],
             (Sys::Spc1000, false) => &[ui::Action::Disk],
@@ -373,6 +376,8 @@ impl Media {
             (_, true) => &[ui::Action::VdpUnit, ui::Action::KeyEdit],
             (_, false) => &[ui::Action::VdpUnit, ui::Action::KeyEdit, ui::Action::Disk],
         };
+        st.video = self.video;
+        st.recording = self.recording;
         st.machine = m.kind().name();
         st.machine_at = m.kind().index() as u8;
         st

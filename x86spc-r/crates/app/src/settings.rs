@@ -76,11 +76,13 @@ pub struct Settings {
     pub input: ui::InputState,
     /// 믹서 (마스터 음량은 `volume`)
     pub mixer: ui::Mixer,
+    /// 화면 (모니터 색·스캔라인·비율)
+    pub video: ui::VideoPrefs,
 }
 
 impl Settings {
     pub const fn new() -> Self {
-        Self { volume: 100, vdp_unit: true, tape_dir: Text::EMPTY, disk_dir: Text::EMPTY, tape_recent: Recent::EMPTY, disk_recent: Recent::EMPTY, machine: 0, input: ui::InputState::new(), mixer: ui::Mixer::new() }
+        Self { volume: 100, vdp_unit: true, tape_dir: Text::EMPTY, disk_dir: Text::EMPTY, tape_recent: Recent::EMPTY, disk_recent: Recent::EMPTY, machine: 0, input: ui::InputState::new(), mixer: ui::Mixer::new(), video: ui::VideoPrefs::new() }
     }
 
     pub fn parse(&mut self, data: &[u8], map: &mut Keymap) {
@@ -98,6 +100,7 @@ impl Settings {
                 "DiskRecent" => self.disk_recent.push_back(v),
                 _ if self.input.parse(k, v) => {}
                 _ if self.mixer.parse(k, v) => {}
+                _ if self.video.parse(k, v) => {}
                 _ => {
                     // Key.<행>.<비트>=<코드 16진>,...
                     let mut p = k.split('.');
@@ -136,6 +139,7 @@ impl Settings {
         let _ = write!(w, "Machine={}\r\n", crate::machine::Kind::from_index(self.machine).key());
         let _ = self.input.write(&mut w);
         let _ = self.mixer.write(&mut w);
+        let _ = self.video.write(&mut w);
         for (key, r) in [("TapeRecent", &self.tape_recent), ("DiskRecent", &self.disk_recent)] {
             for t in &r.list[..r.n] {
                 let _ = write!(w, "{key}={}\r\n", t.as_str());

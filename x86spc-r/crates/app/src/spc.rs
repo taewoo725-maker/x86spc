@@ -9,6 +9,7 @@ use hal::uefi::gop::{Gop, ModeNow};
 use spc_core::{CPU_HZ, Spc1000};
 
 use crate::bootlog::{self, say};
+use crate::capture::Capture;
 use crate::keyed::KeyEditor;
 use crate::machine::{self, Machine, Roms, zeroed};
 use crate::media::{Kind, Media};
@@ -87,9 +88,9 @@ struct Screen {
     gop: Gop,
     mode: ModeNow,
     back: &'static mut [u32],
-    scale: usize,
-    x: usize,
-    y: usize,
+    /// 화면에서 기계 그림이 놓인 자리 (x, y, 폭, 높이)
+    at: (usize, usize, usize, usize),
+    video: ui::VideoPrefs,
     /// 기계 그림 크기
     sw: usize,
     sh: usize,
@@ -100,7 +101,7 @@ impl Screen {
         let gop = Gop::locate(t)?;
         let mode = gop.now();
         let back = hal::uefi::alloc_u32(t, mode.w as usize * mode.h as usize, false)?;
-        let mut s = Self { gop, mode, back, scale: 1, x: 0, y: 0, sw: 0, sh: 0 };
+        let mut s = Self { gop, mode, back, at: (0, 0, 0, 0), video: ui::VideoPrefs::new(), sw: 0, sh: 0 };
         if !s.source(mc6847::W, mc6847::H) {
             return None;
         }
@@ -108,15 +109,14 @@ impl Screen {
         Some(s)
     }
 
-    /// 그림 크기를 바꿈: 가운데 정수배. 화면보다 크면 거짓
+    /// 그림 크기를 바꿈: 화면 비율 설정대로 가운데에. 화면보다 크면 거짓
     fn source(&mut self, sw: usize, sh: usize) -> bool {
         let (mw, mh) = (self.mode.w as usize, self.mode.h as usize);
         if mw < sw || mh < sh {
             return false;
         }
-        self.scale = (mw / sw).min(mh / sh);
         (self.sw, self.sh) = (sw, sh);
-        (self.x, self.y) = ((mw - sw * self.scale) / 2, (mh - sh * self.scale) / 2);
+        self.at = self.video.place(mw, mh, sw, sh);
         self.clear();
         true
     }
@@ -125,19 +125,15 @@ impl Screen {
         self.back.fill(0);
     }
 
+    /// 화면 설정을 바꿈 (자리를 다시 잡고 지움)
+    fn set_video(&mut self, v: ui::VideoPrefs) {
+        self.video = v;
+        self.source(self.sw, self.sh);
+    }
+
     /// 기계 그림을 뒷버퍼에
     fn draw(&mut self, fb: &[u32]) {
-        let w = self.mode.w as usize;
-        let s = self.scale;
-        for sy in 0..self.sh {
-            let first = (self.y + sy * s) * w + self.x;
-            for (sx, px) in fb[sy * self.sw..][..self.sw].iter().enumerate() {
-                self.back[first + sx * s..first + (sx + 1) * s].fill(*px & 0x00FF_FFFF);
-            }
-            for k in 1..s {
-                self.back.copy_within(first..first + self.sw * s, first + k * w);
-            }
-        }
+        self.video.blit(self.back, self.mode.w as usize, self.at, fb, self.sw, self.sh);
     }
 
     fn canvas(&mut self) -> ui::Canvas<'_> {
@@ -146,9 +142,9 @@ impl Screen {
 
     /// 화면으로 내보냄. `picture_only` 면 기계 그림 자리만
     fn present(&mut self, t: &BspToken, picture_only: bool) {
-        let s = self.scale;
+        let (x, y, w, h) = self.at;
         let r = if picture_only {
-            (self.x as u32, self.y as u32, (self.x + self.sw * s) as u32, (self.y + self.sh * s) as u32)
+            (x as u32, y as u32, (x + w) as u32, (y + h) as u32)
         } else {
             (0, 0, self.mode.w, self.mode.h)
         };
@@ -330,6 +326,7 @@ const HID_F9: u8 = 0x42;
 const HID_F10: u8 = 0x43;
 const HID_F11: u8 = 0x44;
 const HID_F12: u8 = 0x45;
+const HID_PRTSC: u8 = 0x46;
 
 /// 떠 있는 창
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -434,6 +431,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
     media.disk_dir = set.disk_dir;
     media.tape_recent = set.tape_recent;
     media.disk_recent = set.disk_recent;
+    media.video = set.video;
     if !set.vdp_unit
         && let Some(v) = spc.hw.vdp.take()
     {
@@ -468,6 +466,8 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
         screen.source(w, h);
     }
     let mut sound = Sound::new(t, audio, host.storage());
+    let mut capture = Capture::new();
+    let mut shot = false;
 
     let mut menu = ui::MenuBar::new();
     let mut picker = ui::Picker::new();
@@ -564,6 +564,22 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             if window == Window::Input && ((u == HID_F10 && pad_buttons & 0x40 != 0) || (u == HID_F7 && pad_buttons & 0x80 != 0)) {
                 continue;
             }
+            // 화면 저장 키와 소리 저장 키(LShift+F7)는 어느 창에서든
+            if u == HID_PRTSC {
+                shot = true;
+                continue;
+            }
+            if u == HID_F7 && input.held[0x2A] {
+                if capture.recording {
+                    sound.mute();
+                    capture.stop(t, &mut fs, host.storage(), now_ms);
+                } else {
+                    capture.start(t, now_ms);
+                }
+                media.recording = capture.recording;
+                redraw = true;
+                continue;
+            }
             let mut action = None;
             if let Window::KeyWait(i) = window {
                 // 다음에 누른 PC 키를 그 SPC 키에 (Esc 취소, Del 처음대로)
@@ -630,6 +646,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                             ui::MixEvent::Changed => volume = set.mixer.master,
                             ui::MixEvent::Save => {
                                 set.volume = volume;
+                                set.video = media.video;
                                 let n = set.write(host.keymap(), ini_buf);
                                 let ok = fs.save(t, host.storage(), settings::PATH, &ini_buf[..n]);
                                 bootlog::serial(format_args!("settings save {}", if ok { "ok" } else { "FAILED" }));
@@ -685,8 +702,8 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             }
             let Some(a) = action else { continue };
             redraw = true;
-            // 체크·음량은 메뉴를 열어 둔 채, 나머지는 닫음
-            if !matches!(a, ui::Action::Pause | ui::Action::VdpUnit | ui::Action::Volume(_)) {
+            // 체크·음량·화면 설정은 메뉴를 열어 둔 채, 나머지는 닫음
+            if !matches!(a, ui::Action::Pause | ui::Action::VdpUnit | ui::Action::Volume(_) | ui::Action::Monitor(_) | ui::Action::Scanlines(_) | ui::Action::Aspect(_) | ui::Action::ShotFull) {
                 menu.close();
                 window = Window::None;
             }
@@ -744,6 +761,20 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                     }
                 }
                 ui::Action::Volume(v) => volume = v,
+                ui::Action::Screenshot => shot = true,
+                ui::Action::AudioRec => {
+                    if capture.recording {
+                        sound.mute();
+                        capture.stop(t, &mut fs, host.storage(), now_ms);
+                    } else {
+                        capture.start(t, now_ms);
+                    }
+                    media.recording = capture.recording;
+                }
+                ui::Action::Monitor(i) => media.video.monitor = i,
+                ui::Action::Scanlines(v) => media.video.scanlines = v,
+                ui::Action::Aspect(v) => media.video.aspect = v,
+                ui::Action::ShotFull => media.video.shot_full = !media.video.shot_full,
                 ui::Action::StateSave => {
                     about = ui::About::new();
                     let msg = save_state(t, &mut fs, host, m, state);
@@ -902,6 +933,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             set.disk_dir = media.disk_dir;
             set.tape_recent = media.tape_recent;
             set.disk_recent = media.disk_recent;
+            set.video = media.video;
             let n = set.write(host.keymap(), ini_buf);
             if ini_buf[..n] != ini_old[..ini_old_len] {
                 let ok = fs.save(t, host.storage(), settings::PATH, &ini_buf[..n]);
@@ -927,6 +959,12 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             m.run_frame(&keys, if swallow { [0; 2] } else { joy_out.port });
             let master = if set.mixer.master_mute { 0 } else { volume };
             let peak = sound.push(m.audio(), master, (&mut spk, set.mixer.spk));
+            if capture.feed(m.audio()) {
+                sound.mute();
+                capture.stop(t, &mut fs, host.storage(), now_ms);
+                media.recording = false;
+                redraw = true;
+            }
             if window == Window::Mixer {
                 mixer_win.feed(&m.levels(), peak);
                 redraw |= since % 3 == 0;
@@ -956,6 +994,11 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
         let env = ui::InputEnv { pad: [0, 1].map(|n| (input.pad_mask & (1 << n) != 0).then_some("USB gamepad")) };
         let test_moved = window == Window::Input && input_win.tick(&set.input, test, now_ms as u32);
         m.render(&font, fb);
+        if screen.video != media.video {
+            screen.set_video(media.video);
+            redraw = true;
+        }
+        redraw |= capture.expire(now_ms);
         if redraw {
             screen.clear();
             screen.draw(fb);
@@ -1000,6 +1043,9 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                         about.draw(&mut c, fonts, env!("CARGO_PKG_VERSION"), msg);
                     }
                 }
+                if let Some(note) = capture.note() {
+                    ui::draw_toast(&mut c, fonts, note);
+                }
             }
             screen.present(t, false);
             prev.copy_from_slice(fb);
@@ -1020,10 +1066,32 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                 let s = media.tape_state(m);
                 ui::draw_running(&mut screen.canvas(), fonts, s.name.as_str(), s.pos_kb, s.size_kb, now_ms);
             }
-            screen.present(t, true);
+            if let (Some(note), Some(fonts)) = (capture.note(), f.ui.as_ref()) {
+                ui::draw_toast(&mut screen.canvas(), fonts, note);
+                screen.present(t, false);
+            } else {
+                screen.present(t, true);
+            }
             prev.copy_from_slice(fb);
         }
         reel_shown = reel;
+        // 지금 보이는 화면을 다 그린 뒤에 저장
+        if core::mem::take(&mut shot) {
+            sound.mute();
+            if media.video.shot_full {
+                let (w, h) = (screen.mode.w as usize, screen.mode.h as usize);
+                let back = &*screen.back;
+                capture.screenshot(t, &mut fs, host.storage(), w, h, |x, y| back[y * w + x], now_ms);
+            } else {
+                let (w, v) = (screen.sw, screen.video);
+                capture.screenshot(t, &mut fs, host.storage(), w, screen.sh, |x, y| v.tint(fb[y * w + x]), now_ms);
+            }
+            // 알림이 바로 보이게 (일시정지·메뉴 중에도)
+            if let (Some(note), Some(fonts)) = (capture.note(), f.ui.as_ref()) {
+                ui::draw_toast(&mut screen.canvas(), fonts, note);
+                screen.present(t, false);
+            }
+        }
         if since == 300 {
             let now = hal::time::tsc();
             bootlog::serial(format_args!("frames 300 ({} ms per 300, late {late}) pc {:04X}", (now - mark) * 1000 / tsc_hz, m.pc()));
@@ -1048,6 +1116,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             since = 0;
         }
     }
+    capture.stop(t, &mut fs, host.storage(), 0);
     fs.save(t, host.storage(), LOG_PATH, bootlog::text());
     media.flush(t, &mut fs, host.storage(), m);
     sound.finish()
