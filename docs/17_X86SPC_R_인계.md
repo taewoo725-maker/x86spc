@@ -160,6 +160,7 @@ C 판 소스 `x86spc1000\`, `x86spc\`, 옛 판 폴더들은 H: 와 D: 모두 **`
 - **H: 뿐 아니라 D: (`D:\에뮬만들기\SPC-1000`) 에도 저장** (`tools/sync_d.ps1`). D: 사본은 이력을 다시 쓰기 전 상태였어서 새 이력으로 맞춤
 - 확인: 제품소스 zip 빌드, 새 clone 에서 `setup.ps1`·빌드·PC 시험 456 통과. 저녁에 C 판 폴더들이 `X86SPC 0.0.0\` 로 옮겨짐(§5 아래)
 - **GitHub 릴리스 게시**: `x86spc-r-v1.0.0` (Latest). 올린 것은 사용자용 zip 3개를 영어 이름으로 — `X86SPC-R_v1.0.0_usb.zip`, `_usb_update.zip`, `_img.zip`. 해시 대조 같음
+- **시험 스틱 I: (x86spc1000) 에 R1.0.0 개인판을 넣음** — 실기 부팅은 아직. C 판 부팅 파일은 `EFI\BOOT\BOOTX64_C.EFI`, 설정은 `x86spc_C.ini` 로 남김(Rust 판이 `x86spc.ini` 를 다시 씀). 넣기 전 전체 백업 `자료보관\USB_I_1.0.0_넣기전_2026-12-27\` (집 PC)
 - 새 문서: 설계서 `docs\16`, 이 인계 문서. 도구: `x86spc-r/tools/make_release.py`
 
 ### 2026-12-26 (집) — Rust 판 시작
