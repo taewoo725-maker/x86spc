@@ -4,7 +4,7 @@ const LOW: [i64; 2] = [945, 1785];
 const HIGH: [i64; 2] = [903, 1743];
 const REC_THRESHOLD: u64 = 1320;
 const CAS_HEADER: u64 = 16;
-/// 읽을 때 소리를 내는 시간: 모터가 켜진 뒤 2초 (머리 신호음)
+/// 읽을 때 소리를 내는 시간: 테이프를 넣거나 되감은 뒤 처음 2초만 (머리 신호음)
 const MONITOR_T: i64 = 2 * crate::CPU_HZ as i64;
 /// 녹음 임시 칸
 pub const REC_CAP: usize = 1024;
@@ -22,7 +22,7 @@ pub struct Tape {
     pub motor: bool,
     /// 재생 신호가 소리(click)를 켜 둔 상태
     pub(crate) monitor_on: bool,
-    /// 모터가 켜진 뒤 돈 시간 (T), [`MONITOR_T`] 를 넘으면 소리를 끔. 상태 파일에는 안 담음
+    /// 넣은 뒤 테이프가 돈 시간 (T), [`MONITOR_T`] 를 넘으면 소리를 끔. 상태 파일에는 안 담음
     pub(crate) heard: i64,
     rec: [u8; REC_CAP],
     rec_n: usize,
@@ -87,6 +87,7 @@ impl Tape {
         self.high = false;
         self.left = 0;
         self.input = false;
+        self.heard = 0;
         if self.total_bits() > 0 {
             self.start_bit();
         }
@@ -208,5 +209,7 @@ mod tests {
         assert_eq!(later, 0);
         assert!(!t.monitor_on);
         assert!(t.bit > 0 && t.bit < t.total_bits(), "소리가 꺼져도 계속 읽음");
+        t.insert(&IMAGE);
+        assert!((0..1000).any(|_| t.advance(100)), "다시 넣거나 되감으면 다시 들림");
     }
 }

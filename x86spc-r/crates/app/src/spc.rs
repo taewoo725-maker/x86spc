@@ -309,6 +309,8 @@ enum Window {
     Tape,
     /// 디스크 창
     Disk,
+    /// 시스템 보기 (고른 항목). 기계는 계속 돎
+    Sys(usize),
     About,
     /// 키 편집 목록
     Keys,
@@ -422,6 +424,10 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
     let (win_t0, ms) = (hal::time::tsc(), (tsc_hz / 1000).max(1));
     let (mut before, mut reel_shown) = (0u32, false);
     let mut window = Window::None;
+    static mut PERF: ui::Perf = ui::Perf::new();
+    // SAFETY: run 은 메인 코어에서 한 번만 불리고 PERF 는 여기서만 씀
+    let perf = unsafe { &mut *core::ptr::addr_of_mut!(PERF) };
+    let Some(mut meter) = crate::perf::Meter::new(t, tsc_hz, perf) else { return sound.finish() };
     let (mut paused, mut volume, mut redraw, mut quit) = (false, set.volume, true, false);
 
     // 준비 끝: 방이 환해지고(켠 뒤 적어도 1.5초) 모니터 속으로 들어간다 — 돌아오면 검은 화면
@@ -487,6 +493,12 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                 redraw = true;
                 match window {
                     Window::None => redraw = false,
+                    Window::Sys(sel) => match k {
+                        ui::Key::Up => window = Window::Sys(sel.saturating_sub(1)),
+                        ui::Key::Down => window = Window::Sys((sel + 1).min(2)),
+                        ui::Key::Esc => window = Window::None,
+                        _ => {}
+                    },
                     Window::Menu => match menu.key(k, &media.menu_state(spc, paused, volume)) {
                         ui::MenuEvent::Action(a) => action = Some(a),
                         ui::MenuEvent::Closed => window = Window::None,
@@ -592,6 +604,11 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                 ui::Action::About => {
                     about = ui::About::new();
                     window = Window::About;
+                }
+                ui::Action::SysView => {
+                    if f.ui.is_some() {
+                        window = Window::Sys(0);
+                    }
                 }
                 ui::Action::Tape => {
                     if f.ui.is_some() {
@@ -711,7 +728,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
         sound.follow(t);
 
         // 메뉴가 떠 있거나 일시정지면 기계를 멈춤
-        let run = window == Window::None && !paused;
+        let run = matches!(window, Window::None | Window::Sys(_)) && !paused;
         if run {
             if swallow && input.keys == crate::keys::Matrix::NONE {
                 swallow = false;
@@ -722,6 +739,10 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             sound.push(&spc.hw.psg.buf[..spc.hw.psg.buf_n], volume);
             media.save_tick(t, &mut fs, host.storage(), spc);
             since += 1;
+            meter.frame();
+        }
+        if meter.tick(t, period, perf) && matches!(window, Window::Sys(_)) {
+            redraw = true;
         }
         compose(&font, spc, fb);
         if redraw {
@@ -757,6 +778,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                         media.draw_picker(&mut c, fonts, &mut picker, kind);
                     }
                     Window::Keys => editor.draw(&mut c, fonts),
+                    Window::Sys(sel) => ui::draw_sys(&mut c, fonts, sel, perf),
                     Window::KeyWait(i) => editor.draw_wait(&mut c, fonts, i),
                     Window::Notice(msg) => {
                         about.draw(&mut c, fonts, env!("CARGO_PKG_VERSION"), msg);
@@ -772,7 +794,8 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
         }
         // 테이프가 도는 동안은 화면 위에 작은 녹음기 (다 읽으면 지움)
         let reel = run && spc.hw.tape.motor && f.ui.is_some() && media.tape_state(spc).present;
-        if run && (reel || reel_shown || fb != prev) {
+        // 창이 떠 있으면 화면은 다시 그릴 때만 바꿈 (시스템 보기는 1초마다)
+        if run && window == Window::None && (reel || reel_shown || fb != prev) {
             screen.draw(fb);
             if reel && let Some(fonts) = f.ui.as_ref() {
                 let s = media.tape_state(spc);
@@ -795,9 +818,11 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                 late += 1;
             }
         }
+        let rest = hal::time::tsc();
         while hal::time::tsc() < next {
             hal::uefi::stall(t, 100);
         }
+        meter.idle(hal::time::tsc() - rest);
         next += period;
         if !run {
             mark = hal::time::tsc();

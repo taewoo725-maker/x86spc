@@ -12,6 +12,7 @@ mod font;
 mod menu;
 mod mswin;
 mod picker;
+mod sys;
 mod tape;
 mod window;
 
@@ -23,6 +24,7 @@ pub use tape::{Event as TapeEvent, RECENT as TAPE_RECENT, State as TapeState, Ta
 pub use font::{Face, FontError, Fonts, FONT_PATHS};
 pub use menu::{Action, MenuBar, MenuEvent, MenuState};
 pub use picker::{Entry, PickEvent, Picker, PickerView, sort_entries};
+pub use sys::{IoRow, Perf, Series, draw_sys, ROWS as SYS_ROWS, WORKERS as SYS_WORKERS};
 
 /// 창이 받는 키 (부르는 쪽이 HID 를 바꿔 넘긴다 — [`Key::from_hid`])
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

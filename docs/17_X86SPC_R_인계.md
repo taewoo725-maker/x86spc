@@ -169,6 +169,9 @@ C 판 소스 `x86spc1000\`, `x86spc\`, 옛 판 폴더들은 H: 와 D: 모두 **`
 - 기본 폴더: 테이프 `Storage Device\CAS`, 디스크 `Storage Device\DISK` (마지막에 고른 폴더가 있으면 그곳)
 - 최근 파일 8개씩 `X86SPC.INI` (`TapeRecent=`·`DiskRecent=`)
 - 없는 것: 마우스, 녹음·빨리감기 단추(그림만), 7z, zip 속 wav
+- 테이프 읽는 소리는 넣거나 되감은 뒤 처음 2초만 (모터가 다시 켜져도 안 남)
+- **시스템 보기**(옵션 ▶ `시스템 보기 (CPU)...`): X86MSX `sysview.rs` 의 성능 탭을 `crates/ui/src/sys.rs`·`app/src/perf.rs` 로. CPU 코어별·메모리·디스크, 떠 있는 동안 기계는 계속 돎. 배치(책상 그림) 탭은 안 옮김
+- SPC-1500(`crates/spc1500-core`)·X1·X1 turbo(`crates/x1-core`) 코어는 별도 세션이 옮기는 중. 끝나면 앱에 기종 고르기 연결
 
 ### 2026-12-26 (집) — Rust 판 시작
 - 0단계: X86MSX 1.0.2 의 플랫폼 층·드라이버를 복사(네트워크·MIDI 뺌), 기획안 `docs\14`

@@ -144,7 +144,6 @@ impl Hw {
     fn cass_out(&mut self, v: u8) {
         if self.cass_out & 0x02 != 0 && v & 0x02 == 0 {
             self.tape.motor = !self.tape.motor;
-            self.tape.heard = 0;
             if !self.tape.motor {
                 self.monitor(false);
                 self.tape.monitor_on = false;

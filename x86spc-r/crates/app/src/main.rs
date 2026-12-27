@@ -17,6 +17,8 @@ mod keyed;
 #[cfg(target_os = "uefi")]
 mod media;
 #[cfg(target_os = "uefi")]
+mod perf;
+#[cfg(target_os = "uefi")]
 mod settings;
 #[cfg(target_os = "uefi")]
 mod titleboot;
@@ -42,7 +44,9 @@ mod app {
     use crate::{keys, spc, titleboot};
 
     const STACK: usize = 8 << 20;
-    static POOL: rt_sched::Pool = rt_sched::Pool::new();
+    pub(crate) static POOL: rt_sched::Pool = rt_sched::Pool::new();
+    /// PC 의 코어 수 (시스템 보기)
+    pub(crate) static CPUS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
     #[panic_handler]
     fn panic(i: &core::panic::PanicInfo) -> ! {
@@ -146,6 +150,7 @@ mod app {
         }
         let pool = rt_sched::uefi::start(t, &POOL, rt_sched::uefi::StartConfig { reserve: usize::from(usbio.is_some()), ..Default::default() });
         say(t, format_args!("workers: {} (cores {})", pool.workers, pool.cpus_enabled));
+        CPUS.store(pool.cpus_enabled as u32, core::sync::atomic::Ordering::Relaxed);
         let mut audio = open_sound(t);
         let mut input = Input { usb: usbio.as_mut(), ps2, fw_usb, usb_keys: keys::Matrix::NONE, ps2_keys: keys::Matrix::NONE, queue: [[0; 8]; 32], head: 0, len: 0, hold: 0, e0: false, pads: [0; 2], pad_keys: 0, ps2_seen: keys::Matrix::NONE, ps2_queue: [keys::Matrix::NONE; 32], ps2_head: 0, ps2_len: 0, ps2_hold: 0, last: [0; 8], map: keys::Keymap::new() };
         match files.as_mut() {
