@@ -10,6 +10,9 @@ pub struct Meter {
     frames: u64,
     snap: Option<rt_sched::stats::Snapshot>,
     io_prev: Option<io_boot::iostat::Totals>,
+    /// 열 막기 클럭 상한 (0 = 없음)
+    cap: u32,
+    seconds: u32,
 }
 
 impl Meter {
@@ -20,7 +23,7 @@ impl Meter {
         v.cpu_name.push(core::str::from_utf8(&name[..n]).unwrap_or("").trim());
         v.tsc_hz = tsc_hz;
         v.logical = crate::app::CPUS.load(core::sync::atomic::Ordering::Relaxed);
-        Some(Self { mem_map, start: hal::time::tsc(), idle: 0, frames: 0, snap: None, io_prev: None })
+        Some(Self { mem_map, start: hal::time::tsc(), idle: 0, frames: 0, snap: None, io_prev: None, cap: 0, seconds: 0 })
     }
 
     pub fn frame(&mut self) {
@@ -41,6 +44,13 @@ impl Meter {
         v.main.push(dt.saturating_sub(self.idle) * 100 / dt);
         v.speed = (self.frames * period * 100 / dt) as u32;
         (self.start, self.idle, self.frames) = (now, 0, 0);
+        // 열 막기 (X86MSX 와 같음): 뜨거우면 클럭 상한을 내림. 온도를 읽을 수 있는 Intel 실기에서만 함
+        let cap = hal::uefi::heat_guard();
+        if cap != self.cap || self.seconds.is_multiple_of(60) {
+            crate::bootlog::serial(format_args!("heat: temp {:?} C cap {cap}", hal::uefi::read_core_temp_c()));
+            self.cap = cap;
+        }
+        self.seconds = self.seconds.wrapping_add(1);
         v.temp_c = hal::uefi::read_amd_tctl_mc().map(|a| (a.tctl_mc + 500) / 1000).or_else(hal::uefi::read_core_temp_c);
         v.mem = hal::uefi::memory_totals(t, self.mem_map);
         if let Some((tot, free)) = v.mem {
