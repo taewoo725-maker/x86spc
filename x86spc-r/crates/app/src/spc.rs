@@ -347,10 +347,14 @@ fn load_state(t: &BspToken, fs: &mut Fs, host: &mut dyn Host, spc: &mut Spc1000,
     (!ok).then_some("# 상태 불러오기\n상태 파일이 지금 장치 구성과 맞지 않습니다.")
 }
 
+/// ROM 을 못 읽었을 때 화면에 적는 글
+pub const NO_ROM: &str = "SPC-1000 ROM (32768 bytes) is needed: \\Machines\\SPC-1000\\spcall.rom";
+
 pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda>, host: &mut dyn Host) -> Option<hal::hda::Hda> {
     let (Some(slot), Some(media), Some(mut fs)) = (zeroed::<Spc1000>(t), Media::new(t), Fs::new(t, tsc_hz)) else { return audio };
     let spc = Spc1000::init_in(slot);
     if !spc.load_rom(f.rom) {
+        crate::titleboot::stop(t);
         say(t, format_args!("ROM size must be 32768"));
         return audio;
     }
@@ -409,6 +413,13 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
     let mut window = Window::None;
     let (mut paused, mut volume, mut redraw, mut quit) = (false, set.volume, true, false);
 
+    // 준비 끝: 방이 환해지고(켠 뒤 적어도 1.5초) 모니터 속으로 들어간다 — 돌아오면 검은 화면
+    if let Some((ready, end)) = crate::titleboot::finish(t) {
+        bootlog::serial(format_args!("title: the boot was ready {ready} ms after the title came up, the SPC-1000 starts at {end} ms"));
+        let mut g = [(0u32, 0u32); 8];
+        let n = crate::titleboot::gaps(&mut g);
+        bootlog::serial(format_args!("title: the timer was held up {n} times for over 150 ms (start ms, length ms; first 8): {g:?}"));
+    }
     // 창에서 쓴 키(Enter·Esc 등)는 모두 뗄 때까지 기계에 넘기지 않음
     let mut swallow = false;
     let period = tsc_hz * 66817 / u64::from(CPU_HZ);

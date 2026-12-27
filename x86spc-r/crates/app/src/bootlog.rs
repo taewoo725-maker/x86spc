@@ -63,6 +63,10 @@ pub fn serial(a: fmt::Arguments<'_>) {
 /// 메인 코어에서 화면에도 한 줄
 pub fn say(t: &BspToken, a: fmt::Arguments<'_>) {
     serial(a);
+    crate::titleboot::stage(); // 부팅 타이틀: 준비가 한 단계 나아갔다 (방이 조금 밝아진다)
+    if crate::titleboot::quiet() {
+        return; // 타이틀이 화면을 맡고 있다 — 글은 기록에만
+    }
     let mut con = Console::new(t);
     let _ = con.write_fmt(a);
     let _ = con.write_str("\n");
@@ -75,4 +79,5 @@ pub fn diag_note(a: fmt::Arguments<'_>) {
 
 pub fn diag_stage(s: &str) {
     serial(format_args!("stage: {s}"));
+    crate::titleboot::stage();
 }

@@ -170,3 +170,12 @@ x86spc-r/
 - **시험**: `tools/qemu_matrix.py` (WSL). 장치 구성·해상도·코어/메모리, 깨진 파일, 상태, 꽉 찬 디스크, 뽑고 꽂기, 무작위 키, 20분 연속. `tests/robust.rs` 는 ROM 없이 도는 PC 시험.
 - **못 한 것**: 게임패드는 QEMU 에 장치가 없어 비트 대응만 PC 시험으로 확인. 실기는 전부 미확인. AC97·virtio 소리는 나지 않음(HDA·USB 만).
 
+## 17. 부팅 타이틀 (2026-12-27)
+- X86MSX 의 부팅 타이틀을 옮김: 불 꺼진 방 → 모니터가 켜짐(흰 줄 → 펼쳐짐 → 무지개 글자 "X86SPC" · "SPC-1000") → 준비가 나아갈수록 방이 밝아짐 → 다 되면 환해지고 모니터 속으로 들어가며 SPC-1000 시작. 적어도 1.5초는 보임.
+- 다른 점은 **책상 위 컴퓨터(SPC-1000, 내장 카세트)와 글자**뿐. 방·책상·모니터·연출은 그대로.
+- `crates/title`(그림 계산, PC 시험 포함) ← NEWmsx `shell::title`·`pngdec`·`msx-codec::gunzip`·작은 글꼴. `app/src/titleboot.rs`(화면·타이머) ← `shell/src/titleboot.rs`. `hal` 에 `timer_start_stoppable`·`timer_stop`·`free_pages`·`free_u32`.
+- 타이틀이 떠 있는 동안 준비 글은 화면에 안 나오고 기록(`X86SPC.LOG`)에만. ROM 이 없으면 타이틀을 내리고 까닭을 화면에 적음. 2560×1600 보다 큰 화면은 타이틀 없이 예전처럼.
+- 방 그림: `tools/title_room` (굽는 법은 그 안의 README). EFI 가 약 1.6 MB 커짐(2.6 MB).
+- QEMU: 타이틀이 뜨고 넘어감(USB·SATA 부팅, 1024×768, 2560×1440), ROM 없음·글꼴 없음도 예전대로. **실기 미확인.**
+- 가져온 때의 X86MSX 타이틀은 커밋 전(실기에서 "잠깐 멈춤" 확인 중)이었음 — 그쪽이 바뀌면 `titleboot.rs` 를 다시 맞출 것.
+

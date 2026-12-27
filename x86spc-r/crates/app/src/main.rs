@@ -19,6 +19,8 @@ mod media;
 #[cfg(target_os = "uefi")]
 mod settings;
 #[cfg(target_os = "uefi")]
+mod titleboot;
+#[cfg(target_os = "uefi")]
 mod usbfs;
 #[cfg(target_os = "uefi")]
 mod spc;
@@ -37,7 +39,7 @@ mod app {
     use crate::bootlog::{self, say};
     use crate::bootvol::BootVol;
     use crate::drvboot;
-    use crate::{keys, spc};
+    use crate::{keys, spc, titleboot};
 
     const STACK: usize = 8 << 20;
     static POOL: rt_sched::Pool = rt_sched::Pool::new();
@@ -61,10 +63,17 @@ mod app {
         let t = unsafe { hal::uefi::init_with_image(st, image) };
         hal::uefi::watchdog_off(&t);
         hal::uefi::clear_screen(&t);
+        // 켜자마자 타이틀이 화면을 맡는다 — 이 뒤의 준비 글은 화면에 안 나오고 기록에만. 못 올리면 예전처럼 글로
+        titleboot::arm();
+        titleboot::start(&t);
+        titleboot::set_name("SPC-1000");
+        bootlog::serial(format_args!("title: {}", if titleboot::quiet() { "on - the boot text goes to the log only" } else { "off (no memory or no picture) - boot text on the screen" }));
         say(&t, format_args!("X86SPC (Rust) {} - stage 4", env!("CARGO_PKG_VERSION")));
         let (tsc_hz, _) = hal::uefi::tsc_calibrate(&t);
+        titleboot::set_tsc_hz(tsc_hz); // 이때부터 타이틀이 움직인다
         say(&t, format_args!("tsc {} MHz", tsc_hz / 1_000_000));
         let Some(stack) = hal::uefi::alloc_pages(&t, STACK, false) else {
+            titleboot::stop(&t); // 타이머를 남긴 채 펌웨어로 돌아가지 않게
             say(&t, format_args!("cannot allocate stack"));
             return 1;
         };
@@ -78,6 +87,7 @@ mod app {
         // SAFETY: efi_main 이 넘긴 Boot (같은 코어, 호출 동안 유효).
         let boot = unsafe { &mut *arg.cast::<Boot>() };
         main_loop(&boot.t, boot.tsc_hz);
+        titleboot::stop(&boot.t); // 보통은 이미 끝나 있어 아무것도 안 함
         hal::uefi::power_off(&boot.t);
         loop {
             core::hint::spin_loop();
@@ -119,7 +129,12 @@ mod app {
         // 안 넘겨받았거나 USB 키보드가 없으면 펌웨어 쪽 입력도 켠다
         let firmware_input = usbio.as_ref().is_none_or(|s| !s.has_keyboard());
         if usbio.is_none() {
+            titleboot::hold(); // 화면 장치가 바뀔 수 있는 구간 — 그동안 타이틀을 그리지 않는다
             hal::uefi::connect_all(t);
+            match hal::uefi::gop::Gop::locate(t) {
+                Some(g) => titleboot::screen_changed(t, g, g.now()),
+                None => titleboot::stop(t),
+            }
         }
         let (mut ps2, mut fw_usb) = (false, 0);
         if firmware_input {
@@ -136,6 +151,9 @@ mod app {
         match files.as_mut() {
             Some(f) => audio = spc::run(t, tsc_hz, f, audio, &mut input),
             None => {
+                // 타이틀을 내리고 까닭을 화면에 (준비 글은 기록에만 갔으므로 다시 적는다)
+                titleboot::stop(t);
+                say(t, format_args!("{}", spc::NO_ROM));
                 say(t, format_args!("press F12 to power off"));
                 loop {
                     let p = spc::Host::poll(&mut input, t);

@@ -603,6 +603,52 @@ def kbd_late(vm, name):
 
 scenario("usb_kbd_late", {"kbd": "ps2"}, body=kbd_late)
 
+# ---------------------------------------------------------------- 부팅 타이틀
+def title_shots(name, hw):
+    """켜는 동안 화면을 0.25초마다 찍어 타이틀이 뜨고 넘어가는지 본다"""
+    if only and not any(o in name for o in only):
+        return
+    print(f"== {name}", flush=True)
+    shutil.copy("base.img", "u.img")
+    vm = Vm(hw)
+    vm.start()
+    try:
+        n, end = 0, time.time() + 60
+        while time.time() < end and "SPC-1000 running" not in vm.log():
+            if os.path.exists("mon"):
+                vm.mon("screendump shot.ppm", 0.25)
+                try:
+                    shutil.copy("shot.ppm", os.path.join(OUT, f"{name}_{n:02d}.ppm"))
+                    n += 1
+                except OSError:
+                    pass
+            else:
+                time.sleep(0.1)
+        text = vm.log()
+        check(name, "타이틀이 켜짐", "title: on" in text)
+        check(name, "타이틀이 끝나고 SPC-1000 으로", "title: the boot was ready" in text and "SPC-1000 running" in text,
+              next((l for l in text.splitlines() if "the boot was ready" in l), ""))
+        print("  " + next((l for l in text.splitlines() if "held up" in l), ""), flush=True)
+        time.sleep(1.5)
+        basic(vm, name, False)
+        check(name, "F12 로 꺼짐", vm.off())
+        check(name, "PANIC 없음", "PANIC" not in vm.log())
+        open(os.path.join(OUT, name + ".log"), "w", encoding="utf-8").write(vm.log())
+        try:
+            from PIL import Image
+            for i in range(n):
+                f = os.path.join(OUT, f"{name}_{i:02d}.ppm")
+                Image.open(f).save(f[:-4] + ".png")
+                os.remove(f)
+        except (OSError, ImportError):
+            pass
+    finally:
+        vm.stop()
+
+title_shots("title_usb", {})
+title_shots("title_sata", {"boot": "sata", "kbd": "ps2"})
+title_shots("title_1024", {"res": (1024, 768)})
+
 print()
 bad = [r for r in results if not r[2]]
 print(f"점검 {len(results)}개 중 실패 {len(bad)}개")

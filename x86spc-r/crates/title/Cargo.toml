@@ -1,0 +1,8 @@
+[package]
+name = "title"
+description = "부팅 타이틀 그림 계산 (X86MSX 의 shell::title 을 옮김, no_std, 힙 없음)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]

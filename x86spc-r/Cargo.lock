@@ -14,6 +14,7 @@ dependencies = [
  "io-svc",
  "rt-sched",
  "spc-core",
+ "title",
  "ui",
  "usb-host",
 ]
@@ -157,6 +158,10 @@ version = "0.0.1"
 dependencies = [
  "chips",
 ]
+
+[[package]]
+name = "title"
+version = "0.0.1"
 
 [[package]]
 name = "ui"
