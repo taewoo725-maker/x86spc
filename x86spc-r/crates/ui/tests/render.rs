@@ -51,7 +51,7 @@ fn render_windows() {
         return;
     };
     let shortcuts = [(Action::Reset, "F12"), (Action::Pause, "Pause")];
-    let disabled = [Action::DiskEject(1)];
+    let disabled = [Action::Disk];
     let st = MenuState {
         volume: 75,
         vdp_unit: true,
@@ -142,6 +142,67 @@ fn render_windows() {
         tape.draw(&mut c, &f, &st);
         Picker::new().draw(&mut c, &f, &view);
         About::new().draw(&mut c, &f, "1", ABOUT_TEXT);
+    }
+}
+
+#[test]
+fn render_media_windows() {
+    let Some(f) = fonts() else {
+        eprintln!("usb/fonts 없음 - 건너뜀");
+        return;
+    };
+    let mut st = TapeState {
+        present: true,
+        size_kb: 40,
+        pos_kb: 12,
+        motor: false,
+        recent_n: 3,
+        ..TapeState::default()
+    };
+    st.name.push("galaga.tap");
+    for (i, n) in ["galaga.tap", "자동차 경주.cas", "block.tap"].iter().enumerate() {
+        st.recent[i].push(n);
+    }
+    for (w, h) in [(1280, 800), (1024, 768), (1920, 1080), (640, 480)] {
+        let mut tape = TapeWin::new(&st);
+        save(&format!("tape_{w}x{h}"), w, h, |c| {
+            tape.draw(c, &f);
+        });
+        let mut drives = [Drive { n: 0, present: true, set: (1, 1), ..Drive::default() }, Drive { n: 1, set: (1, 1), ..Drive::default() }];
+        drives[0].name.push("SPC_DOS.d88");
+        let mut disk = DiskWin::new(&drives);
+        disk.add_recent("SPC_DOS.d88");
+        save(&format!("disk_{w}x{h}"), w, h, |c| {
+            disk.draw(c, &f);
+        });
+        save(&format!("running_{w}x{h}"), w, h, |c| {
+            draw_running(c, &f, "galaga.tap", 12, 40, 0);
+        });
+    }
+    // 넣는 움직임 중간: 카세트가 날아가고, 디스크가 들어간다
+    let mut tape = TapeWin::new(&st);
+    tape.inserted();
+    tape.step(0);
+    tape.step(500);
+    save("tape_loading_1280x800", 1280, 800, |c| {
+        tape.draw(c, &f);
+    });
+    let mut d = Drive { n: 0, present: true, set: (2, 3), ..Drive::default() };
+    d.name.push("game2.d88");
+    let mut disk = DiskWin::new(&[d, Drive { n: 1, set: (1, 1), ..Drive::default() }]);
+    disk.focus(0, true);
+    disk.step(0);
+    disk.step(700);
+    save("disk_loading_1280x800", 1280, 800, |c| {
+        disk.draw(c, &f);
+    });
+    // 아주 작은 화면에서도 죽지 않음
+    for (w, h) in [(1, 1), (40, 30), (320, 200)] {
+        let mut buf = vec![0u32; w * h];
+        let mut c = Canvas::new(&mut buf, w as u32, h as u32, w as u32);
+        tape.draw(&mut c, &f);
+        disk.draw(&mut c, &f);
+        draw_running(&mut c, &f, "a", 1, 0, 0);
     }
 }
 

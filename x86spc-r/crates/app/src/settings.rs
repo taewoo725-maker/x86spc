@@ -6,6 +6,40 @@ use crate::keys::{Keymap, SPC_KEYS};
 
 pub const PATH: &str = "X86SPC.INI";
 pub const CAP: usize = 8192;
+pub const RECENT: usize = 8;
+
+/// 최근에 넣은 파일 경로 (맨 앞이 가장 최근)
+#[derive(Clone, Copy)]
+pub struct Recent {
+    pub list: [Text; RECENT],
+    pub n: usize,
+}
+
+impl Recent {
+    pub const EMPTY: Self = Self { list: [Text::EMPTY; RECENT], n: 0 };
+
+    /// 맨 앞에 넣음 (같은 것은 옮김)
+    pub fn add(&mut self, path: &str) {
+        let t = Text::from_str(path);
+        if t.n == 0 {
+            return;
+        }
+        let at = self.list[..self.n].iter().position(|x| x.as_str() == path).unwrap_or_else(|| {
+            self.n = (self.n + 1).min(RECENT);
+            self.n - 1
+        });
+        self.list.copy_within(0..at, 1);
+        self.list[0] = t;
+    }
+
+    fn push_back(&mut self, v: &str) {
+        let t = Text::from_str(v);
+        if t.n > 0 && self.n < RECENT {
+            self.list[self.n] = t;
+            self.n += 1;
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 pub struct Text {
@@ -34,11 +68,13 @@ pub struct Settings {
     pub vdp_unit: bool,
     pub tape_dir: Text,
     pub disk_dir: Text,
+    pub tape_recent: Recent,
+    pub disk_recent: Recent,
 }
 
 impl Settings {
     pub const fn new() -> Self {
-        Self { volume: 100, vdp_unit: true, tape_dir: Text::EMPTY, disk_dir: Text::EMPTY }
+        Self { volume: 100, vdp_unit: true, tape_dir: Text::EMPTY, disk_dir: Text::EMPTY, tape_recent: Recent::EMPTY, disk_recent: Recent::EMPTY }
     }
 
     pub fn parse(&mut self, data: &[u8], map: &mut Keymap) {
@@ -51,6 +87,8 @@ impl Settings {
                 "VdpUnit" => self.vdp_unit = v != "0",
                 "TapeDir" => self.tape_dir = Text::from_str(v),
                 "DiskDir" => self.disk_dir = Text::from_str(v),
+                "TapeRecent" => self.tape_recent.push_back(v),
+                "DiskRecent" => self.disk_recent.push_back(v),
                 _ => {
                     // Key.<행>.<비트>=<코드 16진>,...
                     let mut p = k.split('.');
@@ -86,6 +124,11 @@ impl Settings {
         }
         let mut w = W(out, 0);
         let _ = write!(w, "Volume={}\r\nVdpUnit={}\r\nTapeDir={}\r\nDiskDir={}\r\n", self.volume, u8::from(self.vdp_unit), self.tape_dir.as_str(), self.disk_dir.as_str());
+        for (key, r) in [("TapeRecent", &self.tape_recent), ("DiskRecent", &self.disk_recent)] {
+            for t in &r.list[..r.n] {
+                let _ = write!(w, "{key}={}\r\n", t.as_str());
+            }
+        }
         for &(_, row, bit) in SPC_KEYS {
             if map.changed(row, bit) {
                 let _ = write!(w, "Key.{row}.{bit}=");

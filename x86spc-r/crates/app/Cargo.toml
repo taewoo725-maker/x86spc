@@ -24,3 +24,4 @@ chips = { path = "../chips" }
 spc-core = { path = "../spc-core" }
 ui = { path = "../ui" }
 title = { path = "../title" }
+unzip = { path = "../unzip" }

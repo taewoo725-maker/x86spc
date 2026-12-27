@@ -123,7 +123,7 @@ C 판 소스 `x86spc1000\`, `x86spc\`, 옛 판 폴더들은 H: 와 D: 모두 **`
 
 ## 7. 다음에 할 일
 1. **실기 확인** (`docs\15`)
-2. zip 안 파일 읽기, 화면 저장, `SAVE` 한 테이프 저장, 상태 여러 칸
+2. 화면 저장, `SAVE` 한 테이프 저장, 상태 여러 칸
 3. SPC-1500·X1 옮기기
 
 알려진 것: GitHub 에는 다시 쓰기 전 커밋이 번호를 알면 아직 열린다 (2026-12-27, 그대로 두기로 함).
@@ -162,6 +162,13 @@ C 판 소스 `x86spc1000\`, `x86spc\`, 옛 판 폴더들은 H: 와 D: 모두 **`
 - **GitHub 릴리스 게시**: `x86spc-r-v1.0.0` (Latest). 올린 것은 사용자용 zip 3개를 영어 이름으로 — `X86SPC-R_v1.0.0_usb.zip`, `_usb_update.zip`, `_img.zip`. 해시 대조 같음
 - **시험 스틱 I: (x86spc1000) 에 R1.0.0 개인판을 넣음** — 실기 부팅은 아직. C 판 부팅 파일은 `EFI\BOOT\BOOTX64_C.EFI`, 설정은 `x86spc_C.ini` 로 남김(Rust 판이 `x86spc.ini` 를 다시 씀). 넣기 전 전체 백업 `자료보관\USB_I_1.0.0_넣기전_2026-12-27\` (집 PC)
 - 새 문서: 설계서 `docs\16`, 이 인계 문서. 도구: `x86spc-r/tools/make_release.py`
+
+**⑦ 카세트 창·디스크 창, zip (1.0.0 뒤, 판 번호는 아직 안 올림)**
+- X86MSX `shell` 의 `tapewin.rs`·`diskwin.rs` 를 `x86spc-r/crates/ui/src/tape.rs`·`disk.rs` 로 옮김(움직임·모양 그대로, 글꼴·창 틀만 바꿈). 메뉴 파일 ▶ `카세트...`·`디스크...`. 테이프가 도는 동안 작은 녹음기 표시
+- 새 크레이트 `crates/unzip` (X86MSX `zipx.rs`·`gunzip.rs` 복사). zip 안의 `.tap/.cas`, `.dsk/.d88` 을 넣음. 여러 장이면 `F3` 다음 디스크. **zip 속 디스크는 쓰기 보호**(되쓰지 않음)
+- 기본 폴더: 테이프 `Storage Device\CAS`, 디스크 `Storage Device\DISK` (마지막에 고른 폴더가 있으면 그곳)
+- 최근 파일 8개씩 `X86SPC.INI` (`TapeRecent=`·`DiskRecent=`)
+- 없는 것: 마우스, 녹음·빨리감기 단추(그림만), 7z, zip 속 wav
 
 ### 2026-12-26 (집) — Rust 판 시작
 - 0단계: X86MSX 1.0.2 의 플랫폼 층·드라이버를 복사(네트워크·MIDI 뺌), 기획안 `docs\14`

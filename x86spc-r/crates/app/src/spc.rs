@@ -305,6 +305,10 @@ enum Window {
     None,
     Menu,
     Pick(Kind),
+    /// 카세트 창
+    Tape,
+    /// 디스크 창
+    Disk,
     About,
     /// 키 편집 목록
     Keys,
@@ -387,6 +391,8 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
     }
     media.tape_dir = set.tape_dir;
     media.disk_dir = set.disk_dir;
+    media.tape_recent = set.tape_recent;
+    media.disk_recent = set.disk_recent;
     if !set.vdp_unit
         && let Some(v) = spc.hw.vdp.take()
     {
@@ -410,6 +416,11 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
     let mut menu = ui::MenuBar::new();
     let mut picker = ui::Picker::new();
     let mut about = ui::About::new();
+    let mut tape_win = ui::TapeWin::new(&ui::TapeState::default());
+    let mut disk_win = ui::DiskWin::new(&[]);
+    // 창 움직임의 시계, 고르기 전의 드라이브 모양, 테이프 작은 그림이 떠 있나
+    let (win_t0, ms) = (hal::time::tsc(), (tsc_hz / 1000).max(1));
+    let (mut before, mut reel_shown) = (0u32, false);
     let mut window = Window::None;
     let (mut paused, mut volume, mut redraw, mut quit) = (false, set.volume, true, false);
 
@@ -429,6 +440,21 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
     fs.save(t, host.storage(), LOG_PATH, bootlog::text());
     while !quit {
         let input = host.poll(t);
+        let (mut tape_ev, mut disk_ev) = (ui::TapeEvent::None, ui::DiskEvent::None);
+        let now_ms = (hal::time::tsc() - win_t0) / ms;
+        match window {
+            Window::Tape => {
+                let (moved, e) = tape_win.step(now_ms);
+                redraw |= moved | tape_win.update(&media.tape_state(spc));
+                tape_ev = e;
+            }
+            Window::Disk => {
+                let (moved, e) = disk_win.step(now_ms);
+                redraw |= moved;
+                disk_ev = e;
+            }
+            _ => {}
+        }
         for &u in &input.pressed[..input.n] {
             let mut action = None;
             if let Window::KeyWait(i) = window {
@@ -482,9 +508,34 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                             window = Window::None;
                         }
                     }
+                    Window::Tape => {
+                        if tape_ev == ui::TapeEvent::None {
+                            tape_ev = tape_win.key(k);
+                        }
+                    }
+                    Window::Disk => {
+                        if disk_ev == ui::DiskEvent::None {
+                            disk_ev = disk_win.key(k);
+                        }
+                    }
                     Window::Pick(kind) => {
                         if media.pick_key(t, &mut fs, host.storage(), spc, &mut picker, kind, k) {
-                            window = Window::None;
+                            // 고르거나 그만두면 연 창으로. 바뀌었으면 들어가는 움직임
+                            match kind {
+                                Kind::Tape => {
+                                    let st = media.tape_state(spc);
+                                    tape_win = ui::TapeWin::new(&st);
+                                    if st.sig() != before {
+                                        tape_win.inserted();
+                                    }
+                                    window = Window::Tape;
+                                }
+                                Kind::Disk(d) => {
+                                    disk_win = media.disk_window(spc);
+                                    disk_win.focus(d as u8, media.disk_sig(d) != before);
+                                    window = Window::Disk;
+                                }
+                            }
                         }
                     }
                 }
@@ -542,22 +593,100 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                     about = ui::About::new();
                     window = Window::About;
                 }
-                ui::Action::TapeInsert | ui::Action::DiskInsert(_) => {
-                    let kind = match a {
-                        ui::Action::DiskInsert(d) => Kind::Disk(usize::from(d & 1)),
-                        _ => Kind::Tape,
-                    };
-                    media.open_folder(t, &mut fs, host.storage(), kind);
-                    picker.reset();
-                    window = Window::Pick(kind);
+                ui::Action::Tape => {
+                    if f.ui.is_some() {
+                        tape_win = ui::TapeWin::new(&media.tape_state(spc));
+                        window = Window::Tape;
+                    }
                 }
-                ui::Action::TapeRewind => media.rewind(spc),
-                ui::Action::TapeEject => media.eject_tape(spc),
-                ui::Action::DiskEject(d) => media.eject_disk(t, &mut fs, host.storage(), spc, usize::from(d & 1)),
+                ui::Action::Disk => {
+                    if f.ui.is_some() {
+                        disk_win = media.disk_window(spc);
+                        window = Window::Disk;
+                    }
+                }
             }
         }
         if quit {
             break;
+        }
+
+        // 카세트 창이 알린 일 (F8 등으로 창이 닫혔으면 버림)
+        if window == Window::Tape && tape_ev != ui::TapeEvent::None {
+            redraw = true;
+            match tape_ev {
+                ui::TapeEvent::Close => {
+                    menu.show(&media.menu_state(spc, paused, volume));
+                    window = Window::Menu;
+                }
+                ui::TapeEvent::Insert => {
+                    before = media.tape_state(spc).sig();
+                    media.open_folder(t, &mut fs, host.storage(), Kind::Tape);
+                    picker.reset();
+                    window = Window::Pick(Kind::Tape);
+                }
+                ui::TapeEvent::Pick(i) => {
+                    let path = media.tape_recent.list[usize::from(i) % crate::settings::RECENT];
+                    if media.insert_tape(t, &mut fs, host.storage(), spc, path.as_str()) {
+                        tape_win = ui::TapeWin::new(&media.tape_state(spc));
+                        tape_win.inserted();
+                    }
+                }
+                ui::TapeEvent::Eject => media.eject_tape(spc),
+                ui::TapeEvent::Rewind => media.rewind(spc),
+                ui::TapeEvent::Loaded => window = Window::None,
+                _ => {}
+            }
+        }
+        if window == Window::Disk && disk_ev != ui::DiskEvent::None {
+            redraw = true;
+            match disk_ev {
+                ui::DiskEvent::Close => {
+                    menu.show(&media.menu_state(spc, paused, volume));
+                    window = Window::Menu;
+                }
+                ui::DiskEvent::Insert(d) => {
+                    let d = usize::from(d & 1);
+                    before = media.disk_sig(d);
+                    media.open_folder(t, &mut fs, host.storage(), Kind::Disk(d));
+                    picker.reset();
+                    window = Window::Pick(Kind::Disk(d));
+                }
+                ui::DiskEvent::Eject(d) => {
+                    let d = usize::from(d & 1);
+                    media.eject_disk(t, &mut fs, host.storage(), spc, d);
+                    disk_win.update(media.drive(spc, d));
+                }
+                ui::DiskEvent::Next(d) => {
+                    let d = usize::from(d & 1);
+                    media.next_disk(t, &mut fs, host.storage(), spc, d);
+                    disk_win.update(media.drive(spc, d));
+                }
+                ui::DiskEvent::Wp(d) => {
+                    let d = usize::from(d & 1);
+                    media.toggle_wp(spc, d);
+                    disk_win.update(media.drive(spc, d));
+                }
+                ui::DiskEvent::Recent(_) => disk_win.note = "최근 파일이 없습니다",
+                ui::DiskEvent::Pick(d, i) => {
+                    let d = usize::from(d & 1);
+                    let path = media.disk_recent.list[usize::from(i) % crate::settings::RECENT];
+                    if media.insert_disk(t, &mut fs, host.storage(), spc, d, path.as_str(), 0) {
+                        disk_win = media.disk_window(spc);
+                        disk_win.focus(d as u8, true);
+                    } else {
+                        disk_win.note = "파일을 넣지 못했습니다";
+                    }
+                }
+                ui::DiskEvent::Run(_) => {
+                    spc.reset();
+                    paused = false;
+                    window = Window::None;
+                    mark = hal::time::tsc();
+                    since = 0;
+                }
+                ui::DiskEvent::None => {}
+            }
         }
 
         // 창을 모두 닫았고 설정이 바뀌었으면 저장
@@ -566,6 +695,8 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             set.vdp_unit = spc.hw.vdp.is_some();
             set.tape_dir = media.tape_dir;
             set.disk_dir = media.disk_dir;
+            set.tape_recent = media.tape_recent;
+            set.disk_recent = media.disk_recent;
             let n = set.write(host.keymap(), ini_buf);
             if ini_buf[..n] != ini_old[..ini_old_len] {
                 let ok = fs.save(t, host.storage(), settings::PATH, &ini_buf[..n]);
@@ -606,7 +737,25 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                     Window::About => {
                         about.draw(&mut c, fonts, env!("CARGO_PKG_VERSION"), ui::ABOUT_TEXT);
                     }
-                    Window::Pick(kind) => media.draw_picker(&mut c, fonts, &mut picker, kind),
+                    Window::Tape => {
+                        tape_win.behind = false;
+                        tape_win.draw(&mut c, fonts);
+                    }
+                    Window::Disk => {
+                        disk_win.behind = false;
+                        disk_win.draw(&mut c, fonts);
+                    }
+                    Window::Pick(kind) => {
+                        // 연 창을 왼쪽 위로 비껴 뒤에 깔고 고르기 창
+                        if matches!(kind, Kind::Tape) {
+                            tape_win.behind = true;
+                            tape_win.draw(&mut c, fonts);
+                        } else {
+                            disk_win.behind = true;
+                            disk_win.draw(&mut c, fonts);
+                        }
+                        media.draw_picker(&mut c, fonts, &mut picker, kind);
+                    }
                     Window::Keys => editor.draw(&mut c, fonts),
                     Window::KeyWait(i) => editor.draw_wait(&mut c, fonts, i),
                     Window::Notice(msg) => {
@@ -620,11 +769,19 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             if !run {
                 sound.mute();
             }
-        } else if run && fb != prev {
+        }
+        // 테이프가 도는 동안은 화면 위에 작은 녹음기 (다 읽으면 지움)
+        let reel = run && spc.hw.tape.motor && f.ui.is_some() && media.tape_state(spc).present;
+        if run && (reel || reel_shown || fb != prev) {
             screen.draw(fb);
+            if reel && let Some(fonts) = f.ui.as_ref() {
+                let s = media.tape_state(spc);
+                ui::draw_running(&mut screen.canvas(), fonts, s.name.as_str(), s.pos_kb, s.size_kb, now_ms);
+            }
             screen.present(t, true);
             prev.copy_from_slice(fb);
         }
+        reel_shown = reel;
         if since == 300 {
             let now = hal::time::tsc();
             bootlog::serial(format_args!("frames 300 ({} ms per 300, late {late}) pc {:04X}", (now - mark) * 1000 / tsc_hz, spc.cpu.pc));

@@ -13,7 +13,8 @@
 | `crates/app` | UEFI 앱: 켜는 순서, 프레임 고리, 입력, 메뉴·파일·상태·설정, 타이틀 화면 쪽 |
 | `crates/spc-core` | SPC-1000 기계 (메모리·I/O·카세트·SD-725·VDP-UNIT·상태 저장) |
 | `crates/chips` | Z80, MC6847, AY-3-8910 등 (버스·메모리는 호출자가 줌) |
-| `crates/ui` | 메뉴·파일 고르기·정보 창 (no_std, 힙 없음) |
+| `crates/ui` | 메뉴·파일 고르기·정보 창, 카세트 창(`tape.rs`)·디스크 창(`disk.rs`) (no_std, 힙 없음) |
+| `crates/unzip` | zip 안의 테이프·디스크 꺼내기 (X86MSX 에서 옮김) |
 | `crates/title` | 부팅 타이틀 그림 계산 |
 | `crates/hal` | UEFI·하드웨어를 만지는 층 |
 | `crates/rt-sched` | 일꾼 코어 멀티태스킹 |
@@ -57,4 +58,4 @@
 - **실기는 확인 전.**
 
 ## 7. 아직 없는 것
-zip 안 파일, 화면 저장, 마우스, `SAVE` 한 테이프 저장, 상태 여러 칸, AC97·virtio 소리, SPC-1500·X1.
+7z, 화면 저장, 마우스, `SAVE` 한 테이프 저장, 상태 여러 칸, AC97·virtio 소리, SPC-1500·X1.

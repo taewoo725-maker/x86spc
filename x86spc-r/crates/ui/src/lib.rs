@@ -7,13 +7,19 @@
 
 mod about;
 mod canvas;
+mod disk;
 mod font;
 mod menu;
+mod mswin;
 mod picker;
+mod tape;
 mod window;
 
 pub use about::{ABOUT_TEXT, About};
 pub use canvas::{Canvas, Rect};
+pub use disk::{DiskWin, Drive, Event as DiskEvent, RECENT as DISK_RECENT};
+pub use mswin::Txt;
+pub use tape::{Event as TapeEvent, RECENT as TAPE_RECENT, State as TapeState, TapeWin, draw_running};
 pub use font::{Face, FontError, Fonts, FONT_PATHS};
 pub use menu::{Action, MenuBar, MenuEvent, MenuState};
 pub use picker::{Entry, PickEvent, Picker, PickerView, sort_entries};
@@ -32,6 +38,8 @@ pub enum Key {
     PageDown,
     Home,
     End,
+    /// F1~F5 (카세트·디스크 창)
+    F(u8),
     /// 글자·숫자 (ASCII)
     Char(u8),
 }
@@ -44,6 +52,7 @@ impl Key {
             0x1E..=0x26 => Key::Char(b'1' + (usage - 0x1E)),
             0x27 => Key::Char(b'0'),
             0x28 | 0x58 => Key::Enter,
+            0x3A..=0x3E => Key::F(usage - 0x39),
             0x29 => Key::Esc,
             0x2A => Key::Backspace,
             0x4A => Key::Home,

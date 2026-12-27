@@ -4,6 +4,8 @@ const LOW: [i64; 2] = [945, 1785];
 const HIGH: [i64; 2] = [903, 1743];
 const REC_THRESHOLD: u64 = 1320;
 const CAS_HEADER: u64 = 16;
+/// 읽을 때 소리를 내는 시간: 모터가 켜진 뒤 2초 (머리 신호음)
+const MONITOR_T: i64 = 2 * crate::CPU_HZ as i64;
 /// 녹음 임시 칸
 pub const REC_CAP: usize = 1024;
 
@@ -20,6 +22,8 @@ pub struct Tape {
     pub motor: bool,
     /// 재생 신호가 소리(click)를 켜 둔 상태
     pub(crate) monitor_on: bool,
+    /// 모터가 켜진 뒤 돈 시간 (T), [`MONITOR_T`] 를 넘으면 소리를 끔. 상태 파일에는 안 담음
+    pub(crate) heard: i64,
     rec: [u8; REC_CAP],
     rec_n: usize,
     rec_acc: u8,
@@ -46,6 +50,7 @@ impl Tape {
             input: false,
             motor: false,
             monitor_on: false,
+            heard: 0,
             rec: [0; REC_CAP],
             rec_n: 0,
             rec_acc: 0,
@@ -103,13 +108,14 @@ impl Tape {
         self.left = LOW[self.cur];
     }
 
-    /// `cycles` 만큼 감음. 소리 모니터가 바뀌어야 하면 참 (레벨은 `input`)
+    /// `cycles` 만큼 감음. 소리 모니터가 바뀌어야 하면 참 (레벨은 `monitor_on`)
     #[inline]
     pub(crate) fn advance(&mut self, mut cycles: i64) -> bool {
         if !self.motor || self.image.is_empty() {
             return false;
         }
         let total = self.total_bits();
+        self.heard = self.heard.saturating_add(cycles);
         while cycles > 0 && self.bit < total {
             if self.left > cycles {
                 self.left -= cycles;
@@ -132,8 +138,9 @@ impl Tape {
         if self.bit >= total {
             self.input = false;
         }
-        if self.input != self.monitor_on && (self.bit < total || self.monitor_on) {
-            self.monitor_on = self.input;
+        let level = self.input && self.heard <= MONITOR_T;
+        if level != self.monitor_on && (self.bit < total || self.monitor_on) {
+            self.monitor_on = level;
             return true;
         }
         false
@@ -177,5 +184,29 @@ impl Tape {
         self.rec.copy_within(n..self.rec_n, 0);
         self.rec_n -= n;
         n
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 읽는_소리는_처음_2초만() {
+        static IMAGE: [u8; 20_000] = [b'1'; 20_000];
+        let mut t = Tape::new();
+        t.insert(&IMAGE);
+        t.motor = true;
+        let (mut first, mut later, mut at) = (0, 0, 0);
+        while at < MONITOR_T * 3 {
+            at += 100;
+            if t.advance(100) && t.monitor_on {
+                if at <= MONITOR_T { first += 1 } else { later += 1 }
+            }
+        }
+        assert!(first > 1000);
+        assert_eq!(later, 0);
+        assert!(!t.monitor_on);
+        assert!(t.bit > 0 && t.bit < t.total_bits(), "소리가 꺼져도 계속 읽음");
     }
 }

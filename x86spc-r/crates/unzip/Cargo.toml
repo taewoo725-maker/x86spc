@@ -1,0 +1,8 @@
+[package]
+name = "unzip"
+description = "zip 안의 파일 꺼내기 (X86MSX 에서 옮김, no_std·힙 없음)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]

@@ -4,7 +4,7 @@
     python3 tools/qemu_matrix.py [이름 일부 ...]        # 고른 것만
 판정은 `F8` 로 저장한 상태 파일 속 글자 화면(VRAM)으로 하므로 해상도·장치와 무관하다.
 """
-import array, os, random, re, shutil, socket, subprocess, sys, time
+import array, io, zipfile, os, random, re, shutil, socket, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EFI = os.path.join(ROOT, "target", "x86_64-unknown-uefi", "release", "x86spc.efi")
@@ -15,19 +15,22 @@ os.makedirs(OUT, exist_ok=True)
 shutil.rmtree(W, ignore_errors=True)
 os.makedirs(W)
 os.chdir(W)
-sys.path.insert(0, os.path.join(ROOT, "..", "x86spc1000", "tools"))
+C_SRC = os.path.join(ROOT, "..", "x86spc1000")
+if not os.path.isdir(C_SRC):  # 집 PC: C 판 소스를 옮겨 둔 곳 (docs/17)
+    C_SRC = os.path.join(ROOT, "..", "X86SPC 0.0.0", "x86spc1000")
+sys.path.insert(0, os.path.join(C_SRC, "tools"))
 import mkfddtest  # noqa: E402
 
 def sh(*a, check=True):
     return subprocess.run(a, check=check, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
-FDDTEST = mkfddtest.build(open(os.path.join(ROOT, "..", "x86spc1000", "tests", "fdd", "fddtest.bin"), "rb").read())
+FDDTEST = mkfddtest.build(open(os.path.join(C_SRC, "tests", "fdd", "fddtest.bin"), "rb").read())
 
 def build_base():
     sh("truncate", "-s", "128M", "base.img")
     sh("mkfs.vfat", "-F", "32", "base.img")
     for n in sorted(os.listdir(USB)):
-        if n not in ("X86SPC.INI", "X86SPC.LOG", "States"):
+        if n not in ("X86SPC.INI", "X86SPC.LOG", "States", "Storage Device"):
             sh("mcopy", "-s", "-i", "base.img", os.path.join(USB, n), "::/")
     sh("mcopy", "-o", "-i", "base.img", EFI, "::/EFI/BOOT/BOOTX64.EFI")
 
@@ -364,7 +367,8 @@ if not only or any(o in "full_disk" for o in only):
 
 # ---------------------------------------------------------------- 파일 고르기: 많은 파일, 긴 이름, 한글, 깊은 폴더
 def picker_stress(vm, name):
-    vm.keys("f10", "right", "right", "ret", pause=1)
+    # F10 → 파일 ▶ 카세트... → 카세트 창의 Enter → 고르기 창
+    vm.keys("f10", "right", "ret", "ret", pause=1)
     time.sleep(3)
     vm.shot(name + "_root")
     vm.keys("m", "ret", pause=1)  # MANY
@@ -374,9 +378,10 @@ def picker_stress(vm, name):
     vm.shot(name + "_end")
     for k in ("pgup", "pgup", "home", "pgdn", "down", "up"):
         vm.key(k, 0.5)
-    vm.keys("ret", pause=2)
+    vm.keys("ret", pause=1)
     vm.shot(name + "_chosen")
-    vm.keys("f10", "ret", pause=1)
+    time.sleep(3)  # 넣는 움직임이 끝나면 창이 닫힘
+    vm.keys("f10", "ret", "ret", pause=1)
     for k in ("home", "z", "ret"):  # zdeep
         vm.key(k, 1)
     for _ in range(12):
@@ -384,7 +389,7 @@ def picker_stress(vm, name):
     vm.shot(name + "_deep")
     for _ in range(14):
         vm.key("backspace", 0.5)
-    vm.key("esc", 1)
+    vm.keys("esc", "esc", "esc", "esc", pause=1)
     basic(vm, name, False)
     check(name, "F12 로 꺼짐", vm.off())
 
@@ -395,11 +400,11 @@ deep = "zdeep/" + "/".join(f"level{i:02d}-folder-with-long-name" for i in range(
 many[deep] = b"0" * 10
 
 def picker_600(vm, name):
-    vm.keys("f10", "right", "right", "ret", pause=1)
+    vm.keys("f10", "right", "ret", "ret", pause=1)
     vm.keys("m", "down", "ret", pause=1)
     time.sleep(8)
     vm.shot(name)
-    vm.keys("end", "ret", pause=2)
+    vm.keys("end", "ret", pause=4)
     vm.shot(name + "_chosen")
     basic(vm, name, False)
     check(name, "F12 로 꺼짐", vm.off())
@@ -447,9 +452,9 @@ def pull_stick(vm, name):
     vm.key("ret", 1)
     vm.key("f9", 8)
     vm.key("ret", 1)
-    vm.keys("f10", "right", "right", "ret", pause=2)
+    vm.keys("f10", "right", "ret", "ret", pause=2)
     vm.shot(name + "_picker")
-    vm.key("esc", 1)
+    vm.keys("esc", "esc", "esc", "esc", pause=1)
     check(name, "USB 를 뽑으면 저장 실패를 알림", "state save FAILED" in vm.log())
     check(name, "뽑은 뒤에도 F12 로 꺼짐", vm.off(60))
 
@@ -458,17 +463,57 @@ scenario("unplug_stick", {}, body=pull_stick)
 
 # ---------------------------------------------------------------- 메뉴 기능
 def menu_funcs(vm, name):
-    # 디스크 B 넣기: F10 → 파일 ▶ 디스크 B ▶ 넣기 → 목록 맨 끝에서 하나 위(DISK.DSK)
-    vm.keys("f10", "ret", "down", "down", "right", "ret", pause=1)
+    # 디스크 B 넣기: F10 → 파일 ▶ 디스크... → → (드라이브 B) → Enter → 목록 끝(DISK.DSK)
+    vm.keys("f10", "ret", "down", "ret", "right", "ret", pause=1)
     time.sleep(2)
     vm.keys("end", "ret", pause=1.5)
     check(name, "디스크 B 에 넣기", "disk B: DISK.DSK" in vm.log())
-    vm.keys("f10", "esc", "esc", "esc", "esc", pause=0.8)
+    vm.shot(name + "_window")
+    vm.keys("esc", "esc", "esc", "esc", pause=0.8)
     vm.key("f11", 1)
     basic(vm, name, False)
     check(name, "F12 로 꺼짐", vm.off())
 
 scenario("func_disk_b", {}, body=menu_funcs)
+
+def zipped(files):
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as z:
+        for n, d in files:
+            z.writestr(n, d)
+    return b.getvalue()
+
+def media_zip(vm, name):
+    # 테이프: 기본 폴더 Storage Device\CAS 의 zip
+    vm.keys("f10", "ret", "ret", pause=1)
+    vm.shot(name + "_tape_window")
+    vm.keys("ret", pause=1.5)
+    vm.shot(name + "_tape_picker")
+    vm.keys("home", "down", "ret", pause=0.5)
+    vm.shot(name + "_tape_loading")
+    time.sleep(3)
+    check(name, "zip 속 테이프를 넣음", "tape: inner.tap (400 bytes)" in vm.log())
+    # 디스크: 기본 폴더 Storage Device\DISK 의 zip (두 장)
+    vm.keys("f10", "down", "ret", "ret", pause=1)  # 메뉴는 직전 줄(카세트)을 기억
+    time.sleep(1)
+    vm.keys("home", "down", "ret", pause=3)
+    check(name, "zip 속 디스크를 넣음", "disk A: a.dsk" in vm.log())
+    vm.shot(name + "_disk")
+    vm.keys("f3", pause=4)
+    check(name, "F3 로 zip 속 다음 디스크", "disk A: b.dsk" in vm.log())
+    vm.shot(name + "_disk_next")
+    vm.keys("f1", pause=1)
+    vm.shot(name + "_disk_recent")
+    vm.keys("esc", "f4", pause=3)
+    vm.shot(name + "_disk_ejected")
+    vm.keys("esc", "esc", "esc", pause=1)
+    basic(vm, name, False)
+    check(name, "F12 로 꺼짐", vm.off())
+    ini = get("X86SPC.INI") or b""
+    check(name, "최근 파일이 설정에 남음", b"TapeRecent=Storage Device\\CAS\\t.zip" in ini and b"DiskRecent=Storage Device\\DISK\\d.zip" in ini, ini.decode("utf-8", "replace")[:200])
+
+scenario("media_zip", {}, {"Storage Device/CAS/t.zip": zipped([("inner.tap", "0101" * 100)]),
+                           "Storage Device/DISK/d.zip": zipped([("a.dsk", FDDTEST), ("b.dsk", FDDTEST)])}, body=media_zip)
 
 # ---------------------------------------------------------------- 마구 누르기
 MONKEY = ["f10"] * 8 + ["up", "down", "left", "right"] * 4 + ["ret"] * 8 + ["esc"] * 3 + ["backspace", "home", "end", "pgup", "pgdn",

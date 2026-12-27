@@ -144,6 +144,7 @@ impl Hw {
     fn cass_out(&mut self, v: u8) {
         if self.cass_out & 0x02 != 0 && v & 0x02 == 0 {
             self.tape.motor = !self.tape.motor;
+            self.tape.heard = 0;
             if !self.tape.motor {
                 self.monitor(false);
                 self.tape.monitor_on = false;
@@ -344,7 +345,7 @@ impl Spc1000 {
             }
         }
         if self.hw.tape.advance(c as i64) {
-            let level = self.hw.tape.input;
+            let level = self.hw.tape.monitor_on;
             self.hw.now = self.cpu.cycles;
             self.hw.monitor(level);
         }

@@ -11,11 +11,10 @@ use crate::font::{Face, Fonts};
 /// 고른 일 (하는 일은 부르는 쪽)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
-    TapeInsert,
-    TapeRewind,
-    TapeEject,
-    DiskInsert(u8),
-    DiskEject(u8),
+    /// 카세트 창
+    Tape,
+    /// 디스크 창
+    Disk,
     PowerOff,
     Reset,
     Pause,
@@ -97,14 +96,6 @@ impl MenuState<'_> {
             .find(|(b, _)| *b == a)
             .map_or("", |(_, s)| s)
     }
-
-    fn info(&self, i: Info) -> &str {
-        match i {
-            Info::Tape => self.tape,
-            Info::Disk(d) => self.disk[usize::from(d & 1)],
-        }
-        .unwrap_or("-")
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,39 +104,27 @@ pub(crate) enum MenuId {
     Run,
     Options,
     Help,
-    Tape,
-    DiskA,
-    DiskB,
     Volume,
 }
 
-const MENUS: usize = 8;
-
-/// 고를 수 없고 지금 상태만 보여 주는 줄
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Info {
-    Tape,
-    Disk(u8),
-}
+const MENUS: usize = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Item {
     Act(&'static str, Action),
     /// (글, 하위 메뉴, 줄 앞 색 네모)
     Sub(&'static str, MenuId, Option<Rgb>),
-    Info(&'static str, Info),
     Sep,
 }
 
 /// 메뉴 트리
 pub(crate) fn items(m: MenuId) -> &'static [Item] {
     use Action as X;
-    use Item::{Act as A, Info as I, Sep, Sub};
+    use Item::{Act as A, Sep, Sub};
     match m {
         MenuId::File => &[
-            Sub("카세트", MenuId::Tape, Some(RED)),
-            Sub("디스크 A", MenuId::DiskA, Some(BLUE)),
-            Sub("디스크 B", MenuId::DiskB, Some(BLUE)),
+            A("카세트...", X::Tape),
+            A("디스크...", X::Disk),
             Sep,
             A("상태 저장", X::StateSave),
             A("상태 불러오기", X::StateLoad),
@@ -159,25 +138,6 @@ pub(crate) fn items(m: MenuId) -> &'static [Item] {
             A("키 편집...", X::KeyEdit),
         ],
         MenuId::Help => &[A("X86SPC 정보", X::About)],
-        MenuId::Tape => &[
-            A("테이프 넣기...", X::TapeInsert),
-            A("처음으로 감기", X::TapeRewind),
-            A("테이프 빼기", X::TapeEject),
-            Sep,
-            I("현재 테이프", Info::Tape),
-        ],
-        MenuId::DiskA => &[
-            A("넣기...", X::DiskInsert(0)),
-            A("빼기", X::DiskEject(0)),
-            Sep,
-            I("현재 디스크", Info::Disk(0)),
-        ],
-        MenuId::DiskB => &[
-            A("넣기...", X::DiskInsert(1)),
-            A("빼기", X::DiskEject(1)),
-            Sep,
-            I("현재 디스크", Info::Disk(1)),
-        ],
         MenuId::Volume => &[
             A("0%", X::Volume(0)),
             A("25%", X::Volume(25)),
@@ -300,7 +260,7 @@ fn selectable(it: &Item, st: &MenuState<'_>) -> bool {
     match it {
         Item::Act(_, a) => st.enabled(*a),
         Item::Sub(..) => true,
-        Item::Info(..) | Item::Sep => false,
+        Item::Sep => false,
     }
 }
 
@@ -476,7 +436,6 @@ impl MenuBar {
                 (lb, kw)
             }
             Item::Sub(lb, ..) => (lb, k.p(20)),
-            Item::Info(lb, i) => (lb, f.width(Face::Regular, st.info(i), k.p(12)) + k.p(16)),
             Item::Sep => return 0,
         };
         f.width(Face::Semi, label, k.p(14)) + extra + k.p(24 + 24 + 12)
@@ -596,8 +555,6 @@ impl MenuBar {
                 ON_ACC
             } else if matches!(item, Item::Act(_, a) if !st.enabled(*a)) {
                 FAINT
-            } else if matches!(item, Item::Info(..)) {
-                MUTED
             } else {
                 TEXT
             };
@@ -616,7 +573,12 @@ impl MenuBar {
                     if sel { ON_ACC } else { OK },
                 );
                 tx += p(18);
-            } else if let Item::Sub(_, _, Some(col)) = *item {
+            } else if let Some(col) = match *item {
+                Item::Sub(_, _, col) => col,
+                Item::Act(_, Action::Tape) => Some(RED),
+                Item::Act(_, Action::Disk) => Some(BLUE),
+                _ => None,
+            } {
                 c.rrect(
                     tx,
                     y + (h - p(14)) / 2,
@@ -653,23 +615,6 @@ impl MenuBar {
                         p(12),
                         &[[8, 4, 17, 12], [17, 12, 8, 20]],
                         fg,
-                    );
-                }
-                Item::Info(lb, inf) => {
-                    let lw = f.draw(c, Face::Regular, tx, y, h, lb, p(12), MUTED, max);
-                    let v = st.info(inf);
-                    let room = max.saturating_sub(lw + p(12));
-                    let vw = f.width(Face::Regular, v, p(12)).min(room);
-                    f.draw(
-                        c,
-                        Face::Regular,
-                        right.saturating_sub(vw),
-                        y,
-                        h,
-                        v,
-                        p(12),
-                        TEXT,
-                        room,
                     );
                 }
                 Item::Sep => {}
@@ -870,7 +815,7 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         };
-        assert_eq!(labels(MenuId::File), ["카세트", "디스크 A", "디스크 B", "상태 저장", "상태 불러오기", "전원 끄기"]);
+        assert_eq!(labels(MenuId::File), ["카세트...", "디스크...", "상태 저장", "상태 불러오기", "전원 끄기"]);
         assert_eq!(labels(MenuId::Run), ["리셋", "일시정지"]);
         assert_eq!(labels(MenuId::Options), ["VDP-UNIT 꽂기", "음량", "키 편집..."]);
         assert_eq!(labels(MenuId::Help), ["X86SPC 정보"]);
@@ -890,19 +835,14 @@ mod tests {
     }
 
     #[test]
-    fn navigate_submenu_and_choose() {
+    fn navigate_and_choose() {
         let st = MenuState::default();
         let mut mb = MenuBar::new();
         mb.show(&st);
-        // 파일 ▶ 카세트 ▶ 처음으로 감기
-        assert_eq!(
-            run(&mut mb, &st, &[Enter, Right, Down, Enter]),
-            MenuEvent::Action(Action::TapeRewind)
-        );
-        assert_eq!(mb.depth, 1);
-        // ← 는 한 단계, 다시 ← 는 레일로, ↑ 는 앞 대메뉴(돌아감)
-        run(&mut mb, &st, &[Left]);
-        assert!(mb.dropped && mb.depth == 0);
+        // 파일 ▶ 디스크
+        assert_eq!(run(&mut mb, &st, &[Enter, Down, Enter]), MenuEvent::Action(Action::Disk));
+        assert_eq!(mb.depth, 0);
+        // ← 는 레일로, ↑ 는 앞 대메뉴(돌아감)
         run(&mut mb, &st, &[Left, Up]);
         assert!(!mb.dropped);
         assert_eq!(mb.bar, 3);
@@ -913,32 +853,28 @@ mod tests {
     }
 
     #[test]
-    fn right_on_plain_item_does_nothing_and_info_is_skipped() {
+    fn right_on_plain_item_does_nothing_and_separators_are_skipped() {
         let st = MenuState::default();
         let mut mb = MenuBar::new();
         mb.show(&st);
         run(&mut mb, &st, &[Down, Enter]);
         assert_eq!(run(&mut mb, &st, &[Right]), MenuEvent::None);
         assert_eq!((mb.bar, mb.depth, mb.sel[0]), (1, 0, 0));
-        run(&mut mb, &st, &[Left, Up, Enter, Enter]);
-        assert_eq!(mb.path[1], MenuId::Tape);
-        // 맨 위에서 ↑ → 마지막 고를 수 있는 줄(테이프 빼기), 구분선·정보 줄은 건너뜀
-        run(&mut mb, &st, &[Up]);
-        assert_eq!(mb.sel[1], 2);
+        // 파일의 맨 위에서 ↑ → 마지막 줄(전원 끄기)
+        run(&mut mb, &st, &[Left, Up, Enter, Up]);
+        assert_eq!(mb.sel[0], 7 - 1);
     }
 
     #[test]
     fn disabled_rows_are_skipped() {
-        let dis = [Action::TapeInsert, Action::TapeRewind];
+        let dis = [Action::Disk];
         let st = MenuState {
             disabled: &dis,
             ..MenuState::default()
         };
         let mut mb = MenuBar::new();
         mb.show(&st);
-        run(&mut mb, &st, &[Enter, Enter]);
-        assert_eq!(mb.sel[1], 2);
-        assert_eq!(run(&mut mb, &st, &[Down, Enter]), MenuEvent::Action(Action::TapeEject));
+        assert_eq!(run(&mut mb, &st, &[Enter, Down, Enter]), MenuEvent::Action(Action::StateSave));
     }
 
     #[test]
