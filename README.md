@@ -1,0 +1,80 @@
+# X86SPC
+
+**운영체제 없이 PC에서 바로 부팅하는 삼성 SPC-1000 에뮬레이터** — SPC-1500, 샤프 X1 · X1 turbo 도 함께 (C 판)
+
+USB 메모리에 넣고 부팅하면 윈도우도 리눅스도 거치지 않고 그 시절 컴퓨터 화면이 뜹니다. x86-64 UEFI PC 에서 돕니다.
+
+![부팅 타이틀의 방 그림](x86spc-r/tools/title_room/room_preview.jpg)
+
+## 두 가지 판
+
+| | C 판 (`x86spc1000/`) | Rust 판 (`x86spc-r/`) |
+|---|---|---|
+| 판 번호 | 0.13.11 | 0.0.1 (시험판) |
+| 기종 | SPC-1000, SPC-1500, X1, X1 turbo | SPC-1000 |
+| 상태 | 기능이 가장 많음 | 새로 쓰는 중. **실기 확인 전** |
+
+## Rust 판
+
+X86MSX(Rust)의 USB·소리·드라이버 구조를 옮기고 SPC-1000 만 새로 얹었습니다.
+
+- SPC-1000 본체, VDP-UNIT(TMS9918 카드), 디스크(SD-725, `.dsk`·`.d88`), 카세트(`.tap`·`.cas`)
+- X86MSX 식 메뉴와 파일 고르기, 상태 저장, 설정 저장, 키 편집기
+- USB 키보드·PS/2 키보드, USB 게임패드(조이스틱으로), 내장 HD Audio 또는 USB 오디오
+- 부팅 타이틀
+
+### 쓰는 법
+
+1. [Releases](https://github.com/taewoo725-maker/x86spc/releases) 에서 `X86SPC-R_…_usb.zip` 을 받아 **FAT32 USB 메모리 맨 위에** 풉니다.
+2. ROM 을 넣습니다 (배포물에 없습니다. 가지고 있는 것을 쓰세요).
+
+   | 파일 | 필요 |
+   |---|---|
+   | `Machines\SPC-1000\spcall.rom` (32 KB) | 꼭 |
+   | `Machines\SPC-1000\MC6847.ROM` | 글자 모양 (선택) |
+   | `Machines\SPC-1000\sd725a.bin` | 디스크를 쓸 때 |
+
+3. PC 펌웨어에서 **Secure Boot 를 끄고** USB 로 부팅합니다. BitLocker 를 쓰는 PC 는 복구 키를 먼저 챙기세요.
+
+| 키 | 하는 일 |
+|---|---|
+| 부팅 때 `B` | BASIC (안 누르면 모니터/디스크 부팅) |
+| `F10` | 메뉴 |
+| `F8` / `F9` | 상태 저장 / 불러오기 |
+| `F11` / `F12` | 리셋 / 전원 끄기 |
+
+테이프(`.tap`)와 디스크는 메뉴 > 파일에서 고릅니다. USB 에는 기록(`X86SPC.LOG`), 설정, 상태, 디스크에 쓴 내용만 저장합니다. 내장 디스크에는 쓰지 않습니다.
+
+### 빌드와 시험
+
+```
+cd x86spc-r
+cargo build --release -p app --target x86_64-unknown-uefi
+cargo test
+```
+
+만든 `x86spc.efi` 를 USB 의 `EFI\BOOT\BOOTX64.EFI` 로 복사합니다. `tools/qemu_matrix.py` 는 QEMU(OVMF) 시험 모음입니다.
+
+### 확인한 것과 못 한 것
+
+- QEMU 에서 부팅·키 입력·상태 저장·USB 뽑고 꽂기·20분 연속 가동을 시험했습니다.
+- **실기에서는 아직 확인하지 않았습니다.** 게임패드는 버튼 대응만 PC 시험으로 확인했습니다.
+- AC97·virtio 소리 장치는 지원하지 않습니다 (HD Audio·USB 오디오만).
+
+## C 판
+
+`x86spc1000/` — X86MSX 의 C 플랫폼에서 갈라져 나온 판입니다. SPC-1000 / SPC-1500 / X1 / X1 turbo, 카세트·디스크·ROM 카드·하드디스크(X1 turbo), FM 음원 보드(X1 turbo), `.zip`·`.7z`·`.lzh` 안의 파일, 상태 저장, 키 편집기를 지원합니다. 빌드는 `make`, 시험은 `make test` 입니다.
+
+ROM 은 USB 의 `Machines\<기종>\` 에 둡니다 (`SPC-1000`, `SPC-1500`, `X1`, `X1turbo`).
+
+## 문서
+
+`docs/` — 기획·설계, FDD·VDP-UNIT 분석, SPC-1500·X1 작업 기록, Rust 판 기획안([14](docs/14_X86SPC_R_기획안.md))과 실기 확인 순서([15](docs/15_X86SPC_R_실기확인.md)).
+
+## 라이선스
+
+GPL-3.0-or-later. 함께 들어 있는 남의 코드·글꼴의 조건은 각 폴더의 LICENSE 와 `THIRD-PARTY-NOTICES.txt` 를 보세요.
+
+**상용 ROM 과 게임은 이 저장소와 배포물에 없습니다.** SPC-1000, SPC-1500, X1 등의 이름은 각 권리자의 것입니다.
+
+만든이: KimTaeWoo / 도와준이: Lee.J.H — AI(Claude)와 함께 만들었습니다.
