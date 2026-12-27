@@ -162,6 +162,8 @@ impl Screen {
 }
 
 const RING: usize = hal::hda::RING_FRAMES;
+/// 키 틱 길이 (48 kHz 표본)
+const TICK_LEN: usize = 240;
 
 /// USB 소리 장치 (IO 코어가 돌림 — X86MSX 의 `UsbDev` 와 같은 길)
 struct Usb {
@@ -181,6 +183,9 @@ struct Sound {
     on_usb: bool,
     /// 쓸 자리. `RING` = 재생 위치에 다시 맞춤
     wp: usize,
+    /// 키 틱 소리: 남은 표본 수와 크기 0~100
+    tick: usize,
+    tick_vol: u8,
 }
 
 impl Sound {
@@ -191,7 +196,7 @@ impl Sound {
             let ring = unsafe { core::slice::from_raw_parts_mut(mem.as_mut_ptr().cast::<i16>(), RING * 2) };
             Some(Usb { port, ring, asked: None, last_pos: 0, stuck: 0 })
         });
-        Self { hda, usb, on_usb: false, wp: RING }
+        Self { hda, usb, on_usb: false, wp: RING, tick: 0, tick_vol: 0 }
     }
 
     /// 프레임마다: 장치가 꽂히면 시작을 요청하고, 돌기 시작하면 넘어감. 빠지면 HDA 로 (기다리지 않음)
@@ -235,9 +240,30 @@ impl Sound {
         }
     }
 
+    /// 키를 눌렀을 때의 짧은 틱 (다음 [`Sound::push`] 들에 섞임)
+    fn key_tick(&mut self, vol: u8) {
+        (self.tick, self.tick_vol) = (TICK_LEN, vol);
+    }
+
+    /// 틱 소리의 다음 표본: 2 kHz 네모파가 5 ms 동안 잦아듦
+    fn tick_sample(&mut self) -> i32 {
+        if self.tick == 0 {
+            return 0;
+        }
+        let at = TICK_LEN - self.tick;
+        let a = 4000 * i32::from(self.tick_vol) / 100 * self.tick as i32 / TICK_LEN as i32;
+        self.tick -= 1;
+        if (at / 12) & 1 == 0 { a } else { -a }
+    }
+
     /// `fix` = 스피커 보정 (내장 스피커로 나갈 때만). 돌려줌 = 낸 소리의 최대 진폭
     fn push(&mut self, (left, right, gain): (&[i16], &[i16], i32), volume: u8, fix: (&mut ui::spkfx::SpkFx, u8)) -> u32 {
         let n = left.len().min(right.len()).min(RING);
+        // 링을 빌리기 전에 틱 표본을 만들어 둠
+        let mut click = [0i16; TICK_LEN];
+        for c in click.iter_mut().take(n) {
+            *c = self.tick_sample() as i16;
+        }
         let (play, ring) = match (self.on_usb, self.usb.as_mut(), self.hda.as_mut()) {
             (true, Some(u), _) => (u.port.raw_pos() as usize / 4 % RING, &mut *u.ring),
             (false, _, Some(h)) => (h.raw_pos() as usize / 4 % RING, h.ring()),
@@ -251,9 +277,10 @@ impl Sound {
         let (fx, level) = fix;
         let level = if self.on_usb { 0 } else { level };
         let mut peak = 0u32;
-        for (&l, &r) in left[..n].iter().zip(&right[..n]) {
+        for (i, (&l, &r)) in left[..n].iter().zip(&right[..n]).enumerate() {
+            let tick = i32::from(click.get(i).copied().unwrap_or(0));
             // SPC 는 openMSX 와 같은 크기 (C 판 spcbridge)
-            let v = |v: i16| i32::from(v) * gain / 1000 * i32::from(volume) / 100;
+            let v = |v: i16| (i32::from(v) * gain / 1000 + tick) * i32::from(volume) / 100;
             let (mut l, mut r) = (v(l), v(r));
             if level != 0 {
                 (l, r) = fx.step(level, l, r);
@@ -902,9 +929,19 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             m.apply_mixer(&set.mixer);
             m.run_frame(&keys, if swallow { [0; 2] } else { joy_out.port });
             let master = if set.mixer.master_mute { 0 } else { volume };
+            // 새로 눌린 키(F1~F12 는 빼고)마다 틱
+            let key_vol = set.mixer.ch_vol(ui::Ch::Key);
+            let typed = !swallow && key_vol != 0 && input.pressed[..input.n].iter().any(|u| !(0x3A..=0x45).contains(u));
+            if typed {
+                sound.key_tick(key_vol);
+            }
             let peak = sound.push(m.audio(), master, (&mut spk, set.mixer.spk));
             if window == Window::Mixer {
-                mixer_win.feed(&m.levels(), peak);
+                let mut levels = m.levels();
+                if typed {
+                    levels[ui::Ch::Key as usize] = 40 * u16::from(key_vol);
+                }
+                mixer_win.feed(&levels, peak);
                 redraw |= since % 3 == 0;
             }
             media.save_tick(t, &mut fs, host.storage(), m);
