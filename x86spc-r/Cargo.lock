@@ -15,6 +15,7 @@ dependencies = [
  "rt-sched",
  "spc-core",
  "ui",
+ "usb-host",
 ]
 
 [[package]]

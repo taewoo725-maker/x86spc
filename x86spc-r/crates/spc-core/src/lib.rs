@@ -258,7 +258,7 @@ impl Spc1000 {
     pub fn state_size(&mut self) -> usize {
         let mut c = Counter(0);
         self.visit(&mut c);
-        16 + c.0
+        16 + c.0 + 8
     }
 
     /// `out`(≥ [`Spc1000::state_size`])에 상태를 씀. 쓴 바이트 수
@@ -268,8 +268,10 @@ impl Spc1000 {
         out[..8].copy_from_slice(STATE_MAGIC);
         out[8..12].copy_from_slice(&chips::state::VERSION.to_le_bytes());
         out[12..16].copy_from_slice(&self.state_flags().to_le_bytes());
-        let mut w = Writer { b: &mut out[16..], at: 0 };
+        let mut w = Writer { b: &mut out[16..size - 8], at: 0 };
         self.visit(&mut w);
+        let sum = checksum(&out[..size - 8]);
+        out[size - 8..].copy_from_slice(&sum.to_le_bytes());
         Some(size)
     }
 
@@ -285,12 +287,16 @@ impl Spc1000 {
         Some(data[12] & 2 != 0)
     }
 
-    /// 판·장치·크기가 모두 맞을 때만 불러온다 (아니면 아무것도 바꾸지 않음)
+    /// 판·장치·크기·검사합이 모두 맞을 때만 (깨진 시간 값은 기계를 멈추게 할 수 있음) 불러온다 (아니면 아무것도 바꾸지 않음)
     pub fn load_state(&mut self, data: &[u8]) -> bool {
         if Self::state_has_vdp(data).is_none() || data[12..16] != self.state_flags().to_le_bytes() || data.len() != self.state_size() {
             return false;
         }
-        let mut r = Reader { b: &data[16..], at: 0 };
+        let end = data.len() - 8;
+        if data[end..] != checksum(&data[..end]).to_le_bytes() {
+            return false;
+        }
+        let mut r = Reader { b: &data[16..end], at: 0 };
         self.visit(&mut r);
         true
     }
@@ -358,7 +364,20 @@ impl Spc1000 {
     }
 }
 
+/// USB 게임패드 비트(눌림 = 1: 0 위 · 1 아래 · 2 왼쪽 · 3 오른쪽 · 4 A · 5 B) → [`Hw::joy`] 비트. C 판 `spcbridge` 와 같음
+pub fn joy_from_pad(pad: u8) -> u8 {
+    [(0x01u8, 0x08u8), (0x02, 0x10), (0x04, 0x04), (0x08, 0x02), (0x10, 0x01), (0x20, 0x20)]
+        .iter()
+        .filter(|&&(from, _)| pad & from != 0)
+        .fold(0, |v, &(_, to)| v | to)
+}
+
 const STATE_MAGIC: &[u8; 8] = b"X86SPCST";
+
+/// FNV-1a 64 (깨짐 확인용)
+fn checksum(data: &[u8]) -> u64 {
+    data.iter().fold(0xCBF2_9CE4_8422_2325, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01B3))
+}
 
 struct Counter(usize);
 impl chips::state::Visit for Counter {

@@ -478,7 +478,10 @@ impl UsbAudio {
         let ep = IsochEpCtx { ty: EpType::IsochOut, max_packet: a.max_packet, max_burst: a.burst, mult: a.mult, interval: ctx::isoch_interval(d.speed, a.interval), max_esit };
         put_ctx(&d.in_ctx, 1 + dci, ctx::endpoint_isoch(ep, out_dev, max_esit), c64);
         let mut fb_ring = None;
-        if let (Some(fdci), Some(fb), Some(fcfg), Some(mem)) = (self.fb_dci, a.fb, self.fb_cfg, self.fb_mem.take()) {
+        // 피드백 끝점이 있을 때만 버퍼를 꺼낸다 — 없는 장치에서 꺼내 버리면 뽑을 때 빈 버퍼 한 벌을 못 되돌려, 다시 꽂아도 붙지 않는다
+        if let (Some(fdci), Some(fb), Some(fcfg)) = (self.fb_dci, a.fb, self.fb_cfg)
+            && let Some(mem) = self.fb_mem.take()
+        {
             flags |= 1 << fdci;
             max_dci = max_dci.max(fdci);
             let ival = ctx::isoch_interval(d.speed, fb.interval);

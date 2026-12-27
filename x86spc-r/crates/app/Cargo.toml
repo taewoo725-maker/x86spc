@@ -15,6 +15,7 @@ bench = false
 [target.'cfg(target_os = "uefi")'.dependencies]
 hal = { path = "../hal", features = ["diag"] }
 io-boot = { path = "../io-boot" }
+usb-host = { path = "../usb-host" }
 io-svc = { path = "../io-svc" }
 drvabi = { path = "../drvabi" }
 drvmgr = { path = "../drvmgr" }

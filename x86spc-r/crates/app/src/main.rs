@@ -132,7 +132,7 @@ mod app {
         let pool = rt_sched::uefi::start(t, &POOL, rt_sched::uefi::StartConfig { reserve: usize::from(usbio.is_some()), ..Default::default() });
         say(t, format_args!("workers: {} (cores {})", pool.workers, pool.cpus_enabled));
         let mut audio = open_sound(t);
-        let mut input = Input { usb: usbio.as_mut(), ps2, fw_usb, usb_keys: keys::Matrix::NONE, ps2_keys: keys::Matrix::NONE, queue: [[0; 8]; 32], head: 0, len: 0, hold: 0, e0: false, last: [0; 8], map: keys::Keymap::new() };
+        let mut input = Input { usb: usbio.as_mut(), ps2, fw_usb, usb_keys: keys::Matrix::NONE, ps2_keys: keys::Matrix::NONE, queue: [[0; 8]; 32], head: 0, len: 0, hold: 0, e0: false, pads: [0; 2], pad_keys: 0, ps2_seen: keys::Matrix::NONE, ps2_queue: [keys::Matrix::NONE; 32], ps2_head: 0, ps2_len: 0, ps2_hold: 0, last: [0; 8], map: keys::Keymap::new() };
         match files.as_mut() {
             Some(f) => audio = spc::run(t, tsc_hz, f, audio, &mut input),
             None => {
@@ -192,6 +192,16 @@ mod app {
         len: usize,
         hold: u32,
         e0: bool,
+        /// USB 게임패드 두 개의 지금 값 (둘을 합쳐 SPC 의 조이스틱 하나로)
+        pads: [u8; 2],
+        /// 직전의 Start·Select
+        pad_keys: u8,
+        /// PS/2 도 USB 처럼 바뀐 모양을 줄 세워 3 프레임씩 (`ps2_seen` = 마지막으로 받은 모양)
+        ps2_seen: keys::Matrix,
+        ps2_queue: [keys::Matrix; 32],
+        ps2_head: usize,
+        ps2_len: usize,
+        ps2_hold: u32,
         /// 직전 HID 보고 (새로 눌린 키를 가려냄)
         last: [u8; 8],
         map: keys::Keymap,
@@ -217,14 +227,27 @@ mod app {
             };
             let (queue, head, len) = (&mut self.queue, self.head, &mut self.len);
             let mut push = |r: [u8; 8]| {
-                if *len < queue.len() {
-                    queue[(head + *len) % queue.len()] = r;
-                    *len += 1;
-                }
+                // 가득 차면 맨 뒤를 덮음: 마지막 모양(뗌)은 잃지 않게
+                *len = (*len).min(queue.len() - 1);
+                queue[(head + *len) % queue.len()] = r;
+                *len += 1;
             };
             if let Some(st) = self.usb.as_deref_mut() {
                 while let Some(r) = st.poll_key_report() {
                     push(r);
+                }
+                while let Some((kind, ps)) = st.poll_pad() {
+                    use usb_host::padmap::Kind;
+                    if matches!(kind, Kind::Joystick | Kind::Gamepad) && ps.joy >= 0 {
+                        self.pads[usize::from(ps.idx & 1)] = ps.joy as u8;
+                    }
+                }
+                // 뽑힌 패드는 눌린 채 남지 않게
+                let mask = st.pad_mask();
+                for (i, p) in self.pads.iter_mut().enumerate() {
+                    if mask & (1 << i) == 0 {
+                        *p = 0;
+                    }
                 }
                 drvboot::tick(st);
                 drvboot::usb_sound_tick(st);
@@ -248,7 +271,8 @@ mod app {
                 self.hold = 2;
             }
             if self.ps2 {
-                let (e0, m, map) = (&mut self.e0, &mut self.ps2_keys, &self.map);
+                let (e0, m, map) = (&mut self.e0, &mut self.ps2_seen, &self.map);
+                let (queue, head, len) = (&mut self.ps2_queue, self.ps2_head, &mut self.ps2_len);
                 hal::uefi::ps2::poll(t, |c| {
                     if c == 0xE0 {
                         *e0 = true;
@@ -260,8 +284,23 @@ mod app {
                     if down {
                         press(keys::set1_to_hid(code));
                     }
+                    let before = *m;
                     map.set(m, code, down);
+                    // 자동 반복은 모양이 같아 쌓지 않음
+                    if *m != before {
+                        *len = (*len).min(queue.len() - 1);
+                        queue[(head + *len) % queue.len()] = *m;
+                        *len += 1;
+                    }
                 });
+                if self.ps2_hold > 0 {
+                    self.ps2_hold -= 1;
+                } else if self.ps2_len > 0 {
+                    self.ps2_keys = self.ps2_queue[self.ps2_head];
+                    self.ps2_head = (self.ps2_head + 1) % self.ps2_queue.len();
+                    self.ps2_len -= 1;
+                    self.ps2_hold = 2;
+                }
             }
             drvboot::touch_tick();
             drvboot::board_tick();
@@ -269,7 +308,18 @@ mod app {
             for (a, b) in both.0.iter_mut().zip(self.ps2_keys.0) {
                 *a &= b;
             }
-            spc::Polled { keys: both, pressed, n }
+            let pad = self.pads[0] | self.pads[1];
+            // Start = 메뉴(F10), Select = 일시정지(F7 로 알림)
+            let now = pad & 0xC0;
+            let hit = now & !self.pad_keys;
+            self.pad_keys = now;
+            for (bit, hid) in [(0x40u8, 0x43u8), (0x80, 0x40)] {
+                if hit & bit != 0 && n < pressed.len() {
+                    pressed[n] = hid;
+                    n += 1;
+                }
+            }
+            spc::Polled { keys: both, pressed, n, pad }
         }
     }
 }

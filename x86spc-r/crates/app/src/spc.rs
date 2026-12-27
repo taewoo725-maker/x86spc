@@ -39,6 +39,10 @@ pub fn read_files(t: &BspToken, v: &BootVolume) -> Option<Files> {
         say(t, format_args!("SPC-1000 ROM not found: \\Machines\\SPC-1000\\spcall.rom"));
         return None;
     };
+    if rom.len() != 32768 {
+        say(t, format_args!("SPC-1000 ROM size must be 32768 (\\Machines\\SPC-1000\\spcall.rom is {})", rom.len()));
+        return None;
+    }
     let font = read(t, v, "Machines\\SPC-1000\\MC6847.ROM");
     let fdd_rom = read(t, v, "Machines\\SPC-1000\\sd725a.bin");
     let regular = read(t, v, "fonts\\ui400.uif");
@@ -120,39 +124,129 @@ impl Screen {
 
 const RING: usize = hal::hda::RING_FRAMES;
 
-/// HDA 링에 모노 표본을 이어 씀. 재생 위치보다 앞서 가게 유지
+/// USB 소리 장치 (IO 코어가 돌림 — X86MSX 의 `UsbDev` 와 같은 길)
+struct Usb {
+    port: io_boot::AudioPort,
+    ring: &'static mut [i16],
+    /// 시작을 요청해 둔 꽂힘 번호 (같은 장치에 되풀이 요청하지 않게)
+    asked: Option<u32>,
+    /// 재생 위치가 멈춰 있는 프레임 수
+    last_pos: u32,
+    stuck: u32,
+}
+
+/// 모노 표본을 링에 이어 씀. 출력은 USB 소리 장치가 돌고 있으면 USB, 아니면 HDA
 struct Sound {
-    h: hal::hda::Hda,
+    hda: Option<hal::hda::Hda>,
+    usb: Option<Usb>,
+    on_usb: bool,
+    /// 쓸 자리. `RING` = 재생 위치에 다시 맞춤
     wp: usize,
 }
 
 impl Sound {
+    fn new(t: &BspToken, hda: Option<hal::hda::Hda>, st: Option<&mut io_boot::Storage>) -> Self {
+        let usb = st.and_then(|s| s.audio_port_any()).and_then(|port| {
+            let mem = hal::uefi::alloc_pages(t, RING * 4, false)?;
+            // SAFETY: 4 KiB 정렬·RING*4 바이트·0 으로 채운 전용 영역 (돌려주지 않음)
+            let ring = unsafe { core::slice::from_raw_parts_mut(mem.as_mut_ptr().cast::<i16>(), RING * 2) };
+            Some(Usb { port, ring, asked: None, last_pos: 0, stuck: 0 })
+        });
+        Self { hda, usb, on_usb: false, wp: RING }
+    }
+
+    /// 프레임마다: 장치가 꽂히면 시작을 요청하고, 돌기 시작하면 넘어감. 빠지면 HDA 로 (기다리지 않음)
+    fn follow(&mut self, t: &BspToken) {
+        let Some(u) = self.usb.as_mut() else { return };
+        u.port.beat();
+        let mut now = false;
+        if u.port.present() {
+            let turn = u.port.attach_gen();
+            // 다시 꽂으면 IO 코어가 저절로 이어서 켜므로, 돌고 있으면 또 요청하지 않고 그대로 씀
+            if u.port.running() {
+                u.asked = Some(turn);
+                now = true;
+            } else if !u.port.starting() && u.asked != Some(turn) {
+                u.asked = Some(turn);
+                u.port.request_start();
+            }
+        } else {
+            u.asked = None;
+        }
+        if now {
+            // 위치가 1 초 넘게 멈추면 다시 열기
+            let pos = u.port.raw_pos();
+            u.stuck = if pos == u.last_pos { u.stuck + 1 } else { 0 };
+            u.last_pos = pos;
+            if u.stuck >= 60 {
+                u.stuck = 0;
+                u.port.reopen();
+            }
+        }
+        if now != self.on_usb {
+            self.mute();
+            self.on_usb = now;
+            self.wp = RING;
+            if now {
+                let (v, p, rate, _) = self.usb.as_ref().map_or((0, 0, 0, false), |u| u.port.info());
+                say(t, format_args!("sound: USB audio {v:04X}:{p:04X} {rate} Hz"));
+            } else {
+                say(t, format_args!("sound: USB audio gone, back to {}", if self.hda.is_some() { "HDA" } else { "nothing" }));
+            }
+        }
+    }
+
     fn push(&mut self, samples: &[i16], volume: u8) {
-        let play = self.h.raw_pos() as usize / 4 % RING;
+        let n = samples.len().min(RING);
+        let (play, ring) = match (self.on_usb, self.usb.as_mut(), self.hda.as_mut()) {
+            (true, Some(u), _) => (u.port.raw_pos() as usize / 4 % RING, &mut *u.ring),
+            (false, _, Some(h)) => (h.raw_pos() as usize / 4 % RING, h.ring()),
+            _ => return,
+        };
         let lead = (self.wp + RING - play) % RING;
-        if !(400..=4800).contains(&lead) {
+        if self.wp >= RING || !(400..=4800).contains(&lead) {
             self.wp = (play + 2400) % RING;
         }
         let first = self.wp;
-        let ring = self.h.ring();
-        for &v in samples {
+        for &v in &samples[..n] {
             // openMSX 와 같은 크기 (C 판 spcbridge)
             let v = (i32::from(v) * 1196 / 1000 * i32::from(volume) / 100).clamp(-32768, 32767) as i16;
             ring[self.wp * 2] = v;
             ring[self.wp * 2 + 1] = v;
             self.wp = (self.wp + 1) % RING;
         }
-        let n = samples.len();
-        self.h.flush(first, n.min(RING - first));
-        if n > RING - first {
-            self.h.flush(0, n - (RING - first));
+        self.flush(first, n);
+    }
+
+    fn flush(&mut self, first: usize, n: usize) {
+        match (self.on_usb, self.usb.as_mut(), self.hda.as_mut()) {
+            (true, Some(u), _) => u.port.write(u.ring, first, n),
+            (false, _, Some(h)) => {
+                h.flush(first, n.min(RING - first));
+                if n > RING - first {
+                    h.flush(0, n - (RING - first));
+                }
+            }
+            _ => {}
         }
     }
 
     /// 멈춘 동안 링에 남은 소리가 되풀이되지 않게
     fn mute(&mut self) {
-        self.h.ring().fill(0);
-        self.h.flush(0, RING);
+        match (self.on_usb, self.usb.as_mut(), self.hda.as_mut()) {
+            (true, Some(u), _) => u.ring.fill(0),
+            (false, _, Some(h)) => h.ring().fill(0),
+            _ => return,
+        }
+        self.flush(0, RING);
+    }
+
+    /// 끝낼 때: USB 재생 멈춤 요청, HDA 는 돌려줌
+    fn finish(self) -> Option<hal::hda::Hda> {
+        if let Some(u) = self.usb {
+            u.port.stop();
+        }
+        self.hda
     }
 }
 
@@ -163,6 +257,8 @@ pub struct Polled {
     /// 새로 눌린 키 (HID 사용 번호)
     pub pressed: [u8; 16],
     pub n: usize,
+    /// 게임패드 (비트 0 위 · 1 아래 · 2 왼쪽 · 3 오른쪽 · 4 A · 5 B)
+    pub pad: u8,
 }
 
 /// 바깥(앱)이 주는 입력과 저장 장치
@@ -172,6 +268,7 @@ pub trait Host {
     fn keymap(&mut self) -> &mut crate::keys::Keymap;
 }
 
+const HID_F7: u8 = 0x40;
 const HID_F8: u8 = 0x41;
 const HID_F9: u8 = 0x42;
 const HID_F10: u8 = 0x43;
@@ -304,7 +401,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
     media.load_default(t, &mut fs, host.storage(), spc);
     let Some(mut screen) = Screen::new(t) else { return audio };
     let (Some(fb), Some(prev)) = (hal::uefi::alloc_u32(t, mc6847::W * mc6847::H, false), hal::uefi::alloc_u32(t, mc6847::W * mc6847::H, false)) else { return audio };
-    let mut sound = audio.map(|h| Sound { h, wp: 0 });
+    let mut sound = Sound::new(t, audio, host.storage());
 
     let mut menu = ui::MenuBar::new();
     let mut picker = ui::Picker::new();
@@ -336,6 +433,8 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                 action = Some(ui::Action::StateLoad);
             } else if u == HID_F12 {
                 action = Some(ui::Action::PowerOff);
+            } else if u == HID_F7 {
+                action = Some(ui::Action::Pause);
             } else if u == HID_F11 {
                 action = Some(ui::Action::Reset);
             } else if u == HID_F10 {
@@ -406,12 +505,20 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                 ui::Action::Volume(v) => volume = v,
                 ui::Action::StateSave => {
                     about = ui::About::new();
-                    window = Window::Notice(save_state(t, &mut fs, host, spc, state));
+                    let msg = save_state(t, &mut fs, host, spc, state);
+                    // 글꼴이 없으면 알림을 그릴 수 없으므로 창을 열지 않음 (보이지 않는 창이 기계를 멈추던 것)
+                    if f.ui.is_some() {
+                        window = Window::Notice(msg);
+                    }
                 }
                 ui::Action::StateLoad => {
                     if let Some(msg) = load_state(t, &mut fs, host, spc, &mut card, state) {
                         about = ui::About::new();
-                        window = Window::Notice(msg);
+                        if f.ui.is_some() {
+                            window = Window::Notice(msg);
+                        } else {
+                            bootlog::serial(format_args!("state load refused"));
+                        }
                     }
                     mark = hal::time::tsc();
                     since = 0;
@@ -459,6 +566,8 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
 
         swallow |= window != Window::None;
 
+        sound.follow(t);
+
         // 메뉴가 떠 있거나 일시정지면 기계를 멈춤
         let run = window == Window::None && !paused;
         if run {
@@ -466,10 +575,9 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                 swallow = false;
             }
             spc.hw.kbd = if swallow { crate::keys::Matrix::NONE.0 } else { input.keys.0 };
+            spc.hw.joy = if swallow { 0 } else { spc_core::joy_from_pad(input.pad) };
             spc.run_frame();
-            if let Some(s) = sound.as_mut() {
-                s.push(&spc.hw.psg.buf[..spc.hw.psg.buf_n], volume);
-            }
+            sound.push(&spc.hw.psg.buf[..spc.hw.psg.buf_n], volume);
             media.save_tick(t, &mut fs, host.storage(), spc);
             since += 1;
         }
@@ -498,10 +606,8 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             screen.present(t, false);
             prev.copy_from_slice(fb);
             redraw = false;
-            if let Some(s) = sound.as_mut()
-                && !run
-            {
-                s.mute();
+            if !run {
+                sound.mute();
             }
         } else if run && fb != prev {
             screen.draw(fb);
@@ -532,5 +638,5 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
     }
     fs.save(t, host.storage(), LOG_PATH, bootlog::text());
     media.flush(t, &mut fs, host.storage(), spc);
-    sound.map(|s| s.h)
+    sound.finish()
 }

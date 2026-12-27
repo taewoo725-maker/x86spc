@@ -1,7 +1,7 @@
 //! 상태 저장·불러오기: 같은 코드로 쓰고 읽는다. 칸을 차례대로 방문하므로 판이 바뀌면 [`VERSION`] 을 올린다.
 
 /// 상태 파일 판
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 pub trait Visit {
     /// 저장이면 `b` 를 내보내고, 불러오기면 `b` 를 채운다
