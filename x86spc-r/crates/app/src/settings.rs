@@ -72,11 +72,15 @@ pub struct Settings {
     pub disk_recent: Recent,
     /// 기종 번호 (`machine::Kind`)
     pub machine: usize,
+    /// 입력 장치 (조이스틱 포트·키, 마우스)
+    pub input: ui::InputState,
+    /// 믹서 (마스터 음량은 `volume`)
+    pub mixer: ui::Mixer,
 }
 
 impl Settings {
     pub const fn new() -> Self {
-        Self { volume: 100, vdp_unit: true, tape_dir: Text::EMPTY, disk_dir: Text::EMPTY, tape_recent: Recent::EMPTY, disk_recent: Recent::EMPTY, machine: 0 }
+        Self { volume: 100, vdp_unit: true, tape_dir: Text::EMPTY, disk_dir: Text::EMPTY, tape_recent: Recent::EMPTY, disk_recent: Recent::EMPTY, machine: 0, input: ui::InputState::new(), mixer: ui::Mixer::new() }
     }
 
     pub fn parse(&mut self, data: &[u8], map: &mut Keymap) {
@@ -92,6 +96,8 @@ impl Settings {
                 "Machine" => self.machine = crate::machine::Kind::ALL.iter().position(|k| k.key() == v).unwrap_or(0),
                 "TapeRecent" => self.tape_recent.push_back(v),
                 "DiskRecent" => self.disk_recent.push_back(v),
+                _ if self.input.parse(k, v) => {}
+                _ if self.mixer.parse(k, v) => {}
                 _ => {
                     // Key.<행>.<비트>=<코드 16진>,...
                     let mut p = k.split('.');
@@ -128,6 +134,8 @@ impl Settings {
         let mut w = W(out, 0);
         let _ = write!(w, "Volume={}\r\nVdpUnit={}\r\nTapeDir={}\r\nDiskDir={}\r\n", self.volume, u8::from(self.vdp_unit), self.tape_dir.as_str(), self.disk_dir.as_str());
         let _ = write!(w, "Machine={}\r\n", crate::machine::Kind::from_index(self.machine).key());
+        let _ = self.input.write(&mut w);
+        let _ = self.mixer.write(&mut w);
         for (key, r) in [("TapeRecent", &self.tape_recent), ("DiskRecent", &self.disk_recent)] {
             for t in &r.list[..r.n] {
                 let _ = write!(w, "{key}={}\r\n", t.as_str());

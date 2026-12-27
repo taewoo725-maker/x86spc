@@ -31,6 +31,10 @@ pub enum Action {
     StateSave,
     StateLoad,
     KeyEdit,
+    /// 입력 장치 창
+    Input,
+    /// 믹서 창
+    Mixer,
 }
 
 /// 메뉴가 알리는 일
@@ -152,6 +156,8 @@ pub(crate) fn items(m: MenuId) -> &'static [Item] {
             Sub("기종", MenuId::Machine, None),
             A("VDP-UNIT 꽂기", X::VdpUnit),
             Sub("음량", MenuId::Volume, None),
+            A("믹서...", X::Mixer),
+            A("입력 장치...", X::Input),
             A("키 편집...", X::KeyEdit),
             A("시스템 보기 (CPU)...", X::SysView),
         ],
@@ -841,7 +847,7 @@ mod tests {
         };
         assert_eq!(labels(MenuId::File), ["카세트...", "디스크...", "상태 저장", "상태 불러오기", "SPC 리부팅", "PC 리부팅", "전원 끄기"]);
         assert_eq!(labels(MenuId::Run), ["리셋", "일시정지"]);
-        assert_eq!(labels(MenuId::Options), ["기종", "VDP-UNIT 꽂기", "음량", "키 편집...", "시스템 보기 (CPU)..."]);
+        assert_eq!(labels(MenuId::Options), ["기종", "VDP-UNIT 꽂기", "음량", "믹서...", "입력 장치...", "키 편집...", "시스템 보기 (CPU)..."]);
         assert_eq!(labels(MenuId::Help), ["X86SPC 정보"]);
         assert_eq!(labels(MenuId::Volume).len(), 5);
     }

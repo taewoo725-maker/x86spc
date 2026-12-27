@@ -10,6 +10,7 @@ use crate::window::{frame, scrollbar};
 pub const ABOUT_TEXT: &str = "\
 # 에뮬레이션
 삼성 SPC-1000 (Z80A, MC6847, AY-3-8910, 카세트), SD-725 디스크, VDP-UNIT(TMS9918A)
+삼성 SPC-1500, Sharp X1 · X1 turbo (YM2151: Nuked OPM, LGPL)
 
 # 라이선스
 X86SPC 는 GNU GPL v3 또는 그 이후 판으로 배포합니다. 아무 보증도 없습니다.

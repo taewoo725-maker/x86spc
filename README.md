@@ -1,6 +1,6 @@
 # X86SPC
 
-**운영체제 없이 PC에서 바로 부팅하는 삼성 SPC-1000 에뮬레이터** — SPC-1500, 샤프 X1 · X1 turbo 도 함께 (C 판)
+**운영체제 없이 PC에서 바로 부팅하는 삼성 SPC-1000 에뮬레이터** — SPC-1500, 샤프 X1 · X1 turbo 도 함께
 
 USB 메모리에 넣고 부팅하면 윈도우도 리눅스도 거치지 않고 그 시절 컴퓨터 화면이 뜹니다. x86-64 UEFI PC 에서 돕니다.
 
@@ -10,17 +10,18 @@ USB 메모리에 넣고 부팅하면 윈도우도 리눅스도 거치지 않고 
 
 | | C 판 (`x86spc1000/`) | Rust 판 (`x86spc-r/`) |
 |---|---|---|
-| 판 번호 | 0.13.11 | R1.0.0 |
-| 기종 | SPC-1000, SPC-1500, X1, X1 turbo | SPC-1000 |
+| 판 번호 | 0.13.11 | R1.1.0 |
+| 기종 | SPC-1000, SPC-1500, X1, X1 turbo | SPC-1000, SPC-1500, X1, X1 turbo |
 | 상태 | 기능이 가장 많음 | 새로 쓰는 중. **실기 확인 전** |
 
 ## Rust 판
 
-X86MSX(Rust)의 USB·소리·드라이버 구조를 옮기고 SPC-1000 만 새로 얹었습니다.
+X86MSX(Rust)의 USB·소리·드라이버 구조를 옮기고 SPC 계열 기계를 새로 얹었습니다.
 
 - SPC-1000 본체, VDP-UNIT(TMS9918 카드), 디스크(SD-725, `.dsk`·`.d88`), 카세트(`.tap`·`.cas`)
-- X86MSX 식 메뉴와 파일 고르기, 상태 저장, 설정 저장, 키 편집기
-- USB 키보드·PS/2 키보드, USB 게임패드(조이스틱으로), 내장 HD Audio 또는 USB 오디오
+- SPC-1500, X1, X1 turbo (메뉴 > 옵션 > 기종)
+- X86MSX 식 메뉴·카세트 창·디스크 창, `.zip` 안의 파일, 상태 저장, 설정 저장, 키 편집기(SPC-1000), 입력 장치 창, 믹서, 시스템 보기, 열 막기
+- USB 키보드·PS/2 키보드, USB 게임패드·키보드 조이스틱, 내장 HD Audio 또는 USB 오디오
 - 부팅 타이틀
 
 ### 쓰는 법
@@ -34,6 +35,8 @@ X86MSX(Rust)의 USB·소리·드라이버 구조를 옮기고 SPC-1000 만 새�
    | `Machines\SPC-1000\MC6847.ROM` | 글자 모양 (선택) |
    | `Machines\SPC-1000\sd725a.bin` | 디스크를 쓸 때 |
 
+   다른 기종을 쓰려면: `Machines\SPC-1500\`(`ipl.rom`, `basic.rom`, `ss150fnt.bin`~`ss153fnt.bin`), `Machines\X1\`(`ipl.rom`, `ank8.rom`, `ank16.rom`), `Machines\X1turbo\`(앞의 셋과 `kanji1.rom`~`kanji4.rom`).
+
 3. PC 펌웨어에서 **Secure Boot 를 끄고** USB 로 부팅합니다. BitLocker 를 쓰는 PC 는 복구 키를 먼저 챙기세요.
 
 | 키 | 하는 일 |
@@ -41,7 +44,7 @@ X86MSX(Rust)의 USB·소리·드라이버 구조를 옮기고 SPC-1000 만 새�
 | 첫 화면에서 `B` | BASIC (디스크 카드가 있으면 `C` = CP/M) |
 | `F10` | 메뉴 |
 | `F8` / `F9` | 상태 저장 / 불러오기 |
-| `F11` / `F12` | 리셋 / 전원 끄기 |
+| `F11` / `F12` | SPC 리부팅 / 전원 끄기 |
 
 테이프(`.tap`)와 디스크는 메뉴 > 파일에서 고릅니다. USB 에는 기록(`X86SPC.LOG`), 설정, 상태, 디스크에 쓴 내용만 저장합니다. 내장 디스크에는 쓰지 않습니다.
 
@@ -51,6 +54,7 @@ X86MSX(Rust)의 USB·소리·드라이버 구조를 옮기고 SPC-1000 만 새�
 cd x86spc-r
 cargo build --release -p app --target x86_64-unknown-uefi
 cargo test
+cargo test -p ui -p unzip -p spc-core -p spc1500-core -p x1-core -p chips
 ```
 
 만든 `x86spc.efi` 를 USB 의 `EFI\BOOT\BOOTX64.EFI` 로 복사합니다. `tools/qemu_matrix.py` 는 QEMU(OVMF) 시험 모음입니다.

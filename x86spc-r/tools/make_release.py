@@ -10,7 +10,16 @@ import datetime, glob, hashlib, io, os, shutil, struct, subprocess, sys, tempfil
 V = sys.argv[1]
 
 # 읽어주세요.txt 의 "이번 판에서 달라진 것" — 새 판마다 맨 위에 더한다
-CHANGES = """1.0.0 (2026-12-27)
+CHANGES = """1.1.0 (2026-12-28)
+  - SPC-1500, Sharp X1, X1 turbo 를 더함 (메뉴 > 옵션 > 기종).
+  - X86MSX 식 카세트 창·디스크 창, zip 안의 테이프·디스크 읽기.
+  - 시스템 보기 (CPU·메모리·디스크), 열 막기 (Intel: 뜨거우면 CPU 속도를 낮춤).
+  - 파일 메뉴에 SPC 리부팅·PC 리부팅.
+  - 입력 장치 창 (메뉴 > 옵션 > 입력 장치): X86MSX 창 그대로, 마우스·터치패드 탭과 조이스틱 탭.
+  - 믹서 창 (메뉴 > 옵션 > 믹서): PSG·FM·테이프 소리·마스터 음량, 좌우, 노트북 스피커 보정.
+  - 테이프를 읽는 소리가 끝까지 남 (끄려면 믹서의 "테이프 소리").
+  - 테이프 읽는 소리는 넣거나 되감은 뒤 처음 2초만.
+1.0.0 (2026-12-27)
   - Rust 판 첫 정식 판. 0.0.1 시험판과 기능은 같고 판 번호와 배포 구성을 정리함.
 """
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -33,12 +42,12 @@ def text(s):
 GUIDE = f"""X86SPC R{V} (Rust 판) - {DAY[:4]}-{DAY[4:6]}-{DAY[6:]}
 =====================================================
 
-삼성 SPC-1000 을 x86-64 UEFI PC 에서 운영체제 없이 바로 실행합니다.
+삼성 SPC-1000·SPC-1500, Sharp X1·X1 turbo 를 x86-64 UEFI PC 에서 운영체제 없이 바로 실행합니다.
 실기에서는 아직 확인하지 않았습니다 (QEMU 시험만).
 
 구성 (전체파일 zip 을 푼 것 = USB 루트에 복사할 것 전부)
   EFI\\BOOT\\BOOTX64.EFI     본체 ({len(efi):,} B, SHA-256 {sha})
-  Machines\\SPC-1000\\        ROM 을 넣는 폴더 (ROM 은 들어 있지 않습니다)
+  Machines\\<기종>\\          ROM 을 넣는 폴더 (ROM 은 들어 있지 않습니다)
   DRV\\<종류>\\<칩>\\          장치 드라이버 블록 (BOARD, SOUND, TOUCH)
   fonts\\                    메뉴 글꼴과 라이선스
   Storage Device\\CAS, DISK   테이프와 디스크를 넣는 폴더
@@ -52,14 +61,19 @@ GUIDE = f"""X86SPC R{V} (Rust 판) - {DAY[:4]}-{DAY[4:6]}-{DAY[6:]}
        Machines\\SPC-1000\\spcall.rom   32 KB, 꼭 필요
        Machines\\SPC-1000\\MC6847.ROM   글자 모양 (선택)
        Machines\\SPC-1000\\sd725a.bin   디스크를 쓸 때
+     다른 기종은 아래 파일이 다 있어야 메뉴에서 고를 수 있습니다.
+       Machines\\SPC-1500\\   ipl.rom, basic.rom, ss150fnt.bin ~ ss153fnt.bin
+       Machines\\X1\\         ipl.rom, ank8.rom, ank16.rom
+       Machines\\X1turbo\\    ipl.rom, ank8.rom, ank16.rom (한자는 kanji1.rom ~ kanji4.rom)
   4. PC 펌웨어에서 Secure Boot 를 끄고 USB 로 부팅합니다.
      BitLocker 를 쓰는 PC 는 복구 키를 먼저 챙기세요.
 
 키
-  첫 화면 B = BASIC      F10 메뉴      F8 / F9 상태 저장 / 불러오기
-  F11 리셋               F12 전원 끄기
+  SPC-1000 첫 화면 B = BASIC      F10 메뉴      F8 / F9 상태 저장 / 불러오기
+  F11 SPC 리부팅                  F12 전원 끄기
+  SPC-1500 첫 화면 F 디스크, R BASIC, C 카세트      X1 은 F 뒤에 드라이브 번호 0
 
-테이프(.cas .tap)와 디스크(.dsk .d88)는 메뉴 > 파일에서 고릅니다.
+테이프(.cas .tap)와 디스크(.dsk .d88 .2d), 그것이 든 .zip 을 메뉴 > 파일에서 고릅니다.
 문제가 나면 USB 의 X86SPC.LOG 를 전해 주세요.
 
 이번 판에서 달라진 것
@@ -88,7 +102,8 @@ for need in ("DRV/", "fonts/"):
         sys.exit(f"usb/{need} 가 비어 있음 — docs/17 §2.3 대로 먼저 채우세요")
 usb["읽어주세요.txt"] = text(GUIDE)
 usb["x86spc.ini.예시"] = INI.replace("\n", "\r\n").encode()
-DIRS = ["Machines/SPC-1000", "Storage Device/CAS", "Storage Device/DISK", "States"]
+MACHINES = ["SPC-1000", "SPC-1500", "X1", "X1turbo"]
+DIRS = [*("Machines/" + m for m in MACHINES), "Storage Device/CAS", "Storage Device/DISK", "States"]
 full = {**usb, **LICENSES}
 
 def zip_tree(path, files):
@@ -175,11 +190,13 @@ for d in DIRS:
 mine_files = dict(full)
 if not os.path.exists(os.path.join(R, "usb", "Machines", "SPC-1000", "spcall.rom")):
     print("주의: ROM 이 없어 개인판에 ROM 이 들어가지 않음")
-for f in glob.glob(os.path.join(R, "usb", "Machines", "SPC-1000", "*")):
-    mine_files["Machines/SPC-1000/" + os.path.basename(f)] = open(f, "rb").read()
+for m in MACHINES:
+    for f in glob.glob(os.path.join(R, "usb", "Machines", m, "*")):
+        if not f.lower().endswith(".ini"):
+            mine_files[f"Machines/{m}/" + os.path.basename(f)] = open(f, "rb").read()
 mine_files["나의개인판_읽어주세요.txt"] = text(
     f"나의 개인판 — X86SPC R{V} ({DAY})\n남에게 주거나 GitHub·릴리스에 올리지 말 것 (ROM 이 들어 있음).\n\n"
-    f"바탕: 사용자용 {V} 전체파일 (EFI SHA-256 앞 {sha[:16]}).\n더한 것: Machines\\SPC-1000\\ 의 ROM·디스크 카드 펌웨어.\n"
+    f"바탕: 사용자용 {V} 전체파일 (EFI SHA-256 앞 {sha[:16]}).\n더한 것: Machines\\<기종>\\ 의 ROM·디스크 카드 펌웨어.\n"
     "넣지 않은 것: 시험판, 게임 테이프·디스크.\n\n쓰는 법: 이 폴더 안의 것을 USB 루트에 복사.\n")
 for name, data in mine_files.items():
     p = os.path.join(mine, name)

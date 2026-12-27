@@ -9,7 +9,13 @@ mod about;
 mod canvas;
 mod disk;
 mod font;
+pub mod joyin;
+mod input;
 mod menu;
+mod mixwin;
+pub mod mousein;
+pub mod spkfx;
+mod uimix;
 mod mswin;
 mod picker;
 mod sys;
@@ -19,6 +25,8 @@ mod window;
 pub use about::{ABOUT_TEXT, About};
 pub use canvas::{Canvas, Rect};
 pub use disk::{DiskWin, Drive, Event as DiskEvent, RECENT as DISK_RECENT};
+pub use input::{Env as InputEnv, InEvent, InputState, InputWin, Probe, TAB_JOY, TAB_MOUSE};
+pub use mixwin::{Ch, MixEvent, Mixer, MixerWin, meter_db};
 pub use mswin::Txt;
 pub use tape::{Event as TapeEvent, RECENT as TAPE_RECENT, State as TapeState, TapeWin, draw_running};
 pub use font::{Face, FontError, Fonts, FONT_PATHS};
@@ -54,6 +62,11 @@ impl Key {
             0x1E..=0x26 => Key::Char(b'1' + (usage - 0x1E)),
             0x27 => Key::Char(b'0'),
             0x28 | 0x58 => Key::Enter,
+            0x2B => Key::Char(b'\t'),
+            0x2C => Key::Char(b' '),
+            0x2F => Key::Char(b'['),
+            0x30 => Key::Char(b']'),
+            0x31 => Key::Char(b'\\'),
             0x3A..=0x3E => Key::F(usage - 0x39),
             0x29 => Key::Esc,
             0x2A => Key::Backspace,

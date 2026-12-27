@@ -137,12 +137,12 @@ impl Machine {
         }
     }
 
-    /// 키·패드를 넣고 한 프레임
-    pub fn run_frame(&mut self, keys: &Matrix, pad: u8) {
+    /// 키·조이스틱 포트 값(위·아래·왼쪽·오른쪽·A·B)을 넣고 한 프레임. 포트 2 는 X1 계열만
+    pub fn run_frame(&mut self, keys: &Matrix, joy: [u8; 2]) {
         match self {
             Self::S1000(m) => {
                 m.hw.kbd.copy_from_slice(&keys.0[..10]);
-                m.hw.joy = spc_core::joy_from_pad(pad);
+                m.hw.joy = spc_core::joy_from_pad(joy[0]);
                 m.run_frame();
             }
             Self::S1500(m) => {
@@ -150,7 +150,7 @@ impl Machine {
                 for (o, k) in m.hw.kbd.iter_mut().zip(&keys.0) {
                     *o = !k;
                 }
-                m.hw.joy = spc1500_core::joy_from_pad(pad);
+                m.hw.joy = spc1500_core::joy_from_pad(joy[0]);
                 m.run_frame();
             }
             Self::X1(m) => {
@@ -159,9 +159,43 @@ impl Machine {
                         m.key(row, bit, k & (1 << bit) == 0);
                     }
                 }
-                m.set_pad(0, pad);
+                m.set_pad(0, joy[0]);
+                m.set_pad(1, joy[1]);
                 m.run_frame();
             }
+        }
+    }
+
+    /// 믹서 값을 음원에 (프레임마다)
+    pub fn apply_mixer(&mut self, mx: &ui::Mixer) {
+        use ui::Ch;
+        let (psg, tape) = (mx.ch_vol(Ch::Psg), mx.ch_vol(Ch::Tape));
+        match self {
+            Self::S1000(m) => (m.hw.psg.tone_vol, m.hw.psg.click_vol) = (psg, tape),
+            Self::S1500(m) => (m.hw.psg.tone_vol, m.hw.psg.click_vol) = (psg, tape),
+            Self::X1(m) => {
+                (m.psg_vol, m.fm_vol) = (psg, mx.ch_vol(Ch::Fm));
+                (m.psg_pan, m.fm_pan) = (mx.pan[Ch::Psg as usize], mx.pan[Ch::Fm as usize]);
+            }
+        }
+    }
+
+    /// 이 기종에 그 음원이 있는가
+    pub fn has_channel(&self, c: ui::Ch) -> bool {
+        match c {
+            ui::Ch::Psg => true,
+            ui::Ch::Fm => matches!(self, Self::X1(m) if m.fm_present()),
+            ui::Ch::Tape => !matches!(self, Self::X1(_)),
+        }
+    }
+
+    /// 계기용: 지난 프레임의 채널별 최대 진폭
+    pub fn levels(&self) -> [u16; ui::Ch::N] {
+        let peak = |s: &[i16]| s.iter().fold(0u16, |a, &v| a.max(v.unsigned_abs()));
+        match self {
+            Self::S1000(m) => [peak(&m.hw.psg.buf[..m.hw.psg.buf_n]), 0, if m.hw.tape.motor && m.hw.tape.input { 30 * u16::from(m.hw.psg.click_vol) } else { 0 }],
+            Self::S1500(m) => [peak(&m.hw.psg.buf[..m.hw.psg.buf_n]), 0, if m.hw.tape.motor && m.hw.tape.input { 30 * u16::from(m.hw.psg.click_vol) } else { 0 }],
+            Self::X1(m) => [m.psg_peak, m.fm_peak, 0],
         }
     }
 

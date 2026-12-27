@@ -147,9 +147,11 @@ mod app {
                 None => titleboot::stop(t),
             }
         }
-        let (mut ps2, mut fw_usb) = (false, 0);
+        let (mut ps2, mut fw_usb, mut ps2_mouse) = (false, 0, None);
         if firmware_input {
-            ps2 = hal::uefi::ps2::start(t).present;
+            let info = hal::uefi::ps2::start(t);
+            ps2 = info.present;
+            ps2_mouse = info.mouse.then(|| usb_host::hidmouse::Ps2Mouse::new(hal::uefi::ps2::mouse_packet_size()));
             if usbio.is_none() {
                 fw_usb = hal::uefi::usbkbd::scan(t);
             }
@@ -159,7 +161,7 @@ mod app {
         say(t, format_args!("workers: {} (cores {})", pool.workers, pool.cpus_enabled));
         CPUS.store(pool.cpus_enabled as u32, core::sync::atomic::Ordering::Relaxed);
         let mut audio = open_sound(t);
-        let mut input = Input { usb: usbio.as_mut(), ps2, fw_usb, usb_keys: keys::Matrix::NONE, ps2_keys: keys::Matrix::NONE, queue: [[0; 8]; 32], head: 0, len: 0, hold: 0, e0: false, pads: [0; 2], pad_keys: 0, ps2_seen: keys::Matrix::NONE, ps2_queue: [keys::Matrix::NONE; 32], ps2_head: 0, ps2_len: 0, ps2_hold: 0, last: [0; 8], map: keys::Keymap::new() };
+        let mut input = Input { usb: usbio.as_mut(), ps2, fw_usb, usb_keys: keys::Matrix::NONE, ps2_keys: keys::Matrix::NONE, queue: [[0; 8]; 32], head: 0, len: 0, hold: 0, e0: false, pads: [0; 2], faces: [0; 2], ps2_held: [false; 256], ps2_mouse, pad_keys: 0, usb_buttons: 0, ps2_buttons: 0, ps2_seen: keys::Matrix::NONE, ps2_queue: [keys::Matrix::NONE; 32], ps2_head: 0, ps2_len: 0, ps2_hold: 0, last: [0; 8], map: keys::Keymap::new() };
         match files.as_mut() {
             Some(f) => audio = spc::run(t, tsc_hz, f, audio, &mut input),
             None => {
@@ -222,8 +224,16 @@ mod app {
         len: usize,
         hold: u32,
         e0: bool,
-        /// USB 게임패드 두 개의 지금 값 (둘을 합쳐 SPC 의 조이스틱 하나로)
+        /// USB 게임패드 두 개의 지금 값과 앞 단추 넷
         pads: [u8; 2],
+        faces: [u8; 2],
+        /// PS/2 에서 눌려 있는 키 (세트 1, 확장은 0x80)
+        ps2_held: [bool; 256],
+        /// PS/2 마우스가 켜져 있으면 그 묶음 모으개
+        ps2_mouse: Option<usb_host::hidmouse::Ps2Mouse>,
+        /// 마우스의 지금 단추 [USB, PS/2]
+        usb_buttons: u8,
+        ps2_buttons: u8,
         /// 직전의 Start·Select
         pad_keys: u8,
         /// PS/2 도 USB 처럼 바뀐 모양을 줄 세워 3 프레임씩 (`ps2_seen` = 마지막으로 받은 모양)
@@ -262,21 +272,31 @@ mod app {
                 queue[(head + *len) % queue.len()] = r;
                 *len += 1;
             };
+            let mut mouse: [Option<(i32, i32, i32, u8)>; 2] = [None, None];
             if let Some(st) = self.usb.as_deref_mut() {
+                if st.mouse_now() {
+                    mouse[0] = Some((0, 0, 0, self.usb_buttons));
+                }
+                while let Some(e) = st.poll_mouse() {
+                    self.usb_buttons = e.buttons;
+                    let (x, y, z, _) = mouse[0].unwrap_or((0, 0, 0, 0));
+                    mouse[0] = Some((x + i32::from(e.dx), y + i32::from(e.dy), z + i32::from(e.wheel), e.buttons));
+                }
                 while let Some(r) = st.poll_key_report() {
                     push(r);
                 }
                 while let Some((kind, ps)) = st.poll_pad() {
                     use usb_host::padmap::Kind;
                     if matches!(kind, Kind::Joystick | Kind::Gamepad) && ps.joy >= 0 {
-                        self.pads[usize::from(ps.idx & 1)] = ps.joy as u8;
+                        let i = usize::from(ps.idx & 1);
+                        (self.pads[i], self.faces[i]) = (ps.joy as u8, (ps.joy >> 8) as u8 & 0x0F);
                     }
                 }
                 // 뽑힌 패드는 눌린 채 남지 않게
                 let mask = st.pad_mask();
-                for (i, p) in self.pads.iter_mut().enumerate() {
+                for i in 0..2 {
                     if mask & (1 << i) == 0 {
-                        *p = 0;
+                        (self.pads[i], self.faces[i]) = (0, 0);
                     }
                 }
                 drvboot::tick(st);
@@ -301,7 +321,7 @@ mod app {
                 self.hold = 2;
             }
             if self.ps2 {
-                let (e0, m, map) = (&mut self.e0, &mut self.ps2_seen, &self.map);
+                let (e0, m, map, held) = (&mut self.e0, &mut self.ps2_seen, &self.map, &mut self.ps2_held);
                 let (queue, head, len) = (&mut self.ps2_queue, self.ps2_head, &mut self.ps2_len);
                 hal::uefi::ps2::poll(t, |c| {
                     if c == 0xE0 {
@@ -311,6 +331,7 @@ mod app {
                     let code = (c & 0x7F) | if *e0 { 0x80 } else { 0 };
                     *e0 = false;
                     let down = c & 0x80 == 0;
+                    held[usize::from(code)] = down;
                     if down {
                         press(keys::set1_to_hid(code));
                     }
@@ -332,6 +353,16 @@ mod app {
                     self.ps2_hold = 2;
                 }
             }
+            if let Some(ms) = self.ps2_mouse.as_mut() {
+                let (mut x, mut y, mut z) = (0, 0, 0);
+                let buttons = &mut self.ps2_buttons;
+                hal::uefi::ps2::take_aux(|b| {
+                    if let Some(mv) = ms.byte(b) {
+                        (x, y, z, *buttons) = (x + mv.dx, y + mv.dy, z + mv.dz, mv.buttons);
+                    }
+                });
+                mouse[1] = Some((x, y, z, self.ps2_buttons));
+            }
             drvboot::touch_tick();
             drvboot::board_tick();
             let mut both = self.usb_keys;
@@ -339,6 +370,20 @@ mod app {
                 *a &= b;
             }
             let pad = self.pads[0] | self.pads[1];
+            // 눌려 있는 키: PS/2 와 마지막 USB 보고
+            let mut held = self.ps2_held;
+            for (bit, code) in [0x1D, 0x2A, 0x38, 0, 0x9D, 0x36, 0xB8, 0].into_iter().enumerate() {
+                if self.last[0] & (1 << bit) != 0 && code != 0 {
+                    held[code as usize] = true;
+                }
+            }
+            for &u in &self.last[2..] {
+                let code = keys::set1_of_hid(u);
+                if code != 0 {
+                    held[code as usize] = true;
+                }
+            }
+            let mask = self.usb.as_deref().map_or(0, |st| st.pad_mask());
             // Start = 메뉴(F10), Select = 일시정지(F7 로 알림)
             let now = pad & 0xC0;
             let hit = now & !self.pad_keys;
@@ -349,7 +394,7 @@ mod app {
                     n += 1;
                 }
             }
-            spc::Polled { keys: both, pressed, n, pad }
+            spc::Polled { keys: both, pressed, n, pads: self.pads, face: self.faces, pad_mask: mask, held, mouse }
         }
     }
 }

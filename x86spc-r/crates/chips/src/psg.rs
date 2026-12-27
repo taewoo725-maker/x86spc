@@ -24,6 +24,9 @@ pub struct Psg {
     env_alt: bool,
     env_holding: bool,
     pub click: bool,
+    /// 믹서: 음원 음량·테이프 소리 음량 0~100 (상태 파일에는 안 담음)
+    pub tone_vol: u8,
+    pub click_vol: u8,
     next_tick: u64,
     next_sample_fp: u64,
     sample_fp: u64,
@@ -55,6 +58,8 @@ impl Psg {
             env_alt: false,
             env_holding: false,
             click: false,
+            tone_vol: 100,
+            click_vol: 100,
             next_tick: 0,
             next_sample_fp: 0,
             sample_fp: 0,
@@ -151,8 +156,9 @@ impl Psg {
                 sum += VOL[if a & 0x10 != 0 { env } else { usize::from(a & 0x0F) }];
             }
         }
+        sum = sum * i32::from(self.tone_vol) / 100;
         if self.click {
-            sum += CLICK_LEVEL;
+            sum += CLICK_LEVEL * i32::from(self.click_vol) / 100;
         }
         sum
     }
