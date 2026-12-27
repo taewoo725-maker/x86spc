@@ -9,7 +9,10 @@ use crate::usbfs::Fs;
 
 const TAPE_CAP: usize = 4 << 20;
 const DISK_CAP: usize = 2 << 20;
-const ZIP_CAP: usize = 8 << 20;
+/// 압축 파일·WAV 를 읽어 두는 곳 (WAV 는 크다: 44.1 kHz 16비트 모노 약 12 분)
+const ZIP_CAP: usize = 64 << 20;
+/// 7z 솔리드 묶음을 푸는 곳 (C 판 SZ_OUT_MAX)
+const SOLID_CAP: usize = 16 << 20;
 /// 기본 폴더 (마지막에 고른 폴더가 없을 때)
 const TAPE_HOME: &str = "Storage Device\\CAS";
 const DISK_HOME: &str = "Storage Device\\DISK";
@@ -28,8 +31,8 @@ pub enum Kind {
 impl Kind {
     fn wants(self, name: &str) -> bool {
         let ext: &[&str] = match self {
-            Self::Tape => &[".cas", ".tap", ".zip"],
-            Self::Disk(_) => &[".dsk", ".d88", ".2d", ".zip"],
+            Self::Tape => &[".cas", ".tap", ".wav", ".zip", ".7z", ".lzh", ".lha"],
+            Self::Disk(_) => &[".dsk", ".d88", ".2d", ".zip", ".7z", ".lzh", ".lha"],
         };
         ext.iter().any(|e| ends_with(name, e))
     }
@@ -37,6 +40,11 @@ impl Kind {
 
 fn ends_with(name: &str, ext: &str) -> bool {
     name.len() > ext.len() && name.as_bytes()[name.len() - ext.len()..].eq_ignore_ascii_case(ext.as_bytes())
+}
+
+/// 안을 들여다보는 압축 파일
+fn is_archive(name: &str) -> bool {
+    [".zip", ".7z", ".lzh", ".lha"].iter().any(|e| ends_with(name, e))
 }
 
 #[derive(Clone, Copy)]
@@ -94,6 +102,8 @@ pub struct Media {
     /// zip 안의 몇째 / 모두 몇 개 (zip 이 아니면 (0, 1))
     disk_set: [(u8, u8); 2],
     zip: &'static mut [u8],
+    solid: &'static mut [u8],
+    probs: &'static mut [u16],
     pub tape_recent: Recent,
     pub disk_recent: Recent,
     /// 저장 안 한 쓰기가 있음, 마지막 쓰기 뒤 지난 프레임
@@ -114,6 +124,10 @@ impl Media {
         let buf = |n| hal::uefi::alloc_pages(t, n, false);
         let (tape, a, b, names) = (buf(TAPE_CAP)?, buf(DISK_CAP)?, buf(DISK_CAP)?, buf(NAMES)?);
         let zip = buf(ZIP_CAP)?;
+        let solid = buf(SOLID_CAP)?;
+        let probs = buf(unzip::PROBS * 2)?;
+        // SAFETY: 4 KiB 정렬·PROBS*2 바이트·0 으로 채운 전용 영역 (돌려주지 않음)
+        let probs = unsafe { core::slice::from_raw_parts_mut(probs.as_mut_ptr().cast::<u16>(), unzip::PROBS) };
         let mem = buf(core::mem::size_of::<Self>())?;
         let p = mem.as_mut_ptr().cast::<Self>();
         // SAFETY: 0 으로 채운 새 영역. 조각(참조) 칸은 쓰기 전에 읽지 않고 바로 채운다. 나머지 칸은 0 이 올바른 값
@@ -122,6 +136,8 @@ impl Media {
             core::ptr::addr_of_mut!((*p).disk).write([a, b]);
             core::ptr::addr_of_mut!((*p).names).write(names);
             core::ptr::addr_of_mut!((*p).zip).write(zip);
+            core::ptr::addr_of_mut!((*p).solid).write(solid);
+            core::ptr::addr_of_mut!((*p).probs).write(probs);
             Some(&mut *p)
         }
     }
@@ -148,10 +164,24 @@ impl Media {
         // 기계가 버퍼를 보고 있으므로 먼저 뺀 뒤에 덮어씀
         self.eject_tape(m);
         let mut label = ui::Txt::new();
-        let n = if ends_with(p.name(), ".zip") {
+        let n = if ends_with(p.name(), ".wav") {
+            let Some(z) = fs.read(t, st, p.as_str(), self.zip) else { return false };
+            // 녹음을 .tap 꼴로 (X1 은 8000 Hz 1비트, SPC 는 '0'/'1' 비트열). 파일에는 되쓰지 않음
+            let n = match m.kind() {
+                Sys::X1 | Sys::X1Turbo => x1_core::wav_to_tap(&self.zip[..z], self.tape),
+                _ => spc_core::wav::wav_to_tap(&self.zip[..z], self.tape),
+            };
+            let Some(n) = n else {
+                serial(format_args!("tape: WAV not readable: {}", p.name()));
+                return false;
+            };
+            label.push(p.name());
+            n
+        } else if is_archive(p.name()) {
             let Some(z) = fs.read(t, st, p.as_str(), self.zip) else { return false };
             let mut name = [0u8; 64];
-            let Ok((n, l, _)) = unzip::extract_nth(&self.zip[..z], "cas|tap", 0, self.tape, &mut name) else {
+            let mut work = unzip::Work { buf: self.solid, probs: self.probs };
+            let Ok((n, l, _)) = unzip::extract_any(&self.zip[..z], "cas|tap", 0, self.tape, &mut name, &mut work) else {
                 serial(format_args!("tape: nothing usable in {}", p.name()));
                 return false;
             };
@@ -174,6 +204,16 @@ impl Media {
         true
     }
 
+    /// 넣은 테이프의 모터가 도는가
+    pub fn tape_running(&self, m: &Machine) -> bool {
+        self.tape_len > 0 && m.tape_motor()
+    }
+
+    /// 넣은 디스크의 모터가 도는가
+    pub fn disk_running(&self, m: &Machine) -> bool {
+        (self.disk_path[0].n > 0 || self.disk_path[1].n > 0) && m.disk_motor()
+    }
+
     pub fn rewind(&mut self, m: &mut Machine) {
         // SAFETY: 버퍼는 끝까지 살고(돌려주지 않는 영역), 덮어쓰기 전에는 늘 테이프를 뺀다(`insert_tape`)
         let buf: &'static mut [u8] = unsafe { core::slice::from_raw_parts_mut(self.tape.as_mut_ptr(), self.tape.len()) };
@@ -193,13 +233,14 @@ impl Media {
             return false;
         }
         self.eject_disk(t, fs, st.as_deref_mut(), m, d);
-        let zipped = ends_with(p.name(), ".zip");
+        let zipped = is_archive(p.name());
         let mut label = ui::Txt::new();
         let mut set = (0, 1);
         let (d88, n) = if zipped {
             let Some(z) = fs.read(t, st, p.as_str(), self.zip) else { return false };
             let mut name = [0u8; 64];
-            let Ok((n, l, total)) = unzip::extract_nth(&self.zip[..z], "dsk|d88|2d", i32::from(nth), self.disk[d], &mut name) else {
+            let mut work = unzip::Work { buf: self.solid, probs: self.probs };
+            let Ok((n, l, total)) = unzip::extract_any(&self.zip[..z], "dsk|d88|2d", i32::from(nth), self.disk[d], &mut name, &mut work) else {
                 serial(format_args!("disk: nothing usable in {}", p.name()));
                 return false;
             };

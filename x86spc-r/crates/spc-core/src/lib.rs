@@ -5,6 +5,7 @@ use chips::psg::Psg;
 use chips::tms9918::Tms9918;
 use chips::z80::{Bus, Cycles, Z80};
 
+pub mod wav;
 pub mod fdd;
 pub mod tape;
 pub use fdd::Fdd;

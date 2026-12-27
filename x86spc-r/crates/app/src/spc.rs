@@ -391,9 +391,10 @@ fn load_state(t: &BspToken, fs: &mut Fs, host: &mut dyn Host, m: &mut Machine, c
     (!ok).then_some("# 상태 불러오기\n상태 파일이 지금 장치 구성과 맞지 않습니다.")
 }
 
-fn menu_state<'a>(media: &'a Media, m: &Machine, mask: u8, paused: bool, volume: u8) -> ui::MenuState<'a> {
+fn menu_state<'a>(media: &'a Media, m: &Machine, mask: u8, paused: bool, volume: u8, set: &Settings) -> ui::MenuState<'a> {
     let mut st = media.menu_state(m, paused, volume);
     st.machines = mask;
+    (st.speed, st.tape_fast, st.disk_fast) = (set.speed, set.tape_fast, set.disk_fast);
     st
 }
 
@@ -502,6 +503,9 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
     let mut period = tsc_hz * if m.kind() == machine::Kind::Spc1000 { 66817 } else { 66667 } / u64::from(CPU_HZ);
     let mut next = hal::time::tsc() + period;
     let (mut late, mut mark, mut since) = (0u32, hal::time::tsc(), 0u32);
+    // 소리를 끈 중인가, 제한 없이 돌렸나, 화면 번호, 2배속에서 솎은 소리
+    let (mut quiet, mut unpaced, mut frames) = (false, false, 0u32);
+    let mut thin = [[0i16; 1024]; 2];
     say(t, format_args!("SPC-1000 running. hold B for BASIC; F8/F9 = save/load state, F10 = menu, F11 = reset, F12 = power off"));
     fs.save(t, host.storage(), LOG_PATH, bootlog::text());
     while !quit {
@@ -585,7 +589,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             } else if u == HID_F10 {
                 window = match window {
                     Window::None if f.ui.is_some() => {
-                        menu.show(&menu_state(media, m, f.roms.mask(), paused, volume));
+                        menu.show(&menu_state(media, m, f.roms.mask(), paused, volume, &set));
                         Window::Menu
                     }
                     _ => Window::None,
@@ -601,7 +605,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                         ui::Key::Esc => window = Window::None,
                         _ => {}
                     },
-                    Window::Menu => match menu.key(k, &menu_state(media, m, f.roms.mask(), paused, volume)) {
+                    Window::Menu => match menu.key(k, &menu_state(media, m, f.roms.mask(), paused, volume, &set)) {
                         ui::MenuEvent::Action(a) => action = Some(a),
                         ui::MenuEvent::Closed => window = Window::None,
                         ui::MenuEvent::None => {}
@@ -619,7 +623,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                     Window::KeyWait(_) => {}
                     Window::Input => {
                         if input_win.key(k, &mut set.input) == ui::InEvent::Close {
-                            menu.show(&menu_state(media, m, f.roms.mask(), paused, volume));
+                            menu.show(&menu_state(media, m, f.roms.mask(), paused, volume, &set));
                             window = Window::Menu;
                         }
                     }
@@ -640,7 +644,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                                 mix_note = if ok { "설정을 저장했습니다" } else { "저장하지 못했습니다" };
                             }
                             ui::MixEvent::Close => {
-                                menu.show(&menu_state(media, m, f.roms.mask(), paused, volume));
+                                menu.show(&menu_state(media, m, f.roms.mask(), paused, volume, &set));
                                 window = Window::Menu;
                             }
                             ui::MixEvent::None => {}
@@ -686,7 +690,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             let Some(a) = action else { continue };
             redraw = true;
             // 체크·음량은 메뉴를 열어 둔 채, 나머지는 닫음
-            if !matches!(a, ui::Action::Pause | ui::Action::VdpUnit | ui::Action::Volume(_)) {
+            if !matches!(a, ui::Action::Pause | ui::Action::VdpUnit | ui::Action::Volume(_) | ui::Action::Speed(_) | ui::Action::TapeFast | ui::Action::DiskFast) {
                 menu.close();
                 window = Window::None;
             }
@@ -744,6 +748,9 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                     }
                 }
                 ui::Action::Volume(v) => volume = v,
+                ui::Action::Speed(v) => set.speed = v,
+                ui::Action::TapeFast => set.tape_fast = !set.tape_fast,
+                ui::Action::DiskFast => set.disk_fast = !set.disk_fast,
                 ui::Action::StateSave => {
                     about = ui::About::new();
                     let msg = save_state(t, &mut fs, host, m, state);
@@ -814,7 +821,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             redraw = true;
             match tape_ev {
                 ui::TapeEvent::Close => {
-                    menu.show(&menu_state(media, m, f.roms.mask(), paused, volume));
+                    menu.show(&menu_state(media, m, f.roms.mask(), paused, volume, &set));
                     window = Window::Menu;
                 }
                 ui::TapeEvent::Insert => {
@@ -840,7 +847,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             redraw = true;
             match disk_ev {
                 ui::DiskEvent::Close => {
-                    menu.show(&menu_state(media, m, f.roms.mask(), paused, volume));
+                    menu.show(&menu_state(media, m, f.roms.mask(), paused, volume, &set));
                     window = Window::Menu;
                 }
                 ui::DiskEvent::Insert(d) => {
@@ -924,16 +931,52 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             let keys = if swallow { crate::keys::Matrix::NONE } else { input.keys };
             set.mixer.master = volume;
             m.apply_mixer(&set.mixer);
-            m.run_frame(&keys, if swallow { [0; 2] } else { joy_out.port });
+            let joy = if swallow { [0; 2] } else { joy_out.port };
             let master = if set.mixer.master_mute { 0 } else { volume };
-            let peak = sound.push(m.audio(), master, (&mut spk, set.mixer.spk));
+            // 빠르게: 테이프·디스크 모터가 도는 동안과 '최대'는 화면 한 번 시간의 3/4 만큼 돌림
+            let speed = set.speed;
+            let fast = |m: &Machine| speed == 0 || (set.tape_fast && media.tape_running(m)) || (set.disk_fast && media.disk_running(m));
+            let turbo = fast(m);
+            let times = if turbo { u32::MAX } else { u32::from(speed / 100).max(1) };
+            let deadline = hal::time::tsc() + period * 3 / 4;
+            // 최대 속도와 4배는 소리를 끔 (C 판: 200% 넘으면 무음), 2배는 솎아 냄
+            let silent = turbo || times > 2;
+            if silent && !quiet {
+                sound.mute();
+                sound.wp = RING;
+            }
+            quiet = silent;
+            let (mut k, mut peak) = (0, 0);
+            loop {
+                m.run_frame(&keys, joy);
+                k += 1;
+                if !silent {
+                    let (l, r, gain) = m.audio();
+                    let audio = if times == 2 {
+                        let n = l.len().min(r.len()).min(thin[0].len() * 2) / 2;
+                        for (o, i) in (0..n).map(|i| (i, i * 2)) {
+                            (thin[0][o], thin[1][o]) = (l[i], r[i]);
+                        }
+                        (&thin[0][..n], &thin[1][..n], gain)
+                    } else {
+                        (l, r, gain)
+                    };
+                    peak = sound.push(audio, master, (&mut spk, set.mixer.spk));
+                }
+                since += 1;
+                meter.frame();
+                // 모터가 멎으면 바로 보통 속도로
+                if k >= times || (turbo && (!fast(m) || hal::time::tsc() >= deadline)) {
+                    break;
+                }
+            }
+            unpaced = turbo;
             if window == Window::Mixer {
                 mixer_win.feed(&m.levels(), peak);
-                redraw |= since % 3 == 0;
+                redraw |= frames % 3 == 0;
             }
+            frames = frames.wrapping_add(1);
             media.save_tick(t, &mut fs, host.storage(), m);
-            since += 1;
-            meter.frame();
         }
         if meter.tick(t, period, perf) && matches!(window, Window::Sys(_)) {
             redraw = true;
@@ -964,7 +1007,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                 match window {
                     Window::None => {}
                     Window::Menu => {
-                        menu.draw(&mut c, fonts, &menu_state(media, m, f.roms.mask(), paused, volume));
+                        menu.draw(&mut c, fonts, &menu_state(media, m, f.roms.mask(), paused, volume, &set));
                     }
                     Window::About => {
                         about.draw(&mut c, fonts, env!("CARGO_PKG_VERSION"), ui::ABOUT_TEXT);
@@ -1024,7 +1067,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             prev.copy_from_slice(fb);
         }
         reel_shown = reel;
-        if since == 300 {
+        if since >= 300 {
             let now = hal::time::tsc();
             bootlog::serial(format_args!("frames 300 ({} ms per 300, late {late}) pc {:04X}", (now - mark) * 1000 / tsc_hz, m.pc()));
             mark = now;
@@ -1043,6 +1086,10 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
         }
         meter.idle(hal::time::tsc() - rest);
         next += period;
+        // 제한 없이 돌린 뒤에는 밀린 시간을 갚지 않음
+        if core::mem::take(&mut unpaced) {
+            next = hal::time::tsc() + period / 4;
+        }
         if !run {
             mark = hal::time::tsc();
             since = 0;
