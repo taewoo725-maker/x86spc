@@ -69,6 +69,11 @@ impl Text {
 pub struct Settings {
     pub volume: u8,
     pub vdp_unit: bool,
+    /// 속도 % (100·200·400, 0 = 최대)
+    pub speed: u16,
+    /// 테이프·디스크 모터가 도는 동안 제한 없이 (테이프는 읽는 소리를 들을 수 있게 처음에는 끔)
+    pub tape_fast: bool,
+    pub disk_fast: bool,
     pub tape_dir: Text,
     pub disk_dir: Text,
     /// X1 turbo 에 넣어 둔 하드디스크 파일
@@ -89,7 +94,7 @@ pub struct Settings {
 
 impl Settings {
     pub const fn new() -> Self {
-        Self { volume: 100, vdp_unit: true, tape_dir: Text::EMPTY, disk_dir: Text::EMPTY, hd: Text::EMPTY, cart: Text::EMPTY, board: ui::Board::new(), tape_recent: Recent::EMPTY, disk_recent: Recent::EMPTY, machine: 0, input: ui::InputState::new(), mixer: ui::Mixer::new() }
+        Self { volume: 100, vdp_unit: true, speed: 100, tape_fast: false, disk_fast: false, tape_dir: Text::EMPTY, disk_dir: Text::EMPTY, hd: Text::EMPTY, cart: Text::EMPTY, board: ui::Board::new(), tape_recent: Recent::EMPTY, disk_recent: Recent::EMPTY, machine: 0, input: ui::InputState::new(), mixer: ui::Mixer::new() }
     }
 
     pub fn parse(&mut self, data: &[u8], map: &mut Keymap) {
@@ -100,6 +105,9 @@ impl Settings {
             match k {
                 "Volume" => self.volume = v.parse().ok().filter(|&n| n <= 100).unwrap_or(self.volume),
                 "VdpUnit" => self.vdp_unit = v != "0",
+                "Speed" => self.speed = v.parse().ok().filter(|n| [0, 100, 200, 400].contains(n)).unwrap_or(100),
+                "TapeFast" => self.tape_fast = v != "0",
+                "DiskAccel" => self.disk_fast = v != "0",
                 "TapeDir" => self.tape_dir = Text::from_str(v),
                 "HardDisk" => self.hd = Text::from_str(v),
                 "CartPath" => self.cart = Text::from_str(v),
@@ -148,6 +156,7 @@ impl Settings {
         let _ = write!(w, "Volume={}\r\nVdpUnit={}\r\nTapeDir={}\r\nDiskDir={}\r\n", self.volume, u8::from(self.vdp_unit), self.tape_dir.as_str(), self.disk_dir.as_str());
         let _ = write!(w, "HardDisk={}\r\nCartPath={}\r\n", self.hd.as_str(), self.cart.as_str());
         let _ = self.board.write(&mut w);
+        let _ = write!(w, "Speed={}\r\nTapeFast={}\r\nDiskAccel={}\r\n", self.speed, u8::from(self.tape_fast), u8::from(self.disk_fast));
         let _ = write!(w, "Machine={}\r\n", crate::machine::Kind::from_index(self.machine).key());
         let _ = self.input.write(&mut w);
         let _ = self.mixer.write(&mut w);

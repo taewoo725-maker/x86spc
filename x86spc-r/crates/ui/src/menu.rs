@@ -49,6 +49,12 @@ pub enum Action {
     Mixer,
     /// 본체 스위치·앞면 단추
     Board(BoardOp),
+    /// 속도 % (100·200·400, 0 = 최대)
+    Speed(u16),
+    /// 테이프 빠르게 읽기 켬/끔
+    TapeFast,
+    /// 디스크 빠르게 읽기 켬/끔
+    DiskFast,
 }
 
 /// 메뉴가 알리는 일
@@ -68,6 +74,10 @@ pub struct MenuState<'a> {
     pub vdp_unit: bool,
     /// 음량 % (메뉴의 값과 같으면 표시)
     pub volume: u8,
+    /// 속도 % (0 = 최대), 빠르게 읽기 설정
+    pub speed: u16,
+    pub tape_fast: bool,
+    pub disk_fast: bool,
     /// 꽂힌 테이프 파일 이름
     pub tape: Option<&'a str>,
     /// 디스크 A·B 파일 이름
@@ -94,6 +104,9 @@ impl Default for MenuState<'_> {
             paused: false,
             vdp_unit: false,
             volume: 100,
+            speed: 100,
+            tape_fast: false,
+            disk_fast: false,
             tape: None,
             disk: [None, None],
             tape_busy: false,
@@ -120,6 +133,9 @@ impl MenuState<'_> {
             Action::Pause => self.paused,
             Action::VdpUnit => self.vdp_unit,
             Action::Volume(v) => v == self.volume,
+            Action::Speed(v) => v == self.speed,
+            Action::TapeFast => self.tape_fast,
+            Action::DiskFast => self.disk_fast,
             Action::Machine(i) => i == self.machine_at,
             Action::Board(op) => self.board.checked(op, self.machine_at),
             _ => false,
@@ -144,9 +160,10 @@ pub(crate) enum MenuId {
     Machine,
     Board,
     Front,
+    Speed,
 }
 
-const MENUS: usize = 8;
+const MENUS: usize = 9;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Item {
@@ -183,6 +200,9 @@ pub(crate) fn items(m: MenuId) -> &'static [Item] {
             Sub("기종", MenuId::Machine, None),
             A("VDP-UNIT 꽂기", X::VdpUnit),
             Sub("음량", MenuId::Volume, None),
+            Sub("속도", MenuId::Speed, None),
+            A("테이프 빠르게 읽기", X::TapeFast),
+            A("디스크 빠르게 읽기", X::DiskFast),
             A("믹서...", X::Mixer),
             A("조이스틱...", X::Input),
             A("키 편집...", X::KeyEdit),
@@ -218,6 +238,12 @@ pub(crate) fn items(m: MenuId) -> &'static [Item] {
             A("SPC-1500", X::Machine(1)),
             A("X1", X::Machine(2)),
             A("X1 turbo", X::Machine(3)),
+        ],
+        MenuId::Speed => &[
+            A("1배", X::Speed(100)),
+            A("2배", X::Speed(200)),
+            A("4배", X::Speed(400)),
+            A("최대", X::Speed(0)),
         ],
         MenuId::Volume => &[
             A("0%", X::Volume(0)),
@@ -898,9 +924,10 @@ mod tests {
         };
         assert_eq!(labels(MenuId::File), ["카세트...", "새 테이프 (X1 저장용)", "디스크...", "하드 디스크 넣기...", "하드 디스크 빼기", "빠른 저장", "빠른 불러오기", "상태 저장", "상태 불러오기...", "SPC 리부팅", "PC 리부팅", "전원 끄기"]);
         assert_eq!(labels(MenuId::Run), ["리셋", "일시정지", "X1 앞면 단추"]);
-        assert_eq!(labels(MenuId::Options), ["기종", "VDP-UNIT 꽂기", "음량", "믹서...", "조이스틱...", "키 편집...", "시스템 보기 (CPU)...", "본체 스위치"]);
+        assert_eq!(labels(MenuId::Options), ["기종", "VDP-UNIT 꽂기", "음량", "속도", "테이프 빠르게 읽기", "디스크 빠르게 읽기", "믹서...", "조이스틱...", "키 편집...", "시스템 보기 (CPU)...", "본체 스위치"]);
         assert_eq!(labels(MenuId::Help), ["도움말...", "X86SPC 정보"]);
         assert_eq!(labels(MenuId::Volume).len(), 5);
+        assert_eq!(labels(MenuId::Speed), ["1배", "2배", "4배", "최대"]);
     }
 
     #[test]

@@ -48,7 +48,7 @@ fn lower(c: u8) -> u8 {
     c.to_ascii_lowercase()
 }
 
-fn ext_match(name: &[u8], exts: &str) -> bool {
+pub(crate) fn ext_match(name: &[u8], exts: &str) -> bool {
     if exts.is_empty() {
         return true;
     }
@@ -153,7 +153,7 @@ fn unpack(zip: &[u8], e: &Ent<'_>, out: &mut [u8]) -> Result<usize, ZipError> {
 }
 
 /// 경로를 뺀 끝 이름을 `name` 에 (NUL 로 끝맺음, 최대 `name.len()-1` 바이트). 쓴 길이
-fn put_base_name(full: &[u8], name: &mut [u8]) -> usize {
+pub(crate) fn put_base_name(full: &[u8], name: &mut [u8]) -> usize {
     if name.is_empty() {
         return 0;
     }
