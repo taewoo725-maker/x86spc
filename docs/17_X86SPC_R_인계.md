@@ -10,7 +10,7 @@
 |---|---|
 | 판 | **R1.0.0** (2026-12-27) — SPC-1000 만. 태그 `x86spc-r-v1.0.0` |
 | 시험 | PC 시험 456 통과, QEMU 두루 시험 270 통과. **실기 미확인** |
-| GitHub | <https://github.com/taewoo725-maker/x86spc> (public). GitHub 릴리스는 `x86spc-r-v0.0.1` (시험판) 까지 |
+| GitHub | <https://github.com/taewoo725-maker/x86spc> (public). GitHub 릴리스 최신은 `x86spc-r-v1.0.0` |
 | 판 폴더 | `X86SPC_R1.0.0\v1.0.0\` (사용자용·개발자용·개인판). **저장소에 없음** — 만든 PC 에만 있음 |
 | C 판 | 0.13.11. 별도 (`docs\12_인계.md`) |
 
@@ -159,6 +159,7 @@ C 판 소스 `x86spc1000\`, `x86spc\`, 옛 판 폴더들은 H: 와 D: 모두 **`
 - 판 폴더는 X86MSX `newmsx vX.Y.Z` 와 같은 구성(사용자용·개발자용·개인판). "MSX 에뮬레이터 Rust" 방에 만드는 법을 물어 반영: 전체파일/USB추가파일 차이, 제품소스는 빌드에 필요한 것만, 문서는 그 시점 사본, 개인판은 ROM 포함·게임 제외
 - **H: 뿐 아니라 D: (`D:\에뮬만들기\SPC-1000`) 에도 저장** (`tools/sync_d.ps1`). D: 사본은 이력을 다시 쓰기 전 상태였어서 새 이력으로 맞춤
 - 확인: 제품소스 zip 빌드, 새 clone 에서 `setup.ps1`·빌드·PC 시험 456 통과. 저녁에 C 판 폴더들이 `X86SPC 0.0.0\` 로 옮겨짐(§5 아래)
+- **GitHub 릴리스 게시**: `x86spc-r-v1.0.0` (Latest). 올린 것은 사용자용 zip 3개를 영어 이름으로 — `X86SPC-R_v1.0.0_usb.zip`, `_usb_update.zip`, `_img.zip`. 해시 대조 같음
 - 새 문서: 설계서 `docs\16`, 이 인계 문서. 도구: `x86spc-r/tools/make_release.py`
 
 ### 2026-12-26 (집) — Rust 판 시작
