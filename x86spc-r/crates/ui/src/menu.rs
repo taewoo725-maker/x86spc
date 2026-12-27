@@ -5,6 +5,7 @@
 //! ←·Esc 한 단계 닫기(첫 칸에서는 레일로). 다시 열면 직전에 보던 곳(두 단계까지)과 메뉴마다 마지막 줄을 되살린다.
 
 use crate::Key;
+use crate::board::{BoardOp, BoardState};
 use crate::canvas::*;
 use crate::font::{Face, Fonts};
 
@@ -40,6 +41,8 @@ pub enum Action {
     Input,
     /// 믹서 창
     Mixer,
+    /// 본체 스위치·앞면 단추
+    Board(BoardOp),
 }
 
 /// 메뉴가 알리는 일
@@ -75,6 +78,8 @@ pub struct MenuState<'a> {
     /// 지금 기종 번호와 고를 수 있는 기종 (비트)
     pub machine_at: u8,
     pub machines: u8,
+    /// 본체 스위치 상태
+    pub board: BoardState,
 }
 
 impl Default for MenuState<'_> {
@@ -92,13 +97,16 @@ impl Default for MenuState<'_> {
             machine: "",
             machine_at: 0,
             machines: 1,
+            board: BoardState::default(),
         }
     }
 }
 
 impl MenuState<'_> {
     fn enabled(&self, a: Action) -> bool {
-        !self.disabled.contains(&a) && !matches!(a, Action::Machine(i) if self.machines & (1 << i) == 0)
+        !self.disabled.contains(&a)
+            && !matches!(a, Action::Machine(i) if self.machines & (1 << i) == 0)
+            && !matches!(a, Action::Board(op) if !self.board.enabled(op, self.machine_at))
     }
 
     fn checked(&self, a: Action) -> bool {
@@ -107,6 +115,7 @@ impl MenuState<'_> {
             Action::VdpUnit => self.vdp_unit,
             Action::Volume(v) => v == self.volume,
             Action::Machine(i) => i == self.machine_at,
+            Action::Board(op) => self.board.checked(op, self.machine_at),
             _ => false,
         }
     }
@@ -127,9 +136,11 @@ pub(crate) enum MenuId {
     Help,
     Volume,
     Machine,
+    Board,
+    Front,
 }
 
-const MENUS: usize = 6;
+const MENUS: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Item {
@@ -159,7 +170,7 @@ pub(crate) fn items(m: MenuId) -> &'static [Item] {
             A("PC 리부팅", X::Reboot),
             A("전원 끄기", X::PowerOff),
         ],
-        MenuId::Run => &[A("리셋", X::Reset), A("일시정지", X::Pause)],
+        MenuId::Run => &[A("리셋", X::Reset), A("일시정지", X::Pause), Sub("X1 앞면 단추", MenuId::Front, None)],
         MenuId::Options => &[
             Sub("기종", MenuId::Machine, None),
             A("VDP-UNIT 꽂기", X::VdpUnit),
@@ -168,6 +179,30 @@ pub(crate) fn items(m: MenuId) -> &'static [Item] {
             A("조이스틱...", X::Input),
             A("키 편집...", X::KeyEdit),
             A("시스템 보기 (CPU)...", X::SysView),
+            Sub("본체 스위치", MenuId::Board, None),
+        ],
+        MenuId::Board => &[
+            A("SPC-1500: 80 칸 화면", X::Board(BoardOp::Col80)),
+            A("SPC-1500: 한글", X::Board(BoardOp::Korean)),
+            A("SPC-1500: 400 줄", X::Board(BoardOp::Vres400)),
+            Sep,
+            A("하드에서 자동 부팅", X::Board(BoardOp::HdBoot)),
+            A("FM 음원 보드", X::Board(BoardOp::Fm)),
+            A("ROM 카드 꽂기...", X::Board(BoardOp::CartInsert)),
+            A("ROM 카드 빼기", X::Board(BoardOp::CartEject)),
+            Sep,
+            A("패드→키: 끔", X::Board(BoardOp::PadKeys(0))),
+            A("패드→키: 방향키", X::Board(BoardOp::PadKeys(1))),
+            A("패드→키: 숫자패드", X::Board(BoardOp::PadKeys(2))),
+        ],
+        MenuId::Front => &[
+            A("NMI 리셋", X::Board(BoardOp::Nmi)),
+            A("IPL 리셋", X::Board(BoardOp::Ipl)),
+            Sep,
+            A("레코더 재생", X::Board(BoardOp::Play)),
+            A("레코더 정지", X::Board(BoardOp::Stop)),
+            A("레코더 빨리감기", X::Board(BoardOp::Ff)),
+            A("레코더 되감기", X::Board(BoardOp::Rew)),
         ],
         MenuId::Help => &[A("X86SPC 정보", X::About)],
         MenuId::Machine => &[
@@ -854,8 +889,8 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(labels(MenuId::File), ["카세트...", "새 테이프 (X1 저장용)", "디스크...", "하드 디스크 넣기...", "하드 디스크 빼기", "상태 저장", "상태 불러오기", "SPC 리부팅", "PC 리부팅", "전원 끄기"]);
-        assert_eq!(labels(MenuId::Run), ["리셋", "일시정지"]);
-        assert_eq!(labels(MenuId::Options), ["기종", "VDP-UNIT 꽂기", "음량", "믹서...", "조이스틱...", "키 편집...", "시스템 보기 (CPU)..."]);
+        assert_eq!(labels(MenuId::Run), ["리셋", "일시정지", "X1 앞면 단추"]);
+        assert_eq!(labels(MenuId::Options), ["기종", "VDP-UNIT 꽂기", "음량", "믹서...", "조이스틱...", "키 편집...", "시스템 보기 (CPU)...", "본체 스위치"]);
         assert_eq!(labels(MenuId::Help), ["X86SPC 정보"]);
         assert_eq!(labels(MenuId::Volume).len(), 5);
     }

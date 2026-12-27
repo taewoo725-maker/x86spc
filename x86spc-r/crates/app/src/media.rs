@@ -15,6 +15,9 @@ const CAS_HEAD: &[u8; 16] = b"SPC-1000.CASfmt ";
 /// 하드디스크 이미지 최대 크기 (처음 넣을 때 잡음)
 const HD_CAP: usize = 64 << 20;
 const HD_HOME: &str = "Storage Device\\HARDDISK";
+/// ROM 카드 최대 크기 (C 판 `CART_MAX`, 처음 꽂을 때 잡음)
+const CART_CAP: usize = 4 << 20;
+const CART_HOME: &str = "Storage Device\\ROMS";
 /// 기본 폴더 (마지막에 고른 폴더가 없을 때)
 const TAPE_HOME: &str = "Storage Device\\CAS";
 const DISK_HOME: &str = "Storage Device\\DISK";
@@ -30,6 +33,8 @@ pub enum Kind {
     Disk(usize),
     /// X1 turbo 의 하드디스크
     Hard,
+    /// X1 turbo 의 ROM 카드
+    Cart,
 }
 
 impl Kind {
@@ -38,6 +43,7 @@ impl Kind {
             Self::Tape => &[".cas", ".tap", ".zip"],
             Self::Disk(_) => &[".dsk", ".d88", ".2d", ".zip"],
             Self::Hard => &[".hdd", ".hdf", ".img", ".vhd", ".dat"],
+            Self::Cart => &[".rom", ".bin"],
         };
         ext.iter().any(|e| ends_with(name, e))
     }
@@ -102,6 +108,14 @@ pub struct Media {
     /// 저장 안 한 범위 (처음, 끝) 바이트, 마지막 쓰기 뒤 지난 프레임
     hd_span: (usize, usize),
     hd_quiet: u32,
+    /// 본체 스위치 (설정에 저장)
+    pub board: ui::Board,
+    /// ROM 카드 영역 (처음 꽂을 때 잡아 계속 씀), 꽂혀 있음, 방금 골라 꽂음
+    cart: Option<&'static mut [u8]>,
+    cart_in: bool,
+    cart_new: bool,
+    /// 마지막에 꽂은 ROM 카드 파일 (설정에 저장, turbo 를 켤 때 다시 꽂음. 빼면 비움)
+    pub cart_dir: crate::settings::Text,
     tape: &'static mut [u8],
     tape_len: usize,
     tape_name: Path,
@@ -148,6 +162,7 @@ impl Media {
             core::ptr::addr_of_mut!((*p).names).write(names);
             core::ptr::addr_of_mut!((*p).zip).write(zip);
             core::ptr::addr_of_mut!((*p).hd).write(None);
+            core::ptr::addr_of_mut!((*p).cart).write(None);
             core::ptr::addr_of_mut!((*p).rec).write(rec);
             Some(&mut *p)
         }
@@ -312,6 +327,52 @@ impl Media {
             x.eject_hd(0);
         }
         self.hd_path = Path::EMPTY;
+    }
+
+    /// X1 turbo 에 ROM 카드를 꽂음 (C 판 `cart_insert_file`)
+    pub fn insert_cart(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, m: &mut Machine, path: &str) -> bool {
+        let Some(p) = Path::join("", path) else { return false };
+        if m.kind() != Sys::X1Turbo {
+            return false;
+        }
+        // 기계가 버퍼를 보고 있으므로 먼저 뺀 뒤에 덮어씀
+        self.detach_cart(m);
+        if self.cart.is_none() {
+            self.cart = hal::uefi::alloc_pages(t, CART_CAP, false);
+        }
+        let Some(buf) = self.cart.as_deref_mut() else { return false };
+        let Some(n) = fs.read(t, st, p.as_str(), buf).filter(|&n| n > 0) else {
+            serial(format_args!("rom cart: cannot read {}", p.name()));
+            return false;
+        };
+        // SAFETY: 영역은 끝까지 살고, 덮어쓰기 전에는 늘 카드를 뺀다(`detach_cart`)
+        let image: &'static [u8] = unsafe { core::slice::from_raw_parts(buf.as_ptr(), n) };
+        let Machine::X1(x) = m else { return false };
+        x.insert_cart(Some(image));
+        self.cart_in = true;
+        serial(format_args!("rom cart: {} ({n} bytes)", p.name()));
+        true
+    }
+
+    /// 떼되 기억(`cart_dir`)은 유지 (기종을 바꿀 때)
+    pub fn detach_cart(&mut self, m: &mut Machine) {
+        if let Machine::X1(x) = m {
+            x.insert_cart(None);
+        }
+        self.cart_in = false;
+    }
+
+    /// 방금 골라 꽂았으면 참 (표시를 지움)
+    pub fn take_cart_new(&mut self) -> bool {
+        core::mem::take(&mut self.cart_new)
+    }
+
+    /// 기억해 둔 카드를 다시 꽂음
+    pub fn restore_cart(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, m: &mut Machine) {
+        let p = self.cart_dir;
+        if !p.as_str().is_empty() {
+            self.insert_cart(t, fs, st, m, p.as_str());
+        }
     }
 
     fn take_hd_written(&mut self, m: &mut Machine) {
@@ -563,6 +624,7 @@ impl Media {
             (_, true) => &[ui::Action::VdpUnit, ui::Action::KeyEdit, ui::Action::HardDisk, ui::Action::HardEject],
             (_, false) => &[ui::Action::VdpUnit, ui::Action::KeyEdit, ui::Action::Disk, ui::Action::HardDisk, ui::Action::HardEject],
         };
+        st.board = ui::BoardState { set: self.board, cart: self.cart_in, tape_cmd: m.tape_cmd() };
         st.machine = m.kind().name();
         st.machine_at = m.kind().index() as u8;
         st
@@ -576,6 +638,7 @@ impl Media {
             Kind::Tape => (self.tape_dir, TAPE_HOME),
             Kind::Disk(_) => (self.disk_dir, DISK_HOME),
             Kind::Hard => (crate::settings::Text::EMPTY, HD_HOME),
+            Kind::Cart => (crate::settings::Text::EMPTY, CART_HOME),
         };
         // 마지막 폴더 → 기본 폴더 → 루트
         for dir in [last.as_str(), home] {
@@ -644,7 +707,7 @@ impl Media {
                 match kind {
                     Kind::Tape => self.tape_dir = dir,
                     Kind::Disk(_) => self.disk_dir = dir,
-                    Kind::Hard => {}
+                    Kind::Hard | Kind::Cart => {}
                 }
                 if let Some(p) = child(self, i) {
                     match kind {
@@ -657,6 +720,12 @@ impl Media {
                         Kind::Hard => {
                             if self.insert_hd(t, fs, st, m, p.as_str()) {
                                 self.hd_dir = crate::settings::Text::from_str(p.as_str());
+                            }
+                        }
+                        Kind::Cart => {
+                            if self.insert_cart(t, fs, st, m, p.as_str()) {
+                                self.cart_dir = crate::settings::Text::from_str(p.as_str());
+                                self.cart_new = true;
                             }
                         }
                     }
@@ -688,6 +757,7 @@ fn view<'a>(entries: &'a [ui::Entry<'a>], order: &'a [u16], path: &'a str, kind:
             Kind::Disk(0) => "디스크 A 넣기",
             Kind::Disk(_) => "디스크 B 넣기",
             Kind::Hard => "하드 디스크 넣기",
+            Kind::Cart => "ROM 카드 고르기",
         },
         path: if path.is_empty() { "\\" } else { path },
         entries,

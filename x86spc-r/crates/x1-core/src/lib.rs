@@ -324,6 +324,12 @@ impl X1 {
             h.fm_advance(c);
         }
         h.tape.advance(c, h.io_sys & 1 != 0);
+        // 테이프 읽는 소리 (SPC 처럼 재생 신호를 PSG 클릭으로)
+        let click = h.tape.motor && h.tape.input;
+        if click != h.psg.click {
+            h.psg.sync(self.cpu.cycles);
+            h.psg.click = click;
+        }
         if h.dma.enabled {
             h.now = self.cpu.cycles;
             h.dma_run();
@@ -513,6 +519,11 @@ impl X1 {
     /// 레코더 단추: 1 정지, 2 재생, 3 빨리감기, 4 되감기 (소프트웨어의 E9 명령과 같음)
     pub fn tape_command(&mut self, cmd: u8) {
         self.hw.tape.command(cmd);
+    }
+
+    /// 테이프 소리가 나는 중 (계기)
+    pub fn tape_sound(&self) -> bool {
+        self.hw.tape.motor && self.hw.tape.input
     }
 
     /// 위치 (샘플 번호, 전체 = `hw.tape.bits()`)
@@ -739,5 +750,27 @@ impl chips::state::Visit for Reader<'_> {
     fn bytes(&mut self, b: &mut [u8]) {
         b.copy_from_slice(&self.b[self.at..self.at + b.len()]);
         self.at += b.len();
+    }
+}
+
+#[cfg(test)]
+mod tape_sound_tests {
+    use super::*;
+
+    /// 재생 중 1 인 테이프는 PSG 로 소리가 남
+    #[test]
+    fn playing_tape_is_audible() {
+        let mut slot = Box::new_uninit();
+        let m = X1::init_in(&mut slot, Model::X1);
+        let buf: &'static mut [u8] = Box::leak(vec![0xFFu8; 4096].into_boxed_slice());
+        buf[..0x28].fill(0);
+        buf[..4].copy_from_slice(b"TAPE");
+        buf[0x1C..0x20].copy_from_slice(&8000u32.to_le_bytes());
+        assert!(m.insert_tape(buf, 4096, false).is_ok());
+        m.run_frame();
+        assert!(!m.tape_sound() && m.psg_peak == 0);
+        m.tape_command(2);
+        m.run_frame();
+        assert!(m.tape_sound() && m.psg_peak > 0);
     }
 }

@@ -105,7 +105,6 @@ impl Machine {
                         }
                     }
                 }
-                m.pad_keys = x1_core::PadKeys::Cursor;
                 m.reset();
                 Some(Self::X1(m))
             }
@@ -174,7 +173,9 @@ impl Machine {
             Self::S1000(m) => (m.hw.psg.tone_vol, m.hw.psg.click_vol) = (psg, tape),
             Self::S1500(m) => (m.hw.psg.tone_vol, m.hw.psg.click_vol) = (psg, tape),
             Self::X1(m) => {
-                (m.psg_vol, m.fm_vol) = (psg, mx.ch_vol(Ch::Fm));
+                // PSG 와 테이프 소리는 칩에서 따로 줄임
+                (m.psg_vol, m.fm_vol) = (100, mx.ch_vol(Ch::Fm));
+                (m.hw.psg.tone_vol, m.hw.psg.click_vol) = (psg, tape);
                 (m.psg_pan, m.fm_pan) = (mx.pan[Ch::Psg as usize], mx.pan[Ch::Fm as usize]);
             }
         }
@@ -187,7 +188,7 @@ impl Machine {
             ui::Ch::Disk => self.has_disk_unit(),
             ui::Ch::Hard => matches!(self, Self::X1(m) if m.model() == Model::X1Turbo),
             ui::Ch::Fm => matches!(self, Self::X1(m) if m.fm_present()),
-            ui::Ch::Tape => !matches!(self, Self::X1(_)),
+            ui::Ch::Tape => true,
         }
     }
 
@@ -197,7 +198,7 @@ impl Machine {
         match self {
             Self::S1000(m) => [peak(&m.hw.psg.buf[..m.hw.psg.buf_n]), 0, if m.hw.tape.motor && m.hw.tape.input { 30 * u16::from(m.hw.psg.click_vol) } else { 0 }, 0, 0],
             Self::S1500(m) => [peak(&m.hw.psg.buf[..m.hw.psg.buf_n]), 0, if m.hw.tape.motor && m.hw.tape.input { 30 * u16::from(m.hw.psg.click_vol) } else { 0 }, 0, 0],
-            Self::X1(m) => [m.psg_peak, m.fm_peak, 0, 0, 0],
+            Self::X1(m) => [m.psg_peak, m.fm_peak, if m.tape_sound() { 30 * u16::from(m.hw.psg.click_vol) } else { 0 }, 0, 0],
         }
     }
 
@@ -395,16 +396,85 @@ impl Machine {
         }
     }
 
-    /// X1 turbo: A 드라이브 디스크 형식에 DIP 자동 부팅 장치를 맞춤 (2HD = 0x05, 2D = 0x01). 바꿨으면 참 (다시 켜야 IPL 이 읽음)
-    pub fn turbo_dip_sync(&mut self) -> bool {
+    /// X1 turbo: DIP 자동 부팅 장치를 꽂힌 것에 맞춤 (C 판: 하드 = 0x0F, 2HD = 0x05, 2D = 0x01). 바꿨으면 참 (다시 켜야 IPL 이 읽음)
+    pub fn turbo_dip_sync(&mut self, hd_boot: bool) -> bool {
         let Self::X1(m) = self else { return false };
         if m.model() != Model::X1Turbo {
             return false;
         }
-        let Some(want) = m.hw.fdc.drive[0].image().map(|d| if x1_core::d88_is_2hd(d) { 0x05 } else { 0x01 }) else { return false };
+        let hd = m.hd_data(0).is_some();
+        // 하드를 빼면 5" 2D 로 (다시 켜지 않음)
+        if !hd && m.hw.dip == 0x0F {
+            m.hw.dip = 0x01;
+        }
+        let floppy = m.hw.fdc.drive[0].image().map(|d| if x1_core::d88_is_2hd(d) { 0x05 } else { 0x01 });
+        let want = match floppy {
+            _ if hd && hd_boot => 0x0F,
+            Some(v) => v,
+            None if m.hw.dip == 0x0F => 0x01,
+            None => m.hw.dip,
+        };
         let changed = m.hw.dip != want;
         m.hw.dip = want;
         changed
+    }
+
+    // ------------------------------------------------ 본체 스위치
+
+    /// 설정의 스위치를 기계에. IPL 이 다시 읽어야 하면 참
+    pub fn apply_board(&mut self, b: &ui::Board) -> bool {
+        match self {
+            Self::S1000(_) => false,
+            Self::S1500(m) => m.set_dip(b.col80, b.korean, b.vres400),
+            Self::X1(m) => {
+                m.pad_keys = match b.pad_keys {
+                    1 => x1_core::PadKeys::Cursor,
+                    2 => x1_core::PadKeys::Numpad,
+                    _ => x1_core::PadKeys::Off,
+                };
+                let changed = m.model() == Model::X1Turbo && m.fm_present() != b.fm;
+                if changed {
+                    m.set_fm(b.fm);
+                }
+                changed
+            }
+        }
+    }
+
+    /// 상태를 불러온 뒤: 상태에 담긴 SPC-1500 DIP 를 설정으로 (바로 다시 켜져 상태를 잃지 않게)
+    pub fn read_board(&self, b: &mut ui::Board) {
+        if let Self::S1500(m) = self {
+            (b.col80, b.korean, b.vres400) = (m.hw.col80, m.hw.korean, m.hw.vres400);
+        }
+    }
+
+    /// X1 시계를 PC 시계에 맞춤
+    pub fn set_clock(&mut self, t: &BspToken) {
+        let Self::X1(m) = self else { return };
+        let Some([y, mo, d, h, mi, s]) = hal::uefi::get_time(t) else { return };
+        m.set_time(y as u32, mo as u32, d as u32, ui::weekday(y, mo, d), h as u32, mi as u32, s as u32);
+    }
+
+    /// 앞면 NMI·IPL 리셋과 레코더 단추 (X1)
+    pub fn front_button(&mut self, op: ui::BoardOp) {
+        use ui::BoardOp;
+        let Self::X1(m) = self else { return };
+        match op {
+            BoardOp::Nmi => m.nmi_reset(),
+            BoardOp::Ipl => m.ipl_reset(),
+            BoardOp::Stop => m.tape_command(1),
+            BoardOp::Play => m.tape_command(2),
+            BoardOp::Ff => m.tape_command(3),
+            BoardOp::Rew => m.tape_command(4),
+            _ => {}
+        }
+    }
+
+    pub fn tape_cmd(&self) -> u8 {
+        match self {
+            Self::X1(m) => m.hw.tape.cmd,
+            _ => 0,
+        }
     }
 
     // ------------------------------------------------ 상태

@@ -6,6 +6,7 @@
 #![cfg_attr(not(test), no_std)]
 
 mod about;
+mod board;
 mod canvas;
 mod disk;
 mod font;
@@ -22,6 +23,7 @@ mod tape;
 mod window;
 
 pub use about::{ABOUT_TEXT, About};
+pub use board::{Board, BoardOp, BoardState, weekday};
 pub use canvas::{Canvas, Rect};
 pub use disk::{DiskWin, Drive, Event as DiskEvent, RECENT as DISK_RECENT};
 pub use input::{Env as InputEnv, InEvent, InputState, InputWin, Probe};

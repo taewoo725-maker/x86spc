@@ -458,6 +458,8 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
     media.tape_dir = set.tape_dir;
     media.disk_dir = set.disk_dir;
     media.hd_dir = set.hd;
+    media.cart_dir = set.cart;
+    media.board = set.board;
     media.tape_recent = set.tape_recent;
     media.disk_recent = set.disk_recent;
     if !set.vdp_unit
@@ -491,7 +493,12 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
         let p = media.hd_dir;
         media.insert_hd(t, &mut fs, host.storage(), m, p.as_str());
     }
+    if m.kind() == machine::Kind::X1Turbo {
+        media.restore_cart(t, &mut fs, host.storage(), m);
+    }
     let mut hd_seen = 0u32;
+    // X1 시계를 다음에 맞출 때까지 남은 프레임
+    let mut clock_in = 0u32;
     let Some(mut screen) = Screen::new(t) else { return audio };
     let (Some(fb), Some(prev)) = (hal::uefi::alloc_u32(t, machine::FB_MAX, false), hal::uefi::alloc_u32(t, machine::FB_MAX, false)) else { return audio };
     {
@@ -683,6 +690,13 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                                     window = Window::Tape;
                                 }
                                 Kind::Hard => window = Window::None,
+                                Kind::Cart => {
+                                    // 소프트가 카드를 처음부터 보게 다시 켬
+                                    if media.take_cart_new() {
+                                        m.reset();
+                                    }
+                                    window = Window::None;
+                                }
                                 Kind::Disk(d) => {
                                     disk_win = media.disk_window(m);
                                     disk_win.focus(d as u8, media.disk_sig(d) != before);
@@ -735,6 +749,8 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                             media.save_tape(t, &mut fs, host.storage(), m);
                             media.eject_tape(m);
                             media.eject_hd(t, &mut fs, host.storage(), m);
+                            media.detach_cart(m);
+                            clock_in = 0;
                             let old = core::mem::replace(m, next);
                             let at = old.kind().index();
                             slots[at] = Some(old);
@@ -742,6 +758,9 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                             if kind == machine::Kind::X1Turbo && !media.hd_dir.as_str().is_empty() {
                                 let p = media.hd_dir;
                                 media.insert_hd(t, &mut fs, host.storage(), m, p.as_str());
+                            }
+                            if kind == machine::Kind::X1Turbo {
+                                media.restore_cart(t, &mut fs, host.storage(), m);
                             }
                             host.keymap().other = kind != machine::Kind::Spc1000;
                             let (w, h) = m.size();
@@ -760,6 +779,28 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                     }
                 }
                 ui::Action::Volume(v) => volume = v,
+                ui::Action::Board(op) => {
+                    use ui::BoardOp;
+                    match op {
+                        BoardOp::CartInsert => {
+                            if f.ui.is_some() {
+                                media.open_folder(t, &mut fs, host.storage(), Kind::Cart);
+                                picker.reset();
+                                window = Window::Pick(Kind::Cart);
+                            }
+                        }
+                        BoardOp::CartEject => {
+                            media.detach_cart(m);
+                            media.cart_dir = settings::Text::EMPTY;
+                        }
+                        BoardOp::Nmi | BoardOp::Ipl => {
+                            m.front_button(op);
+                            paused = false;
+                        }
+                        BoardOp::Play | BoardOp::Stop | BoardOp::Ff | BoardOp::Rew => m.front_button(op),
+                        _ => media.board.toggle(op),
+                    }
+                }
                 ui::Action::StateSave => {
                     about = ui::About::new();
                     let msg = save_state(t, &mut fs, host, m, state);
@@ -777,6 +818,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                             bootlog::serial(format_args!("state load refused"));
                         }
                     }
+                    m.read_board(&mut media.board);
                     mark = hal::time::tsc();
                     since = 0;
                 }
@@ -917,10 +959,16 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             }
         }
 
-        if m.turbo_dip_sync() {
+        let switched = m.apply_board(&media.board);
+        if m.turbo_dip_sync(media.board.hd_boot) || switched {
             m.reset();
-            bootlog::serial(format_args!("x1 turbo: boot device switched to match the disk"));
+            bootlog::serial(format_args!("DIP switches changed: restarted"));
         }
+        if clock_in == 0 {
+            m.set_clock(t);
+            clock_in = 60;
+        }
+        clock_in -= 1;
 
         // 창을 모두 닫았고 설정이 바뀌었으면 저장
         if redraw && window == Window::None {
@@ -931,6 +979,8 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             set.tape_dir = media.tape_dir;
             set.disk_dir = media.disk_dir;
             set.hd = media.hd_dir;
+            set.cart = media.cart_dir;
+            set.board = media.board;
             set.tape_recent = media.tape_recent;
             set.disk_recent = media.disk_recent;
             let n = set.write(host.keymap(), ini_buf);
