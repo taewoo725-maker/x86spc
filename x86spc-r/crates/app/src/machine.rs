@@ -261,6 +261,35 @@ impl Machine {
         }
     }
 
+    /// SAVE 로 나온 바이트 (SPC 만. X1 은 새 테이프에 바로 씀)
+    pub fn take_recorded(&mut self, out: &mut [u8]) -> usize {
+        match self {
+            Self::S1000(m) => m.hw.tape.take_recorded(out),
+            Self::S1500(m) => m.hw.tape.take_recorded(out),
+            Self::X1(_) => 0,
+        }
+    }
+
+    /// X1: 빈 녹음 테이프를 꽂음
+    pub fn tape_new(&mut self, buf: &'static mut [u8]) -> bool {
+        let Self::X1(m) = self else { return false };
+        m.eject_tape();
+        m.insert_tape(buf, 0, true).is_ok()
+    }
+
+    pub fn tape_image_len(&self) -> usize {
+        match self {
+            Self::X1(m) => m.hw.tape.image().len(),
+            _ => 0,
+        }
+    }
+
+    /// X1: 녹음해서 테이프가 바뀌었으면 그 내용
+    pub fn tape_written(&mut self) -> Option<&[u8]> {
+        let Self::X1(m) = self else { return None };
+        m.take_tape_dirty().then(|| m.hw.tape.image())
+    }
+
     pub fn tape_motor(&self) -> bool {
         match self {
             Self::S1000(m) => m.hw.tape.motor,

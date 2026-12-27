@@ -18,6 +18,8 @@ pub enum Action {
     /// X1 turbo 하드디스크 넣기·빼기
     HardDisk,
     HardEject,
+    /// X1: 저장용 빈 테이프
+    NewTape,
     PowerOff,
     /// PC 다시 시작
     Reboot,
@@ -144,6 +146,7 @@ pub(crate) fn items(m: MenuId) -> &'static [Item] {
     match m {
         MenuId::File => &[
             A("카세트...", X::Tape),
+            A("새 테이프 (X1 저장용)", X::NewTape),
             A("디스크...", X::Disk),
             A("하드 디스크 넣기...", X::HardDisk),
             A("하드 디스크 빼기", X::HardEject),
@@ -850,7 +853,7 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         };
-        assert_eq!(labels(MenuId::File), ["카세트...", "디스크...", "하드 디스크 넣기...", "하드 디스크 빼기", "상태 저장", "상태 불러오기", "SPC 리부팅", "PC 리부팅", "전원 끄기"]);
+        assert_eq!(labels(MenuId::File), ["카세트...", "새 테이프 (X1 저장용)", "디스크...", "하드 디스크 넣기...", "하드 디스크 빼기", "상태 저장", "상태 불러오기", "SPC 리부팅", "PC 리부팅", "전원 끄기"]);
         assert_eq!(labels(MenuId::Run), ["리셋", "일시정지"]);
         assert_eq!(labels(MenuId::Options), ["기종", "VDP-UNIT 꽂기", "음량", "믹서...", "조이스틱...", "키 편집...", "시스템 보기 (CPU)..."]);
         assert_eq!(labels(MenuId::Help), ["X86SPC 정보"]);
@@ -875,7 +878,7 @@ mod tests {
         let mut mb = MenuBar::new();
         mb.show(&st);
         // 파일 ▶ 디스크
-        assert_eq!(run(&mut mb, &st, &[Enter, Down, Enter]), MenuEvent::Action(Action::Disk));
+        assert_eq!(run(&mut mb, &st, &[Enter, Down, Down, Enter]), MenuEvent::Action(Action::Disk));
         assert_eq!(mb.depth, 0);
         // ← 는 레일로, ↑ 는 앞 대메뉴(돌아감)
         run(&mut mb, &st, &[Left, Up]);
@@ -897,12 +900,12 @@ mod tests {
         assert_eq!((mb.bar, mb.depth, mb.sel[0]), (1, 0, 0));
         // 파일의 맨 위에서 ↑ → 마지막 줄(전원 끄기)
         run(&mut mb, &st, &[Left, Up, Enter, Up]);
-        assert_eq!(mb.sel[0], 12 - 1);
+        assert_eq!(mb.sel[0], 13 - 1);
     }
 
     #[test]
     fn disabled_rows_are_skipped() {
-        let dis = [Action::Disk, Action::HardDisk, Action::HardEject];
+        let dis = [Action::NewTape, Action::Disk, Action::HardDisk, Action::HardEject];
         let st = MenuState {
             disabled: &dis,
             ..MenuState::default()

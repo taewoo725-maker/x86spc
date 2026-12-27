@@ -10,6 +10,8 @@ use crate::usbfs::Fs;
 const TAPE_CAP: usize = 4 << 20;
 const DISK_CAP: usize = 2 << 20;
 const ZIP_CAP: usize = 8 << 20;
+const REC_CAP: usize = 512 << 10;
+const CAS_HEAD: &[u8; 16] = b"SPC-1000.CASfmt ";
 /// 하드디스크 이미지 최대 크기 (처음 넣을 때 잡음)
 const HD_CAP: usize = 64 << 20;
 const HD_HOME: &str = "Storage Device\\HARDDISK";
@@ -86,6 +88,13 @@ struct Item {
 }
 
 pub struct Media {
+    /// SPC 의 SAVE 를 모으는 곳 (.cas 머리 16바이트 포함), 모은 길이, 모터가 선 뒤 지난 프레임
+    rec: &'static mut [u8],
+    rec_n: usize,
+    rec_quiet: u32,
+    /// X1: 저장 중인 새 테이프 파일 (빈 것 = 없음), 아직 안 쓴 변경
+    new_tape: Path,
+    new_dirty: bool,
     /// 하드디스크 이미지 영역 (처음 넣을 때 잡아 계속 씀)
     hd: Option<&'static mut [u8]>,
     /// 들어 있는 하드디스크 파일 (빈 것 = 없음)
@@ -129,6 +138,7 @@ impl Media {
         let buf = |n| hal::uefi::alloc_pages(t, n, false);
         let (tape, a, b, names) = (buf(TAPE_CAP)?, buf(DISK_CAP)?, buf(DISK_CAP)?, buf(NAMES)?);
         let zip = buf(ZIP_CAP)?;
+        let rec = buf(REC_CAP)?;
         let mem = buf(core::mem::size_of::<Self>())?;
         let p = mem.as_mut_ptr().cast::<Self>();
         // SAFETY: 0 으로 채운 새 영역. 조각(참조) 칸은 쓰기 전에 읽지 않고 바로 채운다. 나머지 칸은 0 이 올바른 값
@@ -138,6 +148,7 @@ impl Media {
             core::ptr::addr_of_mut!((*p).names).write(names);
             core::ptr::addr_of_mut!((*p).zip).write(zip);
             core::ptr::addr_of_mut!((*p).hd).write(None);
+            core::ptr::addr_of_mut!((*p).rec).write(rec);
             Some(&mut *p)
         }
     }
@@ -198,6 +209,8 @@ impl Media {
 
     pub fn eject_tape(&mut self, m: &mut Machine) {
         m.tape_eject();
+        self.new_tape = Path::EMPTY;
+        self.new_dirty = false;
         self.tape_len = 0;
         self.tape_name = Path::EMPTY;
         self.tape_label = ui::Txt::new();
@@ -323,6 +336,95 @@ impl Media {
         }
     }
 
+    /// `Storage Device\CAS` 에 아직 없는 `SAVE_nnn.확장자`
+    fn free_name(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, ext: &str) -> Option<Path> {
+        let mut used = [false; 1000];
+        fs.list(t, st, TAPE_HOME, &mut |name, _, _| {
+            let b = name.as_bytes();
+            if b.len() > 8 && b[..5].eq_ignore_ascii_case(b"SAVE_") {
+                if let Some(n) = name.get(5..8).and_then(|s| s.parse::<usize>().ok()) {
+                    used[n] = true;
+                }
+            }
+        });
+        let n = (1..1000).find(|&n| !used[n])?;
+        let mut name = *b"SAVE_000.cas";
+        name[5..8].copy_from_slice(&[b'0' + (n / 100) as u8, b'0' + (n / 10 % 10) as u8, b'0' + (n % 10) as u8]);
+        name[9..12].copy_from_slice(ext.as_bytes().get(..3)?);
+        Path::join(TAPE_HOME, core::str::from_utf8(&name).ok()?)
+    }
+
+    /// X1: 빈 테이프를 새 파일로 꽂음 (SAVE 하면 그 파일에 남음)
+    pub fn new_tape(&mut self, t: &BspToken, fs: &mut Fs, mut st: Option<&mut io_boot::Storage>, m: &mut Machine) -> bool {
+        self.save_tape(t, fs, st.as_deref_mut(), m);
+        let Some(p) = self.free_name(t, fs, st, "tap") else { return false };
+        self.eject_tape(m);
+        // SAFETY: 버퍼는 끝까지 살고, 덮어쓰기 전에는 늘 테이프를 뺀다
+        let buf: &'static mut [u8] = unsafe { core::slice::from_raw_parts_mut(self.tape.as_mut_ptr(), self.tape.len()) };
+        if !m.tape_new(buf) {
+            return false;
+        }
+        self.tape_len = 0x28;
+        self.tape_name = p;
+        self.new_tape = p;
+        self.tape_label = ui::Txt::new();
+        self.tape_label.push(p.name());
+        true
+    }
+
+    /// 프레임마다: SAVE 를 모으고 멎으면 파일로
+    fn record_tick(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, m: &mut Machine) {
+        if self.rec_n == 0 {
+            self.rec[..16].copy_from_slice(CAS_HEAD);
+        }
+        let at = 16 + self.rec_n;
+        self.rec_n += m.take_recorded(&mut self.rec[at..]);
+        if self.new_tape.n > 0 && m.tape_written().is_some() {
+            self.new_dirty = true;
+            self.rec_quiet = 0;
+        }
+        if m.tape_motor() {
+            self.rec_quiet = 0;
+            return;
+        }
+        if self.rec_n > 0 || self.new_dirty {
+            self.rec_quiet += 1;
+            // 머리와 본문 사이에 모터를 잠깐 끄므로 5 초 기다림
+            if self.rec_quiet >= 300 {
+                self.save_tape(t, fs, st, m);
+            }
+        }
+    }
+
+    /// 모아 둔 SAVE 를 파일로 씀
+    pub fn save_tape(&mut self, t: &BspToken, fs: &mut Fs, mut st: Option<&mut io_boot::Storage>, m: &mut Machine) {
+        let n = core::mem::take(&mut self.rec_n);
+        self.rec_quiet = 0;
+        // 몇 바이트는 잡음
+        if n >= 64 {
+            match self.free_name(t, fs, st.as_deref_mut(), "cas") {
+                Some(p) => {
+                    let ok = fs.save(t, st.as_deref_mut(), p.as_str(), &self.rec[..16 + n]);
+                    serial(format_args!("tape record {}: {} ({n} bytes)", if ok { "saved" } else { "FAILED" }, p.name()));
+                    if ok {
+                        self.tape_recent.add(p.as_str());
+                    }
+                }
+                None => serial(format_args!("tape record: no free name")),
+            }
+        }
+        m.tape_written();
+        if core::mem::take(&mut self.new_dirty) && self.new_tape.n > 0 {
+            let len = m.tape_image_len();
+            let ok = len > 0x28 && fs.save(t, st, self.new_tape.as_str(), &self.tape[..len]);
+            serial(format_args!("tape record {}: {}", if ok { "saved" } else { "FAILED" }, self.new_tape.name()));
+            if ok {
+                self.tape_len = len;
+                self.tape_recent.add(self.new_tape.as_str());
+            }
+        }
+    }
+
     /// zip 안의 다음 디스크
     pub fn next_disk(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, m: &mut Machine, d: usize) {
         let (at, total) = self.disk_set[d];
@@ -407,6 +509,7 @@ impl Media {
 
     /// 프레임마다: 쓰기가 멎고 모터가 꺼진 뒤 2 초 지나면 저장
     pub fn save_tick(&mut self, t: &BspToken, fs: &mut Fs, mut st: Option<&mut io_boot::Storage>, m: &mut Machine) {
+        self.record_tick(t, fs, st.as_deref_mut(), m);
         self.take_hd_written(m);
         if self.hd_span.0 != self.hd_span.1 {
             self.hd_quiet += 1;
@@ -434,6 +537,7 @@ impl Media {
         for d in 0..2 {
             self.save(t, fs, st.as_deref_mut(), m, d);
         }
+        self.save_tape(t, fs, st.as_deref_mut(), m);
         self.save_hd(t, fs, st, m);
     }
 
@@ -449,11 +553,13 @@ impl Media {
         st.disk_busy = [m.disk_motor(); 2];
         st.shortcuts = &[(ui::Action::StateSave, "F8"), (ui::Action::StateLoad, "F9"), (ui::Action::Reset, "F11"), (ui::Action::PowerOff, "F12")];
         st.disabled = match (m.kind(), m.has_disk_unit()) {
-            (Sys::Spc1000, true) => &[ui::Action::HardDisk, ui::Action::HardEject],
-            (Sys::Spc1000, false) => &[ui::Action::Disk, ui::Action::HardDisk, ui::Action::HardEject],
+            (Sys::Spc1000, true) => &[ui::Action::HardDisk, ui::Action::HardEject, ui::Action::NewTape],
+            (Sys::Spc1000, false) => &[ui::Action::Disk, ui::Action::HardDisk, ui::Action::HardEject, ui::Action::NewTape],
             // VDP-UNIT 과 키 편집은 SPC-1000 만
             (Sys::X1Turbo, _) if self.hd_path.n > 0 => &[ui::Action::VdpUnit, ui::Action::KeyEdit],
             (Sys::X1Turbo, _) => &[ui::Action::VdpUnit, ui::Action::KeyEdit, ui::Action::HardEject],
+            (Sys::Spc1500, true) => &[ui::Action::VdpUnit, ui::Action::KeyEdit, ui::Action::HardDisk, ui::Action::HardEject, ui::Action::NewTape],
+            (Sys::Spc1500, false) => &[ui::Action::VdpUnit, ui::Action::KeyEdit, ui::Action::Disk, ui::Action::HardDisk, ui::Action::HardEject, ui::Action::NewTape],
             (_, true) => &[ui::Action::VdpUnit, ui::Action::KeyEdit, ui::Action::HardDisk, ui::Action::HardEject],
             (_, false) => &[ui::Action::VdpUnit, ui::Action::KeyEdit, ui::Action::Disk, ui::Action::HardDisk, ui::Action::HardEject],
         };

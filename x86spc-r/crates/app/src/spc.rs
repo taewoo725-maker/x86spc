@@ -732,6 +732,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                             // 넣은 것은 저장하고 모두 뺌
                             media.eject_disk(t, &mut fs, host.storage(), m, 0);
                             media.eject_disk(t, &mut fs, host.storage(), m, 1);
+                            media.save_tape(t, &mut fs, host.storage(), m);
                             media.eject_tape(m);
                             media.eject_hd(t, &mut fs, host.storage(), m);
                             let old = core::mem::replace(m, next);
@@ -811,6 +812,9 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                         tape_win = ui::TapeWin::new(&media.tape_state(m));
                         window = Window::Tape;
                     }
+                }
+                ui::Action::NewTape => {
+                    media.new_tape(t, &mut fs, host.storage(), m);
                 }
                 ui::Action::HardDisk => {
                     if f.ui.is_some() {
