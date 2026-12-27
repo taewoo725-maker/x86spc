@@ -1,4 +1,4 @@
-//! X86MSX(NEWmsx `shell/src/mixwin.rs`)의 믹서 창을 옮긴 것 — 색만 X86SPC 것. 채널은 이 에뮬레이터에 있는 음원(PSG, X1 turbo 의 FM, SPC 의 테이프 소리)과 마스터.
+//! X86MSX(NEWmsx `shell/src/mixwin.rs`)의 믹서 창을 옮긴 것 — 색만 X86SPC 것. 채널은 이 에뮬레이터에 있는 음원(PSG, X1 turbo 의 FM, SPC 의 테이프 소리, 디스크 접근 소리)과 마스터.
 //!
 //! 키: ←→ 채널 고르기(돌아감) · ↑ 음량 +5(끔 풀림) · ↓ −5 · Space·Enter 끄기/켜기 · `[` `]` `\` 좌우(스피커 보정 단추에서는 세기) · Esc 닫기.
 //! 창이 떠 있어도 기계는 계속 돌고, 바꾼 값은 바로 소리에 쓰인다. 마우스로 다루는 것은 옮기지 않음(이 앱에는 마우스 포인터가 없음).
@@ -15,17 +15,19 @@ pub enum Ch {
     Psg,
     Fm,
     Tape,
+    Disk,
 }
 
 impl Ch {
-    pub const N: usize = 3;
-    pub const ALL: [Ch; Ch::N] = [Ch::Psg, Ch::Fm, Ch::Tape];
+    pub const N: usize = 4;
+    pub const ALL: [Ch; Ch::N] = [Ch::Psg, Ch::Fm, Ch::Tape, Ch::Disk];
 
     pub fn name(self) -> &'static str {
         match self {
             Ch::Psg => "PSG",
             Ch::Fm => "FM (YM2151)",
             Ch::Tape => "테이프 소리",
+            Ch::Disk => "디스크 소리",
         }
     }
 
@@ -34,6 +36,7 @@ impl Ch {
             Ch::Psg => "PSG",
             Ch::Fm => "FM",
             Ch::Tape => "TAPE",
+            Ch::Disk => "DISK",
         }
     }
 }
@@ -227,7 +230,7 @@ impl MixerWin {
                     return MixEvent::Changed;
                 }
                 let Row::Ch(c) = row else { return MixEvent::None };
-                if c == Ch::Tape {
+                if matches!(c, Ch::Tape | Ch::Disk) {
                     return MixEvent::None;
                 }
                 let p = &mut mx.pan[c as usize];
@@ -274,7 +277,7 @@ impl MixerWin {
         let bh = p(150);
         for i in 0..strips {
             let (name, short, vol, mute, pan, level, ch) = match self.rows[i] {
-                Row::Ch(ch) => (ch.name(), ch.short(), mx.vol[ch as usize], mx.mute[ch as usize], (ch != Ch::Tape).then_some(mx.pan[ch as usize]), self.meter[ch as usize], Some(ch)),
+                Row::Ch(ch) => (ch.name(), ch.short(), mx.vol[ch as usize], mx.mute[ch as usize], (!matches!(ch, Ch::Tape | Ch::Disk)).then_some(mx.pan[ch as usize]), self.meter[ch as usize], Some(ch)),
                 _ => ("마스터 (전체 음량)", "MASTER", mx.master, mx.master_mute, None, self.meter[Ch::N], None),
             };
             let sel = i == self.sel;
@@ -288,6 +291,7 @@ impl MixerWin {
                 Some(Ch::Psg) => c.icon(ix, iy, isz, &ICON_PSG, ic),
                 Some(Ch::Fm) => c.icon(ix, iy, isz, &ICON_FM, ic),
                 Some(Ch::Tape) => c.icon(ix, iy, isz, &ICON_TAPE, ic),
+                Some(Ch::Disk) => c.icon(ix, iy, isz, &ICON_DISK, ic),
             }
             let lim = sw.saturating_sub(p(8));
             let nm = if f.width(Face::Semi, name, p(12)) > lim { short } else { name };
@@ -342,6 +346,7 @@ impl MixerWin {
 const ICON_PSG: [[i32; 4]; 6] = [[3, 12, 5, 12], [5, 12, 7, 6], [7, 6, 10, 18], [10, 18, 13, 9], [13, 9, 15, 12], [15, 12, 21, 12]];
 const ICON_FM: [[i32; 4]; 6] = [[4, 18, 4, 8], [8, 18, 8, 6], [12, 18, 12, 8], [16, 18, 16, 6], [20, 18, 20, 8], [3, 18, 21, 18]];
 const ICON_TAPE: [[i32; 4]; 8] = [[3, 6, 21, 6], [3, 18, 21, 18], [3, 6, 3, 18], [21, 6, 21, 18], [7, 11, 10, 11], [14, 11, 17, 11], [8, 15, 16, 15], [10, 11, 14, 11]];
+const ICON_DISK: [[i32; 4]; 8] = [[4, 4, 20, 4], [4, 20, 20, 20], [4, 4, 4, 20], [20, 4, 20, 20], [8, 4, 8, 9], [16, 4, 16, 9], [8, 9, 16, 9], [10, 15, 14, 15]];
 const ICON_MASTER: [[i32; 4]; 6] = [[6, 4, 6, 20], [12, 4, 12, 20], [18, 4, 18, 20], [4, 9, 8, 9], [10, 14, 14, 14], [16, 8, 20, 8]];
 
 #[cfg(test)]
@@ -371,7 +376,7 @@ mod tests {
     #[test]
     fn ini_round_trip() {
         let mut a = Mixer::new();
-        a.vol = [40, 60, 0];
+        a.vol = [40, 60, 0, 80];
         a.mute[1] = true;
         a.pan[0] = -30;
         a.spk = 2;
