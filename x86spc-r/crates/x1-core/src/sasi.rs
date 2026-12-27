@@ -25,6 +25,10 @@ pub struct Sasi {
     pub(crate) mem: [Option<&'static mut [u8]>; 4],
     pub(crate) io: Option<&'static mut dyn HdIo>,
     pub dirty: bool,
+    /// 섹터를 읽고 쓴 횟수 (접근 소리·불)
+    pub(crate) used: u32,
+    /// 드라이브마다 아직 가져가지 않은 쓴 섹터 범위 [처음, 끝) — 메모리 이미지만
+    pub(crate) span: [(u32, u32); 4],
     buf: [u8; 256],
     bi: u16,
     phase: u8,
@@ -76,11 +80,14 @@ impl Sasi {
         if lba >= self.secs[d] {
             return false;
         }
+        self.used = self.used.wrapping_add(1);
         if let Some(m) = self.mem[d].as_deref_mut() {
             let Some(s) = m.get_mut(lba as usize * 256..).and_then(|s| s.get_mut(..256)) else { return false };
             if write {
                 s.copy_from_slice(&self.buf);
                 self.dirty = true;
+                let (a, b) = self.span[d];
+                self.span[d] = if a == b { (lba, lba + 1) } else { (a.min(lba), b.max(lba + 1)) };
             } else {
                 self.buf.copy_from_slice(s);
             }
@@ -239,5 +246,27 @@ impl Sasi {
                 self.finish(0, 0);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 선택 → 명령 6바이트(쓰기 0x0A, 섹터 2, 1개) → 256바이트 → 이미지와 쓴 범위
+    #[test]
+    fn write_one_sector_marks_the_span() {
+        let mem: &'static mut [u8] = Box::leak(vec![0u8; 8 * 256].into_boxed_slice());
+        let mut s = Sasi { secs: [8, 0, 0, 0], mem: [Some(mem), None, None, None], io: None, dirty: false, used: 0, span: [(0, 0); 4], buf: [0; 256], bi: 0, phase: FREE, id: 0, cmd: [0; 16], cmd_n: 0, sense: 0, stat: 0, lun: 0, pos: 0, left: 0, tmp: [0; 16], tmp_i: 0 };
+        s.write(3, 1);
+        s.write(1, 0);
+        for b in [0x0A, 0, 0, 2, 1, 0] {
+            s.write(0, b);
+        }
+        for _ in 0..256 {
+            s.write(0, 0x5A);
+        }
+        assert_eq!((s.span[0], s.used, s.read(0)), ((2, 3), 1, 0));
+        assert!(s.mem[0].as_deref().is_some_and(|m| m[512..768].iter().all(|&b| b == 0x5A) && m[768] == 0));
     }
 }

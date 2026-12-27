@@ -185,6 +185,7 @@ impl Machine {
         match c {
             ui::Ch::Psg => true,
             ui::Ch::Disk => self.has_disk_unit(),
+            ui::Ch::Hard => matches!(self, Self::X1(m) if m.model() == Model::X1Turbo),
             ui::Ch::Fm => matches!(self, Self::X1(m) if m.fm_present()),
             ui::Ch::Tape => !matches!(self, Self::X1(_)),
         }
@@ -194,9 +195,9 @@ impl Machine {
     pub fn levels(&self) -> [u16; ui::Ch::N] {
         let peak = |s: &[i16]| s.iter().fold(0u16, |a, &v| a.max(v.unsigned_abs()));
         match self {
-            Self::S1000(m) => [peak(&m.hw.psg.buf[..m.hw.psg.buf_n]), 0, if m.hw.tape.motor && m.hw.tape.input { 30 * u16::from(m.hw.psg.click_vol) } else { 0 }, 0],
-            Self::S1500(m) => [peak(&m.hw.psg.buf[..m.hw.psg.buf_n]), 0, if m.hw.tape.motor && m.hw.tape.input { 30 * u16::from(m.hw.psg.click_vol) } else { 0 }, 0],
-            Self::X1(m) => [m.psg_peak, m.fm_peak, 0, 0],
+            Self::S1000(m) => [peak(&m.hw.psg.buf[..m.hw.psg.buf_n]), 0, if m.hw.tape.motor && m.hw.tape.input { 30 * u16::from(m.hw.psg.click_vol) } else { 0 }, 0, 0],
+            Self::S1500(m) => [peak(&m.hw.psg.buf[..m.hw.psg.buf_n]), 0, if m.hw.tape.motor && m.hw.tape.input { 30 * u16::from(m.hw.psg.click_vol) } else { 0 }, 0, 0],
+            Self::X1(m) => [m.psg_peak, m.fm_peak, 0, 0, 0],
         }
     }
 
@@ -346,6 +347,14 @@ impl Machine {
             Self::S1000(m) => m.hw.fdd.as_deref()?.card.drive[d].data.as_deref(),
             Self::S1500(m) => m.hw.fdd.as_deref()?.drive[d].data.as_deref(),
             Self::X1(m) => m.hw.fdc.drive[d].image(),
+        }
+    }
+
+    /// 하드디스크 접근 횟수 (X1 turbo)
+    pub fn hd_used(&self) -> u32 {
+        match self {
+            Self::X1(m) => m.hd_used(),
+            _ => 0,
         }
     }
 

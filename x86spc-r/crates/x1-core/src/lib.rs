@@ -549,6 +549,27 @@ impl X1 {
         true
     }
 
+    pub fn eject_hd(&mut self, d: usize) {
+        let h = &mut self.hw.sasi;
+        (h.secs[d & 3], h.mem[d & 3], h.span[d & 3]) = (0, None, (0, 0));
+        h.free();
+    }
+
+    /// 마지막으로 가져간 뒤 쓴 바이트 범위 (처음, 길이)
+    pub fn hd_take_written(&mut self, d: usize) -> Option<(usize, usize)> {
+        let (a, b) = core::mem::take(&mut self.hw.sasi.span[d & 3]);
+        (a != b).then(|| (a as usize * 256, (b - a) as usize * 256))
+    }
+
+    pub fn hd_data(&self, d: usize) -> Option<&[u8]> {
+        self.hw.sasi.mem[d & 3].as_deref()
+    }
+
+    /// 하드디스크 섹터를 읽고 쓴 횟수 (늘었으면 접근 중)
+    pub fn hd_used(&self) -> u32 {
+        self.hw.sasi.used
+    }
+
     /// turbo: 파일에 바로 읽고 쓰는 하드디스크의 처리기 (한 번)
     pub fn set_hd_io(&mut self, io: &'static mut dyn HdIo) {
         self.hw.sasi.io = Some(io);

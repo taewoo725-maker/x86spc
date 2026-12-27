@@ -15,6 +15,9 @@ pub enum Action {
     Tape,
     /// 디스크 창
     Disk,
+    /// X1 turbo 하드디스크 넣기·빼기
+    HardDisk,
+    HardEject,
     PowerOff,
     /// PC 다시 시작
     Reboot,
@@ -142,6 +145,8 @@ pub(crate) fn items(m: MenuId) -> &'static [Item] {
         MenuId::File => &[
             A("카세트...", X::Tape),
             A("디스크...", X::Disk),
+            A("하드 디스크 넣기...", X::HardDisk),
+            A("하드 디스크 빼기", X::HardEject),
             Sep,
             A("상태 저장", X::StateSave),
             A("상태 불러오기", X::StateLoad),
@@ -845,7 +850,7 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         };
-        assert_eq!(labels(MenuId::File), ["카세트...", "디스크...", "상태 저장", "상태 불러오기", "SPC 리부팅", "PC 리부팅", "전원 끄기"]);
+        assert_eq!(labels(MenuId::File), ["카세트...", "디스크...", "하드 디스크 넣기...", "하드 디스크 빼기", "상태 저장", "상태 불러오기", "SPC 리부팅", "PC 리부팅", "전원 끄기"]);
         assert_eq!(labels(MenuId::Run), ["리셋", "일시정지"]);
         assert_eq!(labels(MenuId::Options), ["기종", "VDP-UNIT 꽂기", "음량", "믹서...", "조이스틱...", "키 편집...", "시스템 보기 (CPU)..."]);
         assert_eq!(labels(MenuId::Help), ["X86SPC 정보"]);
@@ -892,12 +897,12 @@ mod tests {
         assert_eq!((mb.bar, mb.depth, mb.sel[0]), (1, 0, 0));
         // 파일의 맨 위에서 ↑ → 마지막 줄(전원 끄기)
         run(&mut mb, &st, &[Left, Up, Enter, Up]);
-        assert_eq!(mb.sel[0], 10 - 1);
+        assert_eq!(mb.sel[0], 12 - 1);
     }
 
     #[test]
     fn disabled_rows_are_skipped() {
-        let dis = [Action::Disk];
+        let dis = [Action::Disk, Action::HardDisk, Action::HardEject];
         let st = MenuState {
             disabled: &dis,
             ..MenuState::default()

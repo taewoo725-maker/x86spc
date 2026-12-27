@@ -126,17 +126,22 @@ impl Fs {
 
     /// 같은 크기의 있는 파일을 덮어씀 (디스크 이미지 저장)
     pub fn overwrite(&mut self, t: &BspToken, st: Option<&mut io_boot::Storage>, path: &str, data: &[u8]) -> bool {
+        self.overwrite_at(t, st, path, 0, data)
+    }
+
+    /// 있는 파일의 `from` 바이트부터 덮어씀
+    pub fn overwrite_at(&mut self, t: &BspToken, st: Option<&mut io_boot::Storage>, path: &str, from: usize, data: &[u8]) -> bool {
         io_boot::allow_writes();
         let Some(st) = st else {
             let Some(v) = hal::uefi::file::boot_device_handle(t).and_then(|h| hal::uefi::sfs::Vol::open(t, h)) else { return false };
-            return v.write_at(path, 0, data).is_ok();
+            return v.write_at(path, from as u64, data).is_ok();
         };
         let mut pb = [0u8; io_svc::PATH_MAX];
         let Some(p) = svc_path(path, &mut pb) else { return false };
         let mut at = 0;
         while at < data.len() {
             let n = (data.len() - at).min(CH);
-            let Some(d) = self.call(st, |c, tag| c.write_at(tag, p, at as u64, &data[at..at + n]).is_ok()) else { return false };
+            let Some(d) = self.call(st, |c, tag| c.write_at(tag, p, (from + at) as u64, &data[at..at + n]).is_ok()) else { return false };
             if d.status == status::BUSY {
                 continue;
             }

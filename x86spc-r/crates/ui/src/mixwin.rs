@@ -16,11 +16,12 @@ pub enum Ch {
     Fm,
     Tape,
     Disk,
+    Hard,
 }
 
 impl Ch {
-    pub const N: usize = 4;
-    pub const ALL: [Ch; Ch::N] = [Ch::Psg, Ch::Fm, Ch::Tape, Ch::Disk];
+    pub const N: usize = 5;
+    pub const ALL: [Ch; Ch::N] = [Ch::Psg, Ch::Fm, Ch::Tape, Ch::Disk, Ch::Hard];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -28,6 +29,7 @@ impl Ch {
             Ch::Fm => "FM (YM2151)",
             Ch::Tape => "테이프 소리",
             Ch::Disk => "디스크 소리",
+            Ch::Hard => "하드 소리",
         }
     }
 
@@ -37,6 +39,7 @@ impl Ch {
             Ch::Fm => "FM",
             Ch::Tape => "TAPE",
             Ch::Disk => "DISK",
+            Ch::Hard => "HDD",
         }
     }
 }
@@ -230,7 +233,7 @@ impl MixerWin {
                     return MixEvent::Changed;
                 }
                 let Row::Ch(c) = row else { return MixEvent::None };
-                if matches!(c, Ch::Tape | Ch::Disk) {
+                if matches!(c, Ch::Tape | Ch::Disk | Ch::Hard) {
                     return MixEvent::None;
                 }
                 let p = &mut mx.pan[c as usize];
@@ -291,7 +294,7 @@ impl MixerWin {
                 Some(Ch::Psg) => c.icon(ix, iy, isz, &ICON_PSG, ic),
                 Some(Ch::Fm) => c.icon(ix, iy, isz, &ICON_FM, ic),
                 Some(Ch::Tape) => c.icon(ix, iy, isz, &ICON_TAPE, ic),
-                Some(Ch::Disk) => c.icon(ix, iy, isz, &ICON_DISK, ic),
+                Some(Ch::Disk) | Some(Ch::Hard) => c.icon(ix, iy, isz, &ICON_DISK, ic),
             }
             let lim = sw.saturating_sub(p(8));
             let nm = if f.width(Face::Semi, name, p(12)) > lim { short } else { name };
@@ -376,7 +379,7 @@ mod tests {
     #[test]
     fn ini_round_trip() {
         let mut a = Mixer::new();
-        a.vol = [40, 60, 0, 80];
+        a.vol = [40, 60, 0, 80, 0];
         a.mute[1] = true;
         a.pan[0] = -30;
         a.spk = 2;

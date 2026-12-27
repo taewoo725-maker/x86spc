@@ -10,6 +10,9 @@ use crate::usbfs::Fs;
 const TAPE_CAP: usize = 4 << 20;
 const DISK_CAP: usize = 2 << 20;
 const ZIP_CAP: usize = 8 << 20;
+/// 하드디스크 이미지 최대 크기 (처음 넣을 때 잡음)
+const HD_CAP: usize = 64 << 20;
+const HD_HOME: &str = "Storage Device\\HARDDISK";
 /// 기본 폴더 (마지막에 고른 폴더가 없을 때)
 const TAPE_HOME: &str = "Storage Device\\CAS";
 const DISK_HOME: &str = "Storage Device\\DISK";
@@ -23,6 +26,8 @@ const SAVE_AFTER: u32 = 120;
 pub enum Kind {
     Tape,
     Disk(usize),
+    /// X1 turbo 의 하드디스크
+    Hard,
 }
 
 impl Kind {
@@ -30,6 +35,7 @@ impl Kind {
         let ext: &[&str] = match self {
             Self::Tape => &[".cas", ".tap", ".zip"],
             Self::Disk(_) => &[".dsk", ".d88", ".2d", ".zip"],
+            Self::Hard => &[".hdd", ".hdf", ".img", ".vhd", ".dat"],
         };
         ext.iter().any(|e| ends_with(name, e))
     }
@@ -80,6 +86,13 @@ struct Item {
 }
 
 pub struct Media {
+    /// 하드디스크 이미지 영역 (처음 넣을 때 잡아 계속 씀)
+    hd: Option<&'static mut [u8]>,
+    /// 들어 있는 하드디스크 파일 (빈 것 = 없음)
+    hd_path: Path,
+    /// 저장 안 한 범위 (처음, 끝) 바이트, 마지막 쓰기 뒤 지난 프레임
+    hd_span: (usize, usize),
+    hd_quiet: u32,
     tape: &'static mut [u8],
     tape_len: usize,
     tape_name: Path,
@@ -103,6 +116,8 @@ pub struct Media {
     /// 테이프·디스크를 마지막에 고른 폴더 (설정에 저장)
     pub tape_dir: crate::settings::Text,
     pub disk_dir: crate::settings::Text,
+    /// 마지막에 넣은 하드디스크 파일 (설정에 저장, turbo 를 켤 때 다시 넣음. 빼면 비움)
+    pub hd_dir: crate::settings::Text,
     items: [Item; MAX_ENTRIES],
     order: [u16; MAX_ENTRIES],
     n: usize,
@@ -122,6 +137,7 @@ impl Media {
             core::ptr::addr_of_mut!((*p).disk).write([a, b]);
             core::ptr::addr_of_mut!((*p).names).write(names);
             core::ptr::addr_of_mut!((*p).zip).write(zip);
+            core::ptr::addr_of_mut!((*p).hd).write(None);
             Some(&mut *p)
         }
     }
@@ -249,6 +265,64 @@ impl Media {
         ok
     }
 
+    /// X1 turbo 에 하드디스크 0 을 넣음. 이미지는 통째로 메모리에 읽고, 쓴 부분만 파일에 되씀
+    pub fn insert_hd(&mut self, t: &BspToken, fs: &mut Fs, mut st: Option<&mut io_boot::Storage>, m: &mut Machine, path: &str) -> bool {
+        let Some(p) = Path::join("", path) else { return false };
+        let Machine::X1(x) = m else { return false };
+        if x.model() != x1_core::Model::X1Turbo {
+            return false;
+        }
+        self.save_hd(t, fs, st.as_deref_mut(), m);
+        self.eject_hd(t, fs, st.as_deref_mut(), m);
+        if self.hd.is_none() {
+            self.hd = hal::uefi::alloc_pages(t, HD_CAP, false);
+        }
+        let Some(buf) = self.hd.as_deref_mut() else { return false };
+        let Some(n) = fs.read(t, st, p.as_str(), buf) else {
+            serial(format_args!("hard disk: cannot read {}", p.name()));
+            return false;
+        };
+        // SAFETY: 영역은 끝까지 살고, 덮어쓰기 전에는 늘 하드를 뺀다(`eject_hd`)
+        let image: &'static mut [u8] = unsafe { core::slice::from_raw_parts_mut(buf.as_mut_ptr(), n) };
+        let Machine::X1(x) = m else { return false };
+        let ok = x.insert_hd(0, image);
+        if ok {
+            self.hd_path = p;
+            serial(format_args!("hard disk: {} ({n} bytes)", p.name()));
+        }
+        ok
+    }
+
+    pub fn eject_hd(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, m: &mut Machine) {
+        self.save_hd(t, fs, st, m);
+        if let Machine::X1(x) = m {
+            x.eject_hd(0);
+        }
+        self.hd_path = Path::EMPTY;
+    }
+
+    fn take_hd_written(&mut self, m: &mut Machine) {
+        let Machine::X1(x) = m else { return };
+        if let Some((at, len)) = x.hd_take_written(0) {
+            let (a, b) = self.hd_span;
+            self.hd_span = if a == b { (at, at + len) } else { (a.min(at), b.max(at + len)) };
+            self.hd_quiet = 0;
+        }
+    }
+
+    fn save_hd(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, m: &mut Machine) {
+        self.take_hd_written(m);
+        let (a, b) = core::mem::take(&mut self.hd_span);
+        let Machine::X1(x) = m else { return };
+        if a == b || self.hd_path.n == 0 {
+            return;
+        }
+        if let Some(data) = x.hd_data(0).and_then(|d| d.get(a..b)) {
+            let ok = fs.overwrite_at(t, st, self.hd_path.as_str(), a, data);
+            serial(format_args!("hard disk save {}: {} bytes at {a}", if ok { "ok" } else { "FAILED" }, data.len()));
+        }
+    }
+
     /// zip 안의 다음 디스크
     pub fn next_disk(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, m: &mut Machine, d: usize) {
         let (at, total) = self.disk_set[d];
@@ -333,6 +407,13 @@ impl Media {
 
     /// 프레임마다: 쓰기가 멎고 모터가 꺼진 뒤 2 초 지나면 저장
     pub fn save_tick(&mut self, t: &BspToken, fs: &mut Fs, mut st: Option<&mut io_boot::Storage>, m: &mut Machine) {
+        self.take_hd_written(m);
+        if self.hd_span.0 != self.hd_span.1 {
+            self.hd_quiet += 1;
+            if self.hd_quiet >= SAVE_AFTER {
+                self.save_hd(t, fs, st.as_deref_mut(), m);
+            }
+        }
         for d in 0..2 {
             if m.disk_take_dirty(d) {
                 self.pending[d] = true;
@@ -353,6 +434,7 @@ impl Media {
         for d in 0..2 {
             self.save(t, fs, st.as_deref_mut(), m, d);
         }
+        self.save_hd(t, fs, st, m);
     }
 
     pub fn menu_state<'a>(&'a self, m: &Machine, paused: bool, volume: u8) -> ui::MenuState<'a> {
@@ -367,11 +449,13 @@ impl Media {
         st.disk_busy = [m.disk_motor(); 2];
         st.shortcuts = &[(ui::Action::StateSave, "F8"), (ui::Action::StateLoad, "F9"), (ui::Action::Reset, "F11"), (ui::Action::PowerOff, "F12")];
         st.disabled = match (m.kind(), m.has_disk_unit()) {
-            (Sys::Spc1000, true) => &[],
-            (Sys::Spc1000, false) => &[ui::Action::Disk],
+            (Sys::Spc1000, true) => &[ui::Action::HardDisk, ui::Action::HardEject],
+            (Sys::Spc1000, false) => &[ui::Action::Disk, ui::Action::HardDisk, ui::Action::HardEject],
             // VDP-UNIT 과 키 편집은 SPC-1000 만
-            (_, true) => &[ui::Action::VdpUnit, ui::Action::KeyEdit],
-            (_, false) => &[ui::Action::VdpUnit, ui::Action::KeyEdit, ui::Action::Disk],
+            (Sys::X1Turbo, _) if self.hd_path.n > 0 => &[ui::Action::VdpUnit, ui::Action::KeyEdit],
+            (Sys::X1Turbo, _) => &[ui::Action::VdpUnit, ui::Action::KeyEdit, ui::Action::HardEject],
+            (_, true) => &[ui::Action::VdpUnit, ui::Action::KeyEdit, ui::Action::HardDisk, ui::Action::HardEject],
+            (_, false) => &[ui::Action::VdpUnit, ui::Action::KeyEdit, ui::Action::Disk, ui::Action::HardDisk, ui::Action::HardEject],
         };
         st.machine = m.kind().name();
         st.machine_at = m.kind().index() as u8;
@@ -385,6 +469,7 @@ impl Media {
         let (last, home) = match kind {
             Kind::Tape => (self.tape_dir, TAPE_HOME),
             Kind::Disk(_) => (self.disk_dir, DISK_HOME),
+            Kind::Hard => (crate::settings::Text::EMPTY, HD_HOME),
         };
         // 마지막 폴더 → 기본 폴더 → 루트
         for dir in [last.as_str(), home] {
@@ -453,6 +538,7 @@ impl Media {
                 match kind {
                     Kind::Tape => self.tape_dir = dir,
                     Kind::Disk(_) => self.disk_dir = dir,
+                    Kind::Hard => {}
                 }
                 if let Some(p) = child(self, i) {
                     match kind {
@@ -461,6 +547,11 @@ impl Media {
                         }
                         Kind::Disk(d) => {
                             self.insert_disk(t, fs, st, m, d, p.as_str(), 0);
+                        }
+                        Kind::Hard => {
+                            if self.insert_hd(t, fs, st, m, p.as_str()) {
+                                self.hd_dir = crate::settings::Text::from_str(p.as_str());
+                            }
                         }
                     }
                 }
@@ -490,6 +581,7 @@ fn view<'a>(entries: &'a [ui::Entry<'a>], order: &'a [u16], path: &'a str, kind:
             Kind::Tape => "테이프 넣기",
             Kind::Disk(0) => "디스크 A 넣기",
             Kind::Disk(_) => "디스크 B 넣기",
+            Kind::Hard => "하드 디스크 넣기",
         },
         path: if path.is_empty() { "\\" } else { path },
         entries,

@@ -457,6 +457,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
     }
     media.tape_dir = set.tape_dir;
     media.disk_dir = set.disk_dir;
+    media.hd_dir = set.hd;
     media.tape_recent = set.tape_recent;
     media.disk_recent = set.disk_recent;
     if !set.vdp_unit
@@ -486,6 +487,11 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
     let m = &mut current;
     // 시작 때 넣어 두는 것
     media.load_default(t, &mut fs, host.storage(), m);
+    if m.kind() == machine::Kind::X1Turbo && !media.hd_dir.as_str().is_empty() {
+        let p = media.hd_dir;
+        media.insert_hd(t, &mut fs, host.storage(), m, p.as_str());
+    }
+    let mut hd_seen = 0u32;
     let Some(mut screen) = Screen::new(t) else { return audio };
     let (Some(fb), Some(prev)) = (hal::uefi::alloc_u32(t, machine::FB_MAX, false), hal::uefi::alloc_u32(t, machine::FB_MAX, false)) else { return audio };
     {
@@ -676,6 +682,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                                     }
                                     window = Window::Tape;
                                 }
+                                Kind::Hard => window = Window::None,
                                 Kind::Disk(d) => {
                                     disk_win = media.disk_window(m);
                                     disk_win.focus(d as u8, media.disk_sig(d) != before);
@@ -726,10 +733,15 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                             media.eject_disk(t, &mut fs, host.storage(), m, 0);
                             media.eject_disk(t, &mut fs, host.storage(), m, 1);
                             media.eject_tape(m);
+                            media.eject_hd(t, &mut fs, host.storage(), m);
                             let old = core::mem::replace(m, next);
                             let at = old.kind().index();
                             slots[at] = Some(old);
                             m.reset();
+                            if kind == machine::Kind::X1Turbo && !media.hd_dir.as_str().is_empty() {
+                                let p = media.hd_dir;
+                                media.insert_hd(t, &mut fs, host.storage(), m, p.as_str());
+                            }
                             host.keymap().other = kind != machine::Kind::Spc1000;
                             let (w, h) = m.size();
                             screen.source(w, h);
@@ -799,6 +811,17 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                         tape_win = ui::TapeWin::new(&media.tape_state(m));
                         window = Window::Tape;
                     }
+                }
+                ui::Action::HardDisk => {
+                    if f.ui.is_some() {
+                        media.open_folder(t, &mut fs, host.storage(), Kind::Hard);
+                        picker.reset();
+                        window = Window::Pick(Kind::Hard);
+                    }
+                }
+                ui::Action::HardEject => {
+                    media.eject_hd(t, &mut fs, host.storage(), m);
+                    media.hd_dir = settings::Text::EMPTY;
                 }
                 ui::Action::Disk => {
                     if f.ui.is_some() {
@@ -903,6 +926,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             }
             set.tape_dir = media.tape_dir;
             set.disk_dir = media.disk_dir;
+            set.hd = media.hd_dir;
             set.tape_recent = media.tape_recent;
             set.disk_recent = media.disk_recent;
             let n = set.write(host.keymap(), ini_buf);
@@ -935,9 +959,20 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             if tock {
                 sound.disk_tick(disk_vol);
             }
+            // 하드디스크를 읽고 쓴 화면에서도 톡
+            let used = m.hd_used();
+            let hard_vol = set.mixer.ch_vol(ui::Ch::Hard);
+            let hard = hard_vol != 0 && used != hd_seen && since % 3 == 0;
+            if hard {
+                sound.disk_tick(hard_vol);
+                hd_seen = used;
+            }
             let peak = sound.push(m.audio(), master, (&mut spk, set.mixer.spk));
             if window == Window::Mixer {
                 let mut levels = m.levels();
+                if hard {
+                    levels[ui::Ch::Hard as usize] = 40 * u16::from(hard_vol);
+                }
                 if tock {
                     levels[ui::Ch::Disk as usize] = 40 * u16::from(disk_vol);
                 }
