@@ -47,6 +47,8 @@ mod app {
 
     const STACK: usize = 8 << 20;
     pub(crate) static POOL: rt_sched::Pool = rt_sched::Pool::new();
+    /// 메뉴에서 "PC 리부팅"을 골랐으면 참 (끝낼 때 끄지 않고 다시 시작)
+    pub(crate) static REBOOT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
     /// PC 의 코어 수 (시스템 보기)
     pub(crate) static CPUS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
@@ -94,6 +96,9 @@ mod app {
         let boot = unsafe { &mut *arg.cast::<Boot>() };
         main_loop(&boot.t, boot.tsc_hz);
         titleboot::stop(&boot.t); // 보통은 이미 끝나 있어 아무것도 안 함
+        if REBOOT.load(core::sync::atomic::Ordering::Relaxed) {
+            hal::uefi::reset_cold(&boot.t);
+        }
         hal::uefi::power_off(&boot.t);
         loop {
             core::hint::spin_loop();

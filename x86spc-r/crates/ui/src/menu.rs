@@ -16,6 +16,8 @@ pub enum Action {
     /// 디스크 창
     Disk,
     PowerOff,
+    /// PC 다시 시작
+    Reboot,
     Reset,
     Pause,
     VdpUnit,
@@ -140,6 +142,9 @@ pub(crate) fn items(m: MenuId) -> &'static [Item] {
             A("상태 저장", X::StateSave),
             A("상태 불러오기", X::StateLoad),
             Sep,
+            A("SPC 리부팅", X::Reset),
+            Sep,
+            A("PC 리부팅", X::Reboot),
             A("전원 끄기", X::PowerOff),
         ],
         MenuId::Run => &[A("리셋", X::Reset), A("일시정지", X::Pause)],
@@ -834,7 +839,7 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         };
-        assert_eq!(labels(MenuId::File), ["카세트...", "디스크...", "상태 저장", "상태 불러오기", "전원 끄기"]);
+        assert_eq!(labels(MenuId::File), ["카세트...", "디스크...", "상태 저장", "상태 불러오기", "SPC 리부팅", "PC 리부팅", "전원 끄기"]);
         assert_eq!(labels(MenuId::Run), ["리셋", "일시정지"]);
         assert_eq!(labels(MenuId::Options), ["기종", "VDP-UNIT 꽂기", "음량", "키 편집...", "시스템 보기 (CPU)..."]);
         assert_eq!(labels(MenuId::Help), ["X86SPC 정보"]);
@@ -881,7 +886,7 @@ mod tests {
         assert_eq!((mb.bar, mb.depth, mb.sel[0]), (1, 0, 0));
         // 파일의 맨 위에서 ↑ → 마지막 줄(전원 끄기)
         run(&mut mb, &st, &[Left, Up, Enter, Up]);
-        assert_eq!(mb.sel[0], 7 - 1);
+        assert_eq!(mb.sel[0], 10 - 1);
     }
 
     #[test]
@@ -901,7 +906,7 @@ mod tests {
         let st = MenuState::default();
         let mut mb = MenuBar::new();
         mb.show(&st);
-        run(&mut mb, &st, &[Down, Down, Enter, Down, Enter, Down, Down]);
+        run(&mut mb, &st, &[Down, Down, Enter, Down, Down, Enter, Down, Down]);
         mb.close();
         mb.show(&st);
         assert_eq!((mb.bar, mb.depth, mb.dropped), (2, 1, true));

@@ -594,6 +594,10 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             }
             match a {
                 ui::Action::PowerOff => quit = true,
+                ui::Action::Reboot => {
+                    crate::app::REBOOT.store(true, core::sync::atomic::Ordering::Relaxed);
+                    quit = true;
+                }
                 ui::Action::Reset => {
                     m.reset();
                     paused = false;

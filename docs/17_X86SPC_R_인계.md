@@ -88,6 +88,9 @@ cargo build --release -p app --target x86_64-unknown-uefi
 cargo test
 ```
 ```powershell
+cargo test -p ui -p unzip
+```
+```powershell
 Copy-Item target\x86_64-unknown-uefi\release\x86spc.efi usb\EFI\BOOT\BOOTX64.EFI
 ```
 QEMU 두루 시험 (WSL, `x86spc-r` 에서. 수십 분 걸린다. 이름 일부를 뒤에 붙이면 그것만):
@@ -179,6 +182,10 @@ C 판 소스 `x86spc1000\`, `x86spc\`, 옛 판 폴더들은 H: 와 D: 모두 **`
 - 상태 저장은 기종마다 따로(`States\SPC1500.STA` 등). VDP-UNIT·키 편집은 SPC-1000 만. X1 은 D88 만 읽어서 원시 `.dsk/.2d` 는 바꿔 넣고 쓰기 보호
 - QEMU 확인: 네 기종 켜기·전환·상태 저장, SPC-1500 디스크(CP/M `dir`)·BASIC·테이프 `load`(Lode Runner), X1 테이프 읽기
 - **확인 안 됨:** X1 디스크 부팅(앱에서), X1 turbo 의 게임, 실기
+
+**⑨ 파일 메뉴의 리부팅**
+- `SPC 리부팅`(화면 속 기계만 처음부터, `F11` 과 같음) / 줄 / `PC 리부팅`(디스크를 저장하고 PC 를 다시 시작) / `전원 끄기`. QEMU 에서 PC 리부팅 확인
+- `cargo test` 만 하면 `ui`·`unzip` 시험은 안 돈다. `cargo test -p ui -p unzip` 도 돌릴 것 (⑧ 커밋에는 메뉴 시험 2개가 깨진 채 올라갔고 ⑨ 에서 고침)
 
 ### 2026-12-26 (집) — Rust 판 시작
 - 0단계: X86MSX 1.0.2 의 플랫폼 층·드라이버를 복사(네트워크·MIDI 뺌), 기획안 `docs\14`
