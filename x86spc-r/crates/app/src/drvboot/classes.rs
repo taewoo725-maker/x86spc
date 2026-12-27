@@ -291,7 +291,6 @@ fn touch_notify(i: usize) {
 }
 
 /// `init_i2c` 앞뒤 (메인 코어, 부팅). 끝날 때: 감시 타이머를 풀고 "시도 중" 표시를 지운다 (붙여 보지 않았으면 아무 일도 없음).
-#[allow(dead_code)] // I2C 터치패드를 읽는 고리에서 부름 (다음 단계)
 pub fn touch_try(begin: bool) {
     if begin || TOUCH_BLOCKS.tried().is_none() {
         return; // 표시·감시는 후보가 정해질 때 `touch_notify` 가 건다
@@ -302,7 +301,6 @@ pub fn touch_try(begin: bool) {
 
 /// `init_i2c` 가 끝난 뒤: 블록이 읽고 있나 (`p.blk == 1`) — 그러면 보고가 하나라도 오면 "됨" 으로 기억한다.
 /// 이름이 맞아 붙여 봤는데 못 켰으면(`blk` < 0, 맞는 블록 없음 -100 은 제외) 그 파일을 이 PC 에서 안 되는 것으로 기억한다 (같은 부팅은 붙박이가 이어받음).
-#[allow(dead_code)] // I2C 터치패드를 읽는 고리에서 부름 (다음 단계)
 pub fn touch_used(blk: i32) {
     TOUCH_USED.store(blk == 1, Ordering::Release);
     if blk < 0 && blk != drvmgr::touch::NO_BLOCK && TOUCH_BLOCKS.tried().is_some() {

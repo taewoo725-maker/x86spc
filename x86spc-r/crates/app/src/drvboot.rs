@@ -15,7 +15,7 @@ const MAX_PRESENT: usize = 16;
 mod blocks;
 mod classes;
 pub use blocks::tick;
-pub use classes::{board_tick, boot_blocks, sound_result, touch_tick, usb_sound_boot_done, usb_sound_tick};
+pub use classes::{board_tick, boot_blocks, sound_result, touch_tick, touch_try, touch_used, usb_sound_boot_done, usb_sound_tick};
 
 /// 블록 폴더 안 파일 읽기 (부팅 USB — 펌웨어 길 또는 넘겨받은 길)
 struct Reader<'a> {

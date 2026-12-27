@@ -313,8 +313,8 @@ pub struct Polled {
     pub pad_mask: u8,
     /// 지금 눌려 있는 PC 키 (세트 1, 확장은 0x80)
     pub held: [bool; 256],
-    /// 마우스 [USB, PS/2]: 연결돼 있으면 이번 프레임의 (dx, dy, 휠, 단추)
-    pub mouse: [Option<(i32, i32, i32, u8)>; 2],
+    /// 마우스 [USB, PS/2, I2C 터치패드]: 연결돼 있으면 이번 프레임의 (dx, dy, 휠, 단추)
+    pub mouse: [Option<(i32, i32, i32, u8)>; 3],
 }
 
 /// 바깥(앱)이 주는 입력과 저장 장치
@@ -475,8 +475,8 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
     let mut mixer_win = ui::MixerWin::new(|_| true);
     // 지난 프레임에 눌려 있던 키 (키 잡기), 연결된 패드
     let (mut held_before, mut mask_before) = ([false; 256], 0u8);
-    // 마우스 [USB, PS/2] 가 연결돼 있었나, 스피커 보정 필터, 믹서에 적을 저장 결과
-    let (mut mice_before, mut spk, mut mix_note) = ([false; 2], ui::spkfx::SpkFx::default(), "");
+    // 마우스 [USB, PS/2, I2C] 가 연결돼 있었나, 스피커 보정 필터, 믹서에 적을 저장 결과
+    let (mut mice_before, mut spk, mut mix_note) = ([false; 3], ui::spkfx::SpkFx::default(), "");
     let mut about = ui::About::new();
     let mut tape_win = ui::TapeWin::new(&ui::TapeState::default());
     let mut disk_win = ui::DiskWin::new(&[]);
@@ -523,7 +523,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
         }
         // 마우스 장치를 목록에 넣고 뺌, 이동량 모음
         use ui::mousein::DevKind;
-        for (i, kind) in [DevKind::UsbOwn, DevKind::Ps2].into_iter().enumerate() {
+        for (i, kind) in [DevKind::UsbOwn, DevKind::Ps2, DevKind::I2c].into_iter().enumerate() {
             let here = input.mouse[i].is_some();
             if here != mice_before[i] {
                 mice_before[i] = here;
