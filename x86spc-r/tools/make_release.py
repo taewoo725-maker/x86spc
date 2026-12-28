@@ -10,7 +10,15 @@ import datetime, glob, hashlib, io, os, shutil, struct, subprocess, sys, tempfil
 V = sys.argv[1]
 
 # 읽어주세요.txt 의 "이번 판에서 달라진 것" — 새 판마다 맨 위에 더한다
-CHANGES = """1.1.0 (2026-12-28)
+CHANGES = """1.2.0 (2026-12-28)
+  - X1 turbo 하드 디스크 (파일 메뉴, Storage Device\\HARDDISK), 본체 스위치 (하드 자동 부팅 DIP 등), X1 앞면 단추.
+  - 테이프 SAVE 를 파일로 남김. WAV 테이프, 7z·lzh 읽기.
+  - 속도 1/2/4/최대, 테이프·디스크 빠르게 읽기 (처음 값은 끔).
+  - 화면 저장 (PrtSc), 소리 저장 (왼쪽 Shift+F7), 모니터 색, 스캔라인, 화면 비율.
+  - 상태 저장 여러 칸, 도움말 창, 모든 기종의 키 편집.
+  - 디스크·하드 디스크 접근 소리와 믹서 띠. 마우스·터치패드 설정은 뺌 (조이스틱 창만).
+  - X1 turbo 패드→키의 처음 값이 "끔" (방향키를 쓰려면 본체 스위치에서 고름).
+1.1.0 (2026-12-28)
   - SPC-1500, Sharp X1, X1 turbo 를 더함 (메뉴 > 옵션 > 기종).
   - X86MSX 식 카세트 창·디스크 창, zip 안의 테이프·디스크 읽기.
   - 시스템 보기 (CPU·메모리·디스크), 열 막기 (Intel: 뜨거우면 CPU 속도를 낮춤).
@@ -71,6 +79,7 @@ GUIDE = f"""X86SPC R{V} (Rust 판) - {DAY[:4]}-{DAY[4:6]}-{DAY[6:]}
 키
   SPC-1000 첫 화면 B = BASIC      F10 메뉴      F8 / F9 상태 저장 / 불러오기
   F11 SPC 리부팅                  F12 전원 끄기
+  PrtSc 화면 저장 (Screenshots)    왼쪽 Shift+F7 소리 저장 (Audio)
   SPC-1500 첫 화면 F 디스크, R BASIC, C 카세트      X1 은 F 뒤에 드라이브 번호 0
 
 테이프(.cas .tap)와 디스크(.dsk .d88 .2d), 그것이 든 .zip 을 메뉴 > 파일에서 고릅니다.
@@ -103,7 +112,7 @@ for need in ("DRV/", "fonts/"):
 usb["읽어주세요.txt"] = text(GUIDE)
 usb["x86spc.ini.예시"] = INI.replace("\n", "\r\n").encode()
 MACHINES = ["SPC-1000", "SPC-1500", "X1", "X1turbo"]
-DIRS = [*("Machines/" + m for m in MACHINES), "Storage Device/CAS", "Storage Device/DISK", "States", "Screenshots", "Audio"]
+DIRS = [*("Machines/" + m for m in MACHINES), "Storage Device/CAS", "Storage Device/DISK", "Storage Device/HARDDISK", "Storage Device/ROMS", "States", "Screenshots", "Audio"]
 full = {**usb, **LICENSES}
 
 def zip_tree(path, files):
