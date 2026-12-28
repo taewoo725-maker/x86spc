@@ -67,16 +67,16 @@ fn parse(name: &str) -> Option<Slot> {
     (num > 0).then(|| Slot { kind: Kind::from_index(kind), num })
 }
 
-/// 새 자리 (가장 큰 번호 다음). 번호를 다 썼으면 `None`
+/// 새 자리 (가장 큰 번호 다음). 폴더를 못 읽었거나 번호를 다 썼으면 `None`
 pub fn next(t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, kind: Kind) -> Option<Slot> {
     let mut top = 0;
-    // 폴더가 없으면(처음) 1 번
-    fs.list(t, st, DIR, &mut |name, dir, _| {
+    // 폴더가 없으면(처음) 만들고 1 번. 못 읽은 채 1 번을 쓰면 있는 것을 덮음
+    let listed = fs.list_or_make(t, st, DIR, &mut |name, dir, _| {
         if let Some(s) = parse(name).filter(|_| !dir) {
             top = top.max(s.num);
         }
     });
-    (top < MAX_NUM).then(|| Slot { kind, num: top + 1 })
+    (listed && top < MAX_NUM).then(|| Slot { kind, num: top + 1 })
 }
 
 pub enum Event {

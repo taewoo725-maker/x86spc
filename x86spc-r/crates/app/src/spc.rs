@@ -1,6 +1,8 @@
 //! SPC-1000 실행: 프레임 고리(입력 → 기계 → 화면 → 소리 → 시간 맞춤)와 F10 메뉴·파일 고르기.
 
 
+use core::sync::atomic::{AtomicU64, Ordering};
+
 use chips::mc6847::{self, Font};
 use chips::tms9918::Tms9918;
 use hal::BspToken;
@@ -382,6 +384,12 @@ enum Window {
     Notice(&'static str),
 }
 
+static WATCH_HZ: AtomicU64 = AtomicU64::new(0);
+
+extern "efiapi" fn on_watch(_: *mut core::ffi::c_void, _: *mut core::ffi::c_void) {
+    hal::hda::hda_watch(WATCH_HZ.load(Ordering::Relaxed));
+}
+
 const LOG_PATH: &str = "X86SPC.LOG";
 const STATE_CAP: usize = 4 << 20;
 
@@ -398,24 +406,29 @@ fn load_state(t: &BspToken, fs: &mut Fs, host: &mut dyn Host, m: &mut Machine, c
     apply_state(m, card, &buf[..n])
 }
 
+/// VDP-UNIT 을 꽂거나 뺌 (뺀 카드는 `card` 에)
+fn set_vdp(spc: &mut Spc1000, card: &mut Option<&'static mut Tms9918>, on: bool) {
+    if on {
+        if let Some(v) = card.take() {
+            spc.attach_vdp(v);
+        }
+    } else if let Some(v) = spc.hw.vdp.take() {
+        *card = Some(v);
+    }
+}
+
 fn apply_state(m: &mut Machine, card: &mut Option<&'static mut Tms9918>, data: &[u8]) -> Option<&'static str> {
     // VDP-UNIT 은 저장할 때와 같이 맞춤
+    let had_vdp = matches!(m, Machine::S1000(spc) if spc.hw.vdp.is_some());
     if let Machine::S1000(spc) = m {
-        match Spc1000::state_has_vdp(data) {
-            Some(true) => {
-                if let Some(v) = card.take() {
-                    spc.attach_vdp(v);
-                }
-            }
-            Some(false) => {
-                if let Some(v) = spc.hw.vdp.take() {
-                    *card = Some(v);
-                }
-            }
-            None => return Some("# 상태 불러오기\n이 판에서 쓸 수 없는 상태 파일입니다."),
-        }
+        let Some(on) = Spc1000::state_has_vdp(data) else { return Some("# 상태 불러오기\n이 판에서 쓸 수 없는 상태 파일입니다.") };
+        set_vdp(spc, card, on);
     }
     let ok = m.load_state(data);
+    // 못 불러왔으면 VDP-UNIT 을 있던 대로
+    if !ok && let Machine::S1000(spc) = m {
+        set_vdp(spc, card, had_vdp);
+    }
     bootlog::serial(format_args!("state load {}", if ok { "ok" } else { "FAILED" }));
     (!ok).then_some("# 상태 불러오기\n상태 파일이 지금 장치 구성과 맞지 않습니다.")
 }
@@ -441,7 +454,39 @@ fn load_slot(t: &BspToken, fs: &mut Fs, host: &mut dyn Host, m: &mut Machine, me
     let (data, tail) = media::split_tail(&buf[..n]);
     // 테이프 위치를 되살리려면 매체가 먼저 들어 있어야 함
     let media_ok = tail.is_none_or(|x| media.restore_tail(t, fs, host.storage(), m, x));
-    apply_state(m, card, data).or((!media_ok).then_some("# 상태 불러오기\n상태는 불러왔지만 저장할 때의 테이프·디스크를 넣지 못했습니다."))
+    let refused = apply_state(m, card, data);
+    if refused.is_none() {
+        m.read_board(&mut media.board);
+    }
+    refused.or((!media_ok).then_some("# 상태 불러오기\n상태는 불러왔지만 저장할 때의 테이프·디스크를 넣지 못했습니다."))
+}
+
+/// 지금 값을 설정에 모아 바뀌었으면 저장. 저장에 실패하면 거짓 (`old` 를 그대로 두어 다음에 다시)
+#[allow(clippy::too_many_arguments)]
+fn save_settings(t: &BspToken, fs: &mut Fs, host: &mut dyn Host, m: &Machine, media: &Media, volume: u8, set: &mut Settings, buf: &mut [u8], old: &mut [u8], old_len: &mut usize) -> bool {
+    set.volume = volume;
+    if let Machine::S1000(spc) = m {
+        set.vdp_unit = spc.hw.vdp.is_some();
+    }
+    set.tape_dir = media.tape_dir;
+    set.disk_dir = media.disk_dir;
+    set.hd = media.hd_dir;
+    set.cart = media.cart_dir;
+    set.board = media.board;
+    set.tape_recent = media.tape_recent;
+    set.disk_recent = media.disk_recent;
+    set.video = media.video;
+    let n = set.write(host.keymap(), buf);
+    if buf[..n] == old[..*old_len] {
+        return true;
+    }
+    let ok = fs.save(t, host.storage(), settings::PATH, &buf[..n]);
+    bootlog::serial(format_args!("settings save {}", if ok { "ok" } else { "FAILED" }));
+    if ok {
+        old[..n].copy_from_slice(&buf[..n]);
+        *old_len = n;
+    }
+    ok
 }
 
 fn menu_state<'a>(media: &'a Media, m: &Machine, mask: u8, paused: bool, volume: u8, set: &Settings) -> ui::MenuState<'a> {
@@ -509,6 +554,8 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
     // 목록에서 고른 상태 (기종을 바꾼 뒤에 불러옴)
     let mut pending: Option<Slot> = None;
     let mut ini_old_len = set.write(host.keymap(), ini_old);
+    // 설정 저장에 실패한 뒤 다시 하기까지 남은 프레임
+    let mut ini_wait = 0u32;
     // 고른 기종. 만든 것은 다시 고를 때 쓰려고 둠
     let mut slots: [Option<Machine>; 4] = [None, None, None, None];
     let mut current = Machine::S1000(spc);
@@ -582,6 +629,9 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
     fs.save(t, host.storage(), LOG_PATH, bootlog::text());
     #[cfg(feature = "diag")] // [DIAG]
     crate::diag::running(t); // [DIAG]
+    // 메인 고리가 멈추면(느린 USB 쓰기 따위) 펌웨어 타이머가 소리 링을 비워 되풀이 소리를 막음
+    WATCH_HZ.store(tsc_hz, Ordering::Relaxed);
+    let watch = hal::uefi::timer_start_stoppable(t, 100, on_watch);
     while !quit {
         let input = host.poll(t);
         #[cfg(feature = "diag")] // [DIAG]
@@ -707,7 +757,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                     }
                     Window::Mixer => {
                         set.mixer.master = volume;
-                        mix_note = "바꾼 값은 바로 쓰임 - 다음 부팅에도 쓰려면 '설정 저장'";
+                        mix_note = "바꾼 값은 바로 쓰이고, 메뉴를 닫으면 저장됩니다";
                         match mixer_win.key(k, &mut set.mixer) {
                             ui::MixEvent::Changed => volume = set.mixer.master,
                             ui::MixEvent::Save => {
@@ -812,17 +862,18 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                     let kind = machine::Kind::from_index(usize::from(i));
                     if kind != m.kind() {
                         if let Some(next) = slots[kind.index()].take().or_else(|| Machine::create(t, kind, &f.roms)) {
-                            // 넣은 것은 저장하고 모두 뺌
-                            media.eject_disk(t, &mut fs, host.storage(), m, 0);
-                            media.eject_disk(t, &mut fs, host.storage(), m, 1);
-                            media.save_tape(t, &mut fs, host.storage(), m);
-                            media.eject_tape(m);
-                            media.eject_hd(t, &mut fs, host.storage(), m);
-                            media.detach_cart(m);
+                            // 넣은 것은 저장하고 모두 뺌. 못 썼으면 이번에는 바꾸지 않음
+                            if !media.eject_all(t, &mut fs, host.storage(), m) {
+                                slots[kind.index()] = Some(next);
+                                pending = None;
+                                continue;
+                            }
                             clock_in = 0;
                             let old = core::mem::replace(m, next);
                             let at = old.kind().index();
                             slots[at] = Some(old);
+                            // 스위치를 먼저 맞추고 켬 (불러온 상태가 다음 프레임에 리셋되지 않게)
+                            m.apply_board(&media.board);
                             m.reset();
                             if kind == machine::Kind::X1Turbo && !media.hd_dir.as_str().is_empty() {
                                 let p = media.hd_dir;
@@ -945,7 +996,7 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                     if f.ui.is_some() {
                         mixer_win = ui::MixerWin::new(|c| m.has_channel(c));
                         set.mixer.master = volume;
-                        mix_note = "바꾼 값은 바로 쓰임 - 다음 부팅에도 쓰려면 '설정 저장'";
+                        mix_note = "바꾼 값은 바로 쓰이고, 메뉴를 닫으면 저장됩니다";
                         window = Window::Mixer;
                     }
                 }
@@ -971,8 +1022,9 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                     }
                 }
                 ui::Action::HardEject => {
-                    media.eject_hd(t, &mut fs, host.storage(), m);
-                    media.hd_dir = settings::Text::EMPTY;
+                    if media.eject_hd(t, &mut fs, host.storage(), m) {
+                        media.hd_dir = settings::Text::EMPTY;
+                    }
                 }
                 ui::Action::Disk => {
                     if f.ui.is_some() {
@@ -992,7 +1044,15 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
             }
         }
         if quit {
-            break;
+            // 끄기 전에 모두 저장 (메뉴를 연 채 눌러도). 못 쓴 것이 있으면 알리고 한 번은 끄지 않음
+            let mut saved = media.flush(t, &mut fs, host.storage(), m);
+            saved &= save_settings(t, &mut fs, host, m, media, volume, &mut set, ini_buf, ini_old, &mut ini_old_len);
+            if !media.keep(media::K_QUIT, saved) {
+                break;
+            }
+            (quit, ini_wait) = (false, media::RETRY);
+            crate::app::REBOOT.store(false, core::sync::atomic::Ordering::Relaxed);
+            redraw = true;
         }
 
         // 카세트 창이 알린 일 (F8 등으로 창이 닫혔으면 버림)
@@ -1016,7 +1076,9 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                         tape_win.inserted();
                     }
                 }
-                ui::TapeEvent::Eject => media.eject_tape(m),
+                ui::TapeEvent::Eject => {
+                    media.eject_tape(t, &mut fs, host.storage(), m);
+                }
                 ui::TapeEvent::Rewind => media.rewind(m),
                 ui::TapeEvent::Loaded => window = Window::None,
                 _ => {}
@@ -1084,32 +1146,22 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
         }
         clock_in -= 1;
 
-        // 창을 모두 닫았고 설정이 바뀌었으면 저장
-        if redraw && window == Window::None {
-            set.volume = volume;
-            if let Machine::S1000(spc) = m {
-                set.vdp_unit = spc.hw.vdp.is_some();
-            }
-            set.tape_dir = media.tape_dir;
-            set.disk_dir = media.disk_dir;
-            set.hd = media.hd_dir;
-            set.cart = media.cart_dir;
-            set.board = media.board;
-            set.tape_recent = media.tape_recent;
-            set.disk_recent = media.disk_recent;
-            set.video = media.video;
-            let n = set.write(host.keymap(), ini_buf);
-            if ini_buf[..n] != ini_old[..ini_old_len] {
-                let ok = fs.save(t, host.storage(), settings::PATH, &ini_buf[..n]);
-                bootlog::serial(format_args!("settings save {}", if ok { "ok" } else { "FAILED" }));
-                ini_old[..n].copy_from_slice(&ini_buf[..n]);
-                ini_old_len = n;
-            }
+        // 창을 모두 닫았고 설정이 바뀌었으면 저장 (실패했으면 한참 뒤에 다시)
+        let due = ini_wait == 1;
+        ini_wait = ini_wait.saturating_sub(1);
+        if window == Window::None && (due || (redraw && ini_wait == 0)) && !save_settings(t, &mut fs, host, m, media, volume, &mut set, ini_buf, ini_old, &mut ini_old_len) {
+            ini_wait = media::RETRY;
+            media.alert = Some(media::FAILED);
         }
 
         swallow |= window != Window::None;
 
         sound.follow(t);
+        // 살아 있다는 신호와 헤드폰 꽂힘 확인 (30 번에 한 번 일함)
+        hal::hda::hda_heartbeat();
+        if let Some(h) = sound.hda.as_mut() {
+            h.hp_poll(t);
+        }
 
         // 메뉴가 떠 있거나 일시정지면 기계를 멈춤
         let run = matches!(window, Window::None | Window::Sys(_) | Window::Mixer) && !paused;
@@ -1213,6 +1265,10 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
         m.render(&font, fb);
         if screen.video != media.video {
             screen.set_video(media.video);
+            redraw = true;
+        }
+        if let Some(a) = media.alert.take() {
+            capture.notify(a, now_ms);
             redraw = true;
         }
         redraw |= capture.expire(now_ms);
@@ -1346,5 +1402,8 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
     bootlog::serial(format_args!("quit (power off or PC reboot)")); // [DIAG]
     fs.save(t, host.storage(), LOG_PATH, bootlog::text());
     media.flush(t, &mut fs, host.storage(), m);
+    if let Some(h) = watch {
+        hal::uefi::timer_stop(t, h);
+    }
     sound.finish()
 }

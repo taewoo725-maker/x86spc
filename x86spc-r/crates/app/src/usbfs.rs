@@ -90,6 +90,18 @@ impl Fs {
         }
     }
 
+    /// 새 이름을 고를 때의 목록: 못 읽으면 폴더를 만들고 다시. 그래도 못 읽으면 거짓 (있는 파일을 덮지 않게)
+    pub fn list_or_make(&mut self, t: &BspToken, mut st: Option<&mut io_boot::Storage>, dir: &str, f: &mut dyn FnMut(&str, bool, u64)) -> bool {
+        if self.list(t, st.as_deref_mut(), dir, f) {
+            return true;
+        }
+        for (i, _) in dir.match_indices('\\') {
+            self.mkdir(t, st.as_deref_mut(), &dir[..i]);
+        }
+        self.mkdir(t, st.as_deref_mut(), dir);
+        self.list(t, st, dir, f)
+    }
+
     /// 파일 전체를 `out` 에. 읽은 바이트 수 (`out` 보다 크면 `None`)
     pub fn read(&mut self, t: &BspToken, st: Option<&mut io_boot::Storage>, path: &str, out: &mut [u8]) -> Option<usize> {
         let Some(st) = st else {
@@ -153,12 +165,15 @@ impl Fs {
         true
     }
 
-    /// 루트 바로 아래 폴더를 만듦 (이미 있으면 그대로)
+    /// 폴더 하나를 만듦 (부모는 있어야 함, 이미 있으면 그대로)
     pub fn mkdir(&mut self, t: &BspToken, st: Option<&mut io_boot::Storage>, dir: &str) {
         io_boot::allow_writes();
         match st {
             Some(st) => {
-                let _ = self.call(st, |c, tag| c.mkdir(tag, dir).is_ok());
+                let mut pb = [0u8; io_svc::PATH_MAX];
+                if let Some(p) = svc_path(dir, &mut pb) {
+                    let _ = self.call(st, |c, tag| c.mkdir(tag, p).is_ok());
+                }
             }
             None => {
                 if let Some(v) = hal::uefi::file::boot_device_handle(t).and_then(|h| hal::uefi::sfs::Vol::open(t, h)) {
