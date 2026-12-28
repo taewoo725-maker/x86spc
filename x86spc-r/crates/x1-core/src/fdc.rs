@@ -137,6 +137,15 @@ impl Fdc {
         self.motor && self.last != 0 && now >= self.last - 1 && now - (self.last - 1) < 1_000_000
     }
 
+    /// 드라이브 `d` 의 디스크가 바뀜: 하던 전송을 버림 (새 디스크에 쓰지 않게)
+    pub(crate) fn disk_changed(&mut self, d: usize) {
+        if self.mode != 0 && d == usize::from(self.drv & 3) {
+            self.mode = 0;
+            self.multi = false;
+            self.stat = 0x10;
+        }
+    }
+
     fn cur(&mut self) -> &mut Drive {
         &mut self.drive[usize::from(self.drv & 3)]
     }

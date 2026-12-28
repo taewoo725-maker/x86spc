@@ -395,6 +395,11 @@ impl Card {
                     self.result7(0x40 | (hd << 2) | us | 0x08, 0, 0);
                     return;
                 }
+                // 보호된 디스크(D88 포함)는 쓰기처럼 NW
+                if self.drive[us & 1].wp {
+                    self.result7(0x40 | (hd << 2) | us, 0x02, 0);
+                    return;
+                }
                 self.buf_write = true;
                 self.buf_n = 4;
                 self.buf_i = 0;
@@ -632,5 +637,22 @@ impl Fdd {
                 self.card.eot_timeout();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn format_on_a_protected_disk_is_not_writable() {
+        let f = Fdd::init_in(Box::leak(Box::new_uninit()));
+        assert!(f.insert(0, Some(vec![0x5A; 327_680].leak()), true));
+        for b in [0x0D, 0x00, 1, 16, 0x1B, 0xE5] {
+            f.card.write_data(b);
+        }
+        assert_eq!(f.card.msr(), 0xD0);
+        assert_eq!((f.card.read_data(), f.card.read_data()), (0x40, 0x02));
+        assert!(!f.card.drive[0].dirty);
     }
 }
