@@ -64,6 +64,11 @@ impl Capture {
         self.until = now_ms + NOTE_MS;
     }
 
+    /// 다른 곳의 알림을 같은 자리에 잠깐
+    pub fn notify(&mut self, text: &str, now_ms: u64) {
+        self.say(text, "", now_ms);
+    }
+
     /// 지금 띄울 알림
     pub fn note(&self) -> Option<&str> {
         (self.until != 0).then(|| self.note.as_str())

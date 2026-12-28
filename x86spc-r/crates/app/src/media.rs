@@ -29,6 +29,17 @@ const NAMES: usize = 32 * 1024;
 const PATH: usize = 256;
 /// 마지막 쓰기 뒤 이만큼 조용하면 USB 에 저장 (프레임)
 const SAVE_AFTER: u32 = 120;
+/// USB 저장에 실패하면 이만큼 뒤에 다시 (프레임, 약 30 초 — 실패 한 번이 몇 초 멈출 수 있어 자주 하지 않음)
+pub const RETRY: u32 = 1800;
+/// 저장 실패 알림
+pub const FAILED: &str = "저장 실패 - 나중에 다시 시도합니다";
+const HELD: &str = "저장 실패! 한 번 더 하면 버립니다";
+const TWIN: &str = "같은 디스크라 쓰기 보호로 넣음";
+/// [`Media::keep`] 의 비트 (0·1 = 드라이브)
+const K_TAPE: u8 = 4;
+const K_HARD: u8 = 8;
+const K_SWITCH: u8 = 16;
+pub const K_QUIT: u8 = 32;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -145,6 +156,14 @@ pub struct Media {
     /// 저장 안 한 쓰기가 있음, 마지막 쓰기 뒤 지난 프레임
     pending: [bool; 2],
     quiet: [u32; 2],
+    /// 저장에 실패한 뒤 다시 하기까지 남은 프레임 (드라이브·테이프·하드)
+    wait: [u32; 2],
+    tape_wait: u32,
+    hd_wait: u32,
+    /// "저장 못 해서 안 뺐다"고 이미 알린 것 (한 번 더 하면 버림)
+    told: u8,
+    /// 화면에 잠깐 띄울 알림 (부르는 쪽이 가져감)
+    pub alert: Option<&'static str>,
     folder: Path,
     /// 테이프·디스크를 마지막에 고른 폴더 (설정에 저장)
     pub tape_dir: crate::settings::Text,
@@ -183,6 +202,7 @@ impl Media {
             core::ptr::addr_of_mut!((*p).rec).write(rec);
             core::ptr::addr_of_mut!((*p).solid).write(solid);
             core::ptr::addr_of_mut!((*p).probs).write(probs);
+            core::ptr::addr_of_mut!((*p).alert).write(None);
             Some(&mut *p)
         }
     }
@@ -204,10 +224,12 @@ impl Media {
         (self.tape_recent, self.disk_recent) = (tape, disk);
     }
 
-    pub fn insert_tape(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, m: &mut Machine, path: &str) -> bool {
+    pub fn insert_tape(&mut self, t: &BspToken, fs: &mut Fs, mut st: Option<&mut io_boot::Storage>, m: &mut Machine, path: &str) -> bool {
         let Some(p) = Path::join("", path) else { return false };
         // 기계가 버퍼를 보고 있으므로 먼저 뺀 뒤에 덮어씀
-        self.eject_tape(m);
+        if !self.eject_tape(t, fs, st.as_deref_mut(), m) {
+            return false;
+        }
         let mut label = ui::Txt::new();
         let n = if ends_with(p.name(), ".wav") {
             let Some(z) = fs.read(t, st, p.as_str(), self.zip) else { return false };
@@ -244,7 +266,7 @@ impl Media {
         self.tape_name = p;
         self.tape_label = label;
         self.tape_recent.add(p.as_str());
-        self.rewind(m);
+        self.load_tape(m);
         serial(format_args!("tape: {} ({n} bytes)", label.as_str()));
         true
     }
@@ -259,13 +281,35 @@ impl Media {
         (self.disk_path[0].n > 0 || self.disk_path[1].n > 0) && m.disk_motor()
     }
 
+    /// 처음으로 되감기. X1 은 위치만 옮김 — 다시 꽂으면 방금 SAVE 한 것이 잘리고 새 테이프에 더 못 씀
     pub fn rewind(&mut self, m: &mut Machine) {
+        match m {
+            Machine::X1(x) => {
+                x.tape_command(1);
+                x.set_tape_pos(0);
+            }
+            _ => self.load_tape(m),
+        }
+    }
+
+    fn load_tape(&mut self, m: &mut Machine) {
         // SAFETY: 버퍼는 끝까지 살고(돌려주지 않는 영역), 덮어쓰기 전에는 늘 테이프를 뺀다(`insert_tape`)
         let buf: &'static mut [u8] = unsafe { core::slice::from_raw_parts_mut(self.tape.as_mut_ptr(), self.tape.len()) };
         m.tape_insert(buf, self.tape_len);
     }
 
-    pub fn eject_tape(&mut self, m: &mut Machine) {
+    /// X1 새 테이프에 SAVE 한 것을 쓰고 뺌. 못 썼으면 처음 한 번은 빼지 않고 거짓
+    pub fn eject_tape(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, m: &mut Machine) -> bool {
+        let saved = self.save_new_tape(t, fs, st, m);
+        if self.keep(K_TAPE, saved) {
+            return false;
+        }
+        self.drop_tape(m);
+        true
+    }
+
+    fn drop_tape(&mut self, m: &mut Machine) {
+        self.tape_wait = 0;
         m.tape_eject();
         self.new_tape = Path::EMPTY;
         self.new_dirty = false;
@@ -279,7 +323,15 @@ impl Media {
         if !m.has_disk_unit() {
             return false;
         }
-        self.eject_disk(t, fs, st.as_deref_mut(), m, d);
+        if !self.eject_disk(t, fs, st.as_deref_mut(), m, d) {
+            return false;
+        }
+        // 같은 파일이 다른 드라이브에 되쓸 수 있게 들어 있으면 서로 덮어씀 → 이쪽은 쓰기 보호. 읽기 전에 그쪽 것을 먼저 씀
+        let o = d ^ 1;
+        let twin = self.disk_save[o] && self.disk_path[o].as_str().eq_ignore_ascii_case(p.as_str());
+        if twin {
+            self.save(t, fs, st.as_deref_mut(), m, o);
+        }
         let zipped = is_archive(p.name());
         let mut label = ui::Txt::new();
         let mut set = (0, 1);
@@ -319,11 +371,14 @@ impl Media {
         let ok = m.disk_insert(d, image, d88);
         if ok {
             // zip 안의 것과 바꿔 넣은 것은 되쓸 수 없으므로 쓰기 보호
-            if zipped || converted {
+            if zipped || converted || twin {
                 m.set_disk_wp(d, true);
             }
             // SPC 의 D88 은 읽기만
-            let keep = !zipped && !converted && (!d88 || matches!(m.kind(), Sys::X1 | Sys::X1Turbo));
+            let keep = !zipped && !converted && !twin && (!d88 || matches!(m.kind(), Sys::X1 | Sys::X1Turbo));
+            if twin {
+                self.alert = Some(TWIN);
+            }
             self.disk_save[d] = keep;
             self.disk_path[d] = p;
             self.disk_d88[d] = d88;
@@ -344,8 +399,9 @@ impl Media {
         if x.model() != x1_core::Model::X1Turbo {
             return false;
         }
-        self.save_hd(t, fs, st.as_deref_mut(), m);
-        self.eject_hd(t, fs, st.as_deref_mut(), m);
+        if !self.eject_hd(t, fs, st.as_deref_mut(), m) {
+            return false;
+        }
         if self.hd.is_none() {
             self.hd = hal::uefi::alloc_pages(t, HD_CAP, false);
         }
@@ -365,8 +421,18 @@ impl Media {
         ok
     }
 
-    pub fn eject_hd(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, m: &mut Machine) {
-        self.save_hd(t, fs, st, m);
+    /// 쓴 것을 저장하고 뺌. 못 썼으면 처음 한 번은 빼지 않고 거짓
+    pub fn eject_hd(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, m: &mut Machine) -> bool {
+        let saved = self.save_hd(t, fs, st, m);
+        if self.keep(K_HARD, saved) {
+            return false;
+        }
+        self.drop_hd(m);
+        true
+    }
+
+    fn drop_hd(&mut self, m: &mut Machine) {
+        (self.hd_span, self.hd_wait) = ((0, 0), 0);
         if let Machine::X1(x) = m {
             x.eject_hd(0);
         }
@@ -428,23 +494,49 @@ impl Media {
         }
     }
 
-    fn save_hd(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, m: &mut Machine) {
+    /// 저장 안 한 것이 남지 않으면 참 (실패하면 범위를 남겨 다시)
+    fn save_hd(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, m: &mut Machine) -> bool {
         self.take_hd_written(m);
-        let (a, b) = core::mem::take(&mut self.hd_span);
-        let Machine::X1(x) = m else { return };
-        if a == b || self.hd_path.n == 0 {
-            return;
-        }
-        if let Some(data) = x.hd_data(0).and_then(|d| d.get(a..b)) {
-            let ok = fs.overwrite_at(t, st, self.hd_path.as_str(), a, data);
+        let (a, b) = self.hd_span;
+        let Machine::X1(x) = m else { return true };
+        let mut ok = true;
+        if a != b
+            && self.hd_path.n > 0
+            && let Some(data) = x.hd_data(0).and_then(|d| d.get(a..b))
+        {
+            ok = fs.overwrite_at(t, st, self.hd_path.as_str(), a, data);
             serial(format_args!("hard disk save {}: {} bytes at {a}", if ok { "ok" } else { "FAILED" }, data.len()));
         }
+        if ok {
+            self.hd_span = (0, 0);
+            self.saved(K_HARD);
+        } else {
+            self.alert = Some(FAILED);
+        }
+        ok
+    }
+
+    /// 저장에 실패한 것을 버리게 되는 일: 처음이면 알리고 참(그만둠), 한 번 더 하면 거짓(진행)
+    pub fn keep(&mut self, bit: u8, saved: bool) -> bool {
+        let hold = !saved && self.told & bit == 0;
+        self.told &= !bit;
+        if hold {
+            self.told |= bit;
+            self.alert = Some(HELD);
+        }
+        hold
+    }
+
+    /// 저장이 됐음: 다음에 실패하면 다시 먼저 알림
+    fn saved(&mut self, bit: u8) {
+        self.told &= !(bit | K_SWITCH | K_QUIT);
     }
 
     /// `Storage Device\CAS` 에 아직 없는 `SAVE_nnn.확장자`
     fn free_name(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, ext: &str) -> Option<Path> {
         let mut used = [false; 1000];
-        fs.list(t, st, TAPE_HOME, &mut |name, _, _| {
+        // 못 읽었는데 1 번부터 쓰면 있는 파일을 덮음
+        let listed = fs.list_or_make(t, st, TAPE_HOME, &mut |name, _, _| {
             let b = name.as_bytes();
             if b.len() > 8 && b[..5].eq_ignore_ascii_case(b"SAVE_") {
                 if let Some(n) = name.get(5..8).and_then(|s| s.parse::<usize>().ok()) {
@@ -452,6 +544,9 @@ impl Media {
                 }
             }
         });
+        if !listed {
+            return None;
+        }
         let n = (1..1000).find(|&n| !used[n])?;
         let mut name = *b"SAVE_000.cas";
         name[5..8].copy_from_slice(&[b'0' + (n / 100) as u8, b'0' + (n / 10 % 10) as u8, b'0' + (n % 10) as u8]);
@@ -462,8 +557,13 @@ impl Media {
     /// X1: 빈 테이프를 새 파일로 꽂음 (SAVE 하면 그 파일에 남음)
     pub fn new_tape(&mut self, t: &BspToken, fs: &mut Fs, mut st: Option<&mut io_boot::Storage>, m: &mut Machine) -> bool {
         self.save_tape(t, fs, st.as_deref_mut(), m);
-        let Some(p) = self.free_name(t, fs, st, "tap") else { return false };
-        self.eject_tape(m);
+        let Some(p) = self.free_name(t, fs, st.as_deref_mut(), "tap") else {
+            self.alert = Some(FAILED);
+            return false;
+        };
+        if !self.eject_tape(t, fs, st, m) {
+            return false;
+        }
         // SAFETY: 버퍼는 끝까지 살고, 덮어쓰기 전에는 늘 테이프를 뺀다
         let buf: &'static mut [u8] = unsafe { core::slice::from_raw_parts_mut(self.tape.as_mut_ptr(), self.tape.len()) };
         if !m.tape_new(buf) {
@@ -495,39 +595,64 @@ impl Media {
         if self.rec_n > 0 || self.new_dirty {
             self.rec_quiet += 1;
             // 머리와 본문 사이에 모터를 잠깐 끄므로 5 초 기다림
-            if self.rec_quiet >= 300 {
-                self.save_tape(t, fs, st, m);
+            if self.tape_wait > 0 {
+                self.tape_wait -= 1;
+            } else if self.rec_quiet >= 300 && !self.save_tape(t, fs, st, m) {
+                self.tape_wait = RETRY;
             }
         }
     }
 
-    /// 모아 둔 SAVE 를 파일로 씀
-    pub fn save_tape(&mut self, t: &BspToken, fs: &mut Fs, mut st: Option<&mut io_boot::Storage>, m: &mut Machine) {
-        let n = core::mem::take(&mut self.rec_n);
+    /// 모아 둔 SAVE 를 파일로 씀. 못 쓴 것이 남으면 거짓 (남겨 두고 다시)
+    pub fn save_tape(&mut self, t: &BspToken, fs: &mut Fs, mut st: Option<&mut io_boot::Storage>, m: &mut Machine) -> bool {
         self.rec_quiet = 0;
+        let rec = self.save_record(t, fs, st.as_deref_mut());
+        let new = self.save_new_tape(t, fs, st, m);
+        rec && new
+    }
+
+    /// SPC 의 SAVE → `SAVE_nnn.cas`
+    fn save_record(&mut self, t: &BspToken, fs: &mut Fs, mut st: Option<&mut io_boot::Storage>) -> bool {
+        let n = self.rec_n;
         // 몇 바이트는 잡음
         if n >= 64 {
-            match self.free_name(t, fs, st.as_deref_mut(), "cas") {
-                Some(p) => {
-                    let ok = fs.save(t, st.as_deref_mut(), p.as_str(), &self.rec[..16 + n]);
-                    serial(format_args!("tape record {}: {} ({n} bytes)", if ok { "saved" } else { "FAILED" }, p.name()));
-                    if ok {
-                        self.tape_recent.add(p.as_str());
-                    }
-                }
-                None => serial(format_args!("tape record: no free name")),
+            let Some(p) = self.free_name(t, fs, st.as_deref_mut(), "cas") else {
+                serial(format_args!("tape record: no free name"));
+                self.alert = Some(FAILED);
+                return false;
+            };
+            let ok = fs.save(t, st, p.as_str(), &self.rec[..16 + n]);
+            serial(format_args!("tape record {}: {} ({n} bytes)", if ok { "saved" } else { "FAILED" }, p.name()));
+            if !ok {
+                self.alert = Some(FAILED);
+                return false;
             }
+            self.tape_recent.add(p.as_str());
+            self.saved(K_TAPE);
         }
-        m.tape_written();
-        if core::mem::take(&mut self.new_dirty) && self.new_tape.n > 0 {
+        self.rec_n = 0;
+        true
+    }
+
+    /// X1: 새 테이프에 쓴 것을 그 파일에
+    fn save_new_tape(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, m: &mut Machine) -> bool {
+        self.new_dirty |= m.tape_written().is_some();
+        if self.new_dirty && self.new_tape.n > 0 {
             let len = m.tape_image_len();
-            let ok = len > 0x28 && fs.save(t, st, self.new_tape.as_str(), &self.tape[..len]);
-            serial(format_args!("tape record {}: {}", if ok { "saved" } else { "FAILED" }, self.new_tape.name()));
-            if ok {
+            if len > 0x28 {
+                let ok = fs.save(t, st, self.new_tape.as_str(), &self.tape[..len]);
+                serial(format_args!("tape record {}: {}", if ok { "saved" } else { "FAILED" }, self.new_tape.name()));
+                if !ok {
+                    self.alert = Some(FAILED);
+                    return false;
+                }
                 self.tape_len = len;
                 self.tape_recent.add(self.new_tape.as_str());
+                self.saved(K_TAPE);
             }
         }
+        self.new_dirty = false;
+        true
     }
 
     /// zip 안의 다음 디스크
@@ -535,7 +660,10 @@ impl Media {
         let (at, total) = self.disk_set[d];
         if total > 1 {
             let p = self.disk_path[d];
+            // 최근 목록의 차례는 그대로: 떠 있는 디스크 창이 보이는 글과 고르는 번호가 어긋나지 않게
+            let recent = self.disk_recent;
             self.insert_disk(t, fs, st, m, d, p.as_str(), (at + 1) % total);
+            self.disk_recent = recent;
         }
     }
 
@@ -591,25 +719,43 @@ impl Media {
         s
     }
 
-    pub fn eject_disk(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, m: &mut Machine, d: usize) {
-        self.save(t, fs, st, m, d);
+    /// 쓴 것을 저장하고 뺌. 못 썼으면 처음 한 번은 빼지 않고 거짓
+    pub fn eject_disk(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, m: &mut Machine, d: usize) -> bool {
+        let saved = self.save(t, fs, st, m, d);
+        if self.keep(1 << d, saved) {
+            return false;
+        }
+        self.drop_disk(m, d);
+        true
+    }
+
+    fn drop_disk(&mut self, m: &mut Machine, d: usize) {
         m.disk_eject(d);
         self.disk_path[d] = Path::EMPTY;
         self.disk_label[d] = ui::Txt::new();
         self.disk_set[d] = (0, 1);
         self.pending[d] = false;
+        self.wait[d] = 0;
     }
 
-    fn save(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, m: &mut Machine, d: usize) {
-        let written = m.disk_take_dirty(d) || self.pending[d];
-        self.pending[d] = false;
-        if !written || !self.disk_save[d] || self.disk_path[d].n == 0 {
-            return;
-        }
-        if let Some(data) = m.disk_data(d) {
+    /// 저장 안 한 것이 남지 않으면 참 (실패하면 `pending` 을 남겨 다시)
+    fn save(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, m: &mut Machine, d: usize) -> bool {
+        self.pending[d] |= m.disk_take_dirty(d);
+        if self.pending[d]
+            && self.disk_save[d]
+            && self.disk_path[d].n > 0
+            && let Some(data) = m.disk_data(d)
+        {
             let ok = fs.overwrite(t, st, self.disk_path[d].as_str(), data);
             serial(format_args!("disk {} save {}: {}", ['A', 'B'][d], if ok { "ok" } else { "FAILED" }, self.disk_path[d].name()));
+            if !ok {
+                self.alert = Some(FAILED);
+                return false;
+            }
+            self.saved(1 << d);
         }
+        self.pending[d] = false;
+        true
     }
 
     /// 프레임마다: 쓰기가 멎고 모터가 꺼진 뒤 2 초 지나면 저장
@@ -618,8 +764,10 @@ impl Media {
         self.take_hd_written(m);
         if self.hd_span.0 != self.hd_span.1 {
             self.hd_quiet += 1;
-            if self.hd_quiet >= SAVE_AFTER {
-                self.save_hd(t, fs, st.as_deref_mut(), m);
+            if self.hd_wait > 0 {
+                self.hd_wait -= 1;
+            } else if self.hd_quiet >= SAVE_AFTER && !self.save_hd(t, fs, st.as_deref_mut(), m) {
+                self.hd_wait = RETRY;
             }
         }
         for d in 0..2 {
@@ -631,19 +779,40 @@ impl Media {
                 continue;
             }
             self.quiet[d] += 1;
+            if self.wait[d] > 0 {
+                self.wait[d] -= 1;
+                continue;
+            }
             // 모터를 끄지 않는 프로그램도 있어, 쓰기 없이 10 초가 지나면 모터가 돌아도 저장
-            if (self.quiet[d] >= SAVE_AFTER && !m.disk_motor()) || self.quiet[d] >= 600 {
-                self.save(t, fs, st.as_deref_mut(), m, d);
+            if ((self.quiet[d] >= SAVE_AFTER && !m.disk_motor()) || self.quiet[d] >= 600) && !self.save(t, fs, st.as_deref_mut(), m, d) {
+                self.wait[d] = RETRY;
             }
         }
     }
 
-    pub fn flush(&mut self, t: &BspToken, fs: &mut Fs, mut st: Option<&mut io_boot::Storage>, m: &mut Machine) {
+    /// 저장 안 한 것을 모두 씀. 못 쓴 것이 남으면 거짓
+    pub fn flush(&mut self, t: &BspToken, fs: &mut Fs, mut st: Option<&mut io_boot::Storage>, m: &mut Machine) -> bool {
+        let mut ok = true;
         for d in 0..2 {
-            self.save(t, fs, st.as_deref_mut(), m, d);
+            ok &= self.save(t, fs, st.as_deref_mut(), m, d);
         }
-        self.save_tape(t, fs, st.as_deref_mut(), m);
-        self.save_hd(t, fs, st, m);
+        ok &= self.save_tape(t, fs, st.as_deref_mut(), m);
+        ok &= self.save_hd(t, fs, st, m);
+        ok
+    }
+
+    /// 기종을 바꾸기 전: 넣은 것을 저장하고 모두 뺌. 못 쓴 것이 있으면 처음 한 번은 그만두고 거짓
+    pub fn eject_all(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, m: &mut Machine) -> bool {
+        let saved = self.flush(t, fs, st, m);
+        if self.keep(K_SWITCH, saved) {
+            return false;
+        }
+        self.drop_disk(m, 0);
+        self.drop_disk(m, 1);
+        self.drop_tape(m);
+        self.drop_hd(m);
+        self.detach_cart(m);
+        true
     }
 
     // ------------------------------------------------ 상태 자리에 함께 적는 매체
@@ -683,23 +852,34 @@ impl Media {
         }
         let mut b = tail;
         let Some(tape) = text(&mut b) else { return false };
-        let mut ok = true;
-        if tape.is_empty() {
-            self.eject_tape(m);
-        } else if tape != self.tape_name.as_str() {
-            ok &= self.insert_tape(t, fs, st.as_deref_mut(), m, tape);
-        }
-        for d in 0..2 {
+        let mut want = [(0, 0, ""); 2];
+        for w in &mut want {
             let Some((&[nth, wp], rest)) = b.split_first_chunk::<2>() else { return false };
             b = rest;
             let Some(path) = text(&mut b) else { return false };
-            if path.is_empty() {
-                if self.disk_path[d].n > 0 {
-                    self.eject_disk(t, fs, st.as_deref_mut(), m, d);
-                }
+            *w = (nth, wp, path);
+        }
+        let mut ok = true;
+        if tape.is_empty() {
+            ok &= self.eject_tape(t, fs, st.as_deref_mut(), m);
+        } else if tape != self.tape_name.as_str() {
+            ok &= self.insert_tape(t, fs, st.as_deref_mut(), m, tape);
+        }
+        let differs = |s: &Self, d: usize| want[d].2 != s.disk_path[d].as_str() || (!want[d].2.is_empty() && want[d].0 != s.disk_set[d].0);
+        // 바꿀 드라이브는 먼저 모두 뺌 (A·B 를 맞바꿀 때 같은 디스크로 보지 않게)
+        let mut held = [false; 2];
+        for d in 0..2 {
+            if self.disk_path[d].n > 0 && differs(self, d) {
+                held[d] = !self.eject_disk(t, fs, st.as_deref_mut(), m, d);
+                ok &= !held[d];
+            }
+        }
+        for d in 0..2 {
+            let (nth, wp, path) = want[d];
+            if held[d] || path.is_empty() {
                 continue;
             }
-            if path != self.disk_path[d].as_str() || nth != self.disk_set[d].0 {
+            if differs(self, d) {
                 ok &= self.insert_disk(t, fs, st.as_deref_mut(), m, d, path, nth);
             }
             // zip 안의 것 등 되쓸 수 없는 것은 늘 보호

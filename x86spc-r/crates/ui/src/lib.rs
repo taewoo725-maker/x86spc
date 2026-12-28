@@ -37,6 +37,12 @@ pub use video::{ASPECT_43, ASPECT_FULL, ASPECT_INT, VideoPrefs, draw_toast, png,
 pub use picker::{Entry, PickEvent, Picker, PickerView, sort_entries};
 pub use sys::{IoRow, Perf, Series, draw_sys, ROWS as SYS_ROWS, WORKERS as SYS_WORKERS};
 
+/// 설정 파일의 줄. UTF-8 이 아닌 줄만 버림(메모장이 다른 글자표로 저장해도 나머지는 남게), 첫머리 BOM 은 뺌
+pub fn ini_lines(data: &[u8]) -> impl Iterator<Item = &str> {
+    let data = data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(data);
+    data.split(|&b| b == b'\n').filter_map(|l| core::str::from_utf8(l).ok())
+}
+
 /// 창이 받는 키 (부르는 쪽이 HID 를 바꿔 넘긴다 — [`Key::from_hid`])
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -83,5 +89,19 @@ impl Key {
             0x52 => Key::Up,
             _ => return None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn ini_keeps_readable_lines() {
+        // 둘째 줄은 CP949 (UTF-8 아님)
+        let d = b"\xEF\xBB\xBFVolume=50\r\nTapeDir=\xC5\xD7\r\nSpeed=200\r\n";
+        let v: [&str; 2] = {
+            let mut it = super::ini_lines(d).map(str::trim).filter(|l| !l.is_empty());
+            [it.next().unwrap(), it.next().unwrap()]
+        };
+        assert_eq!(v, ["Volume=50", "Speed=200"]);
     }
 }

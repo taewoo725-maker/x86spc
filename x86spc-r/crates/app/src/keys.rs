@@ -87,6 +87,13 @@ fn hid_to_set1(u: u8) -> u8 {
         0x61 => 0x49,
         0x62 => 0x52,
         0x63 => 0x53,
+        // Ctrl·Shift·Alt (왼·오른). Win 키는 쓰지 않음
+        0xE0 => 0x1D,
+        0xE1 => 0x2A,
+        0xE2 => 0x38,
+        0xE4 => 0x9D,
+        0xE5 => 0x36,
+        0xE6 => 0xB8,
         _ => 0,
     }
 }
@@ -300,7 +307,7 @@ impl Matrix {
 
 /// 세트 1 코드 → HID 키 번호 (0 = 없음) — PS/2 키보드에서 메뉴 키를 알아보려고
 pub fn set1_to_hid(code: u8) -> u8 {
-    (4..=0x63u8).find(|&u| hid_to_set1(u) == code).unwrap_or(0)
+    (4..=0x63u8).chain(0xE0..=0xE6).find(|&u| hid_to_set1(u) == code).unwrap_or(0)
 }
 
 /// HID 키 번호 → 세트 1 코드 (0 = 없음)

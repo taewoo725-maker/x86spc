@@ -100,8 +100,7 @@ impl Settings {
     }
 
     pub fn parse(&mut self, data: &[u8], map: &mut Keymap) {
-        let text = core::str::from_utf8(data).unwrap_or("");
-        for line in text.lines() {
+        for line in ui::ini_lines(data) {
             let Some((k, v)) = line.split_once('=') else { continue };
             let (k, v) = (k.trim(), v.trim());
             match k {

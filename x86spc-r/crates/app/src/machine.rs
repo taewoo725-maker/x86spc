@@ -441,11 +441,13 @@ impl Machine {
         }
     }
 
-    /// 상태를 불러온 뒤: 상태에 담긴 SPC-1500 DIP 를 설정으로 (바로 다시 켜져 상태를 잃지 않게)
-    pub fn read_board(&self, b: &mut ui::Board) {
+    /// 상태를 불러온 뒤 (바로 다시 켜져 상태를 잃지 않게): 상태에 담긴 SPC-1500 DIP 를 설정으로,
+    /// X1 turbo 의 자동 부팅 DIP 는 지금 꽂힌 것으로 (다시 켜지 않음)
+    pub fn read_board(&mut self, b: &mut ui::Board) {
         if let Self::S1500(m) = self {
             (b.col80, b.korean, b.vres400) = (m.hw.col80, m.hw.korean, m.hw.vres400);
         }
+        self.turbo_dip_sync(b.hd_boot);
     }
 
     /// X1 시계를 PC 시계에 맞춤

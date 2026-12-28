@@ -305,6 +305,12 @@ mod app {
                 let r = self.queue[self.head];
                 self.head = (self.head + 1) % self.queue.len();
                 self.len -= 1;
+                // Ctrl·Shift·Alt 는 첫 바이트에 있음 — 키 편집에서 걸 수 있게 HID 번호 E0~E7 로
+                for bit in 0..8 {
+                    if r[0] & !self.last[0] & (1 << bit) != 0 {
+                        press(0xE0 + bit);
+                    }
+                }
                 for &u in &r[2..] {
                     if u > 3 && !self.last[2..].contains(&u) {
                         press(u);
