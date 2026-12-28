@@ -11,6 +11,10 @@ path = "src/main.rs"
 test = false
 bench = false
 
+# [DIAG] 개발자용 오류 기록 (docs/18_진단기록.md). 기본은 끔 = 제품판
+[features]
+diag = ["io-boot/diag"]
+
 # UEFI 전용 (호스트 시험 빌드에는 내용이 없다). 1단계는 점검 화면이라 펌웨어 글자 출력(hal/diag)을 쓴다
 [target.'cfg(target_os = "uefi")'.dependencies]
 hal = { path = "../hal", features = ["diag"] }

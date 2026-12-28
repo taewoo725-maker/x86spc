@@ -10,7 +10,10 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use hal::BspToken;
 use hal::uefi::Console;
 
+#[cfg(not(feature = "diag"))] // [DIAG] 두 줄과 아래 한 줄을 지우면 64 KiB 만 남음
 const KEEP: usize = 64 * 1024;
+#[cfg(feature = "diag")] // [DIAG]
+const KEEP: usize = 256 * 1024; // [DIAG]
 struct Kept(UnsafeCell<[u8; KEEP]>, AtomicUsize);
 // SAFETY: 쓰는 쪽은 `fetch_add` 로 잡은 자기 자리만 씀. 읽기([`text`])는 메인 코어가 줄 사이에서 함
 unsafe impl Sync for Kept {}
@@ -56,6 +59,8 @@ impl Write for Serial {
 }
 
 pub fn serial(a: fmt::Arguments<'_>) {
+    #[cfg(feature = "diag")] // [DIAG]
+    let _ = Serial.write_fmt(format_args!("{}", crate::diag::Stamp)); // [DIAG]
     let _ = Serial.write_fmt(a);
     let _ = Serial.write_str("\r\n");
 }
@@ -63,6 +68,8 @@ pub fn serial(a: fmt::Arguments<'_>) {
 /// 메인 코어에서 화면에도 한 줄
 pub fn say(t: &BspToken, a: fmt::Arguments<'_>) {
     serial(a);
+    #[cfg(feature = "diag")] // [DIAG]
+    crate::diag::stage(t, a); // [DIAG]
     crate::titleboot::stage(); // 부팅 타이틀: 준비가 한 단계 나아갔다 (방이 조금 밝아진다)
     if crate::titleboot::quiet() {
         return; // 타이틀이 화면을 맡고 있다 — 글은 기록에만

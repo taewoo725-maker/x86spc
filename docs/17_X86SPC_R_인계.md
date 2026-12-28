@@ -104,7 +104,7 @@ python3 tools/qemu_matrix.py
 3. 커밋 → `git tag -a x86spc-r-vX.Y.Z -m X86SPC_RX.Y.Z`
 4. 판 폴더 만들기 (WSL, `x86spc-r` 에서): `python3 tools/make_release.py X.Y.Z`
    - `X86SPC_R1.0.0\vX.Y.Z\` 아래 사용자용·개발자용·개인판. 이미 있으면 덮어쓰지 않는다
-   - 시험판은 따로 없음(부팅 기록이 늘 켜짐) — 개발자용에 같은 EFI
+   - **개발자용은 오류 기록판**([18](18_진단기록.md)): `cargo build --release -p app --features diag --target x86_64-unknown-uefi --target-dir target/diag` 를 판 폴더 만들기 전에 돌린다
 5. 확인: 제품소스 zip 을 풀어 빌드되는지, 사용자용·개발자용에 ROM·게임이 0개인지
 6. **D: 에도 저장** (집 PC): `powershell -NoProfile -ExecutionPolicy Bypass -File x86spc-r\tools\sync_d.ps1` — `D:\에뮬만들기\SPC-1000` 에 커밋·태그, `x86spc-r\usb`, 판 폴더를 똑같이 저장. 판을 내지 않아도 커밋한 날은 돌린다
 7. push·GitHub 릴리스는 **시키실 때만**. 올린 뒤 받은 파일의 해시를 폴더 것과 대조
@@ -147,6 +147,7 @@ C 판 소스 `x86spc1000\`, `x86spc\`, 옛 판 폴더들은 H: 와 D: 모두 **`
 - **믹서** (옵션 ▶ `믹서...`): `mixwin.rs` 를 옮김(PSG·FM·테이프 소리·마스터, 좌우, 스피커 보정 `spkfx.rs`). 마우스 조작·세부 믹서는 안 옮김
 - **디스크 소리**: 드라이브 모터가 도는 동안 0.1초마다 "톡"(`Sound::disk_tick`), 믹서 "디스크 소리" 띠. 새로 만든 소리(녹음 아님). 하드 디스크는 이 에뮬레이터에 없어 소리도 없음. 1.1.0 릴리스 뒤에 넣음
 - **X1 turbo 하드 디스크**: 파일 → 하드 디스크 넣기/빼기 (`Storage Device\HARDDISK`, .hdd .hdf .img .vhd .dat, 64MB 까지, 드라이브 0 하나). 이미지는 메모리에 읽고 쓴 부분만 파일에 되씀. 고른 파일은 INI `HardDisk`. 믹서 "하드 소리" 띠. **진짜 하드 이미지가 없어 부팅·화면은 확인 못 함** (SASI 쓰기 시험만)
+- **개발자용 오류 기록** (2026-12-28, 1.2.0 뒤): feature `diag`, [18](18_진단기록.md). 표시 `[DIAG]` 로 지울 수 있게. 스틱에 개발자용을 넣음. QEMU 로 부팅·패닉 화면 확인, 다음 부팅에 패닉 글이 옮겨지는 것과 실기는 미확인
 - **빠진 기능 채우기** (2026-12-28, 1.1.0 릴리스 뒤, push 함·릴리스는 안 냄): 테이프 SAVE 를 파일로(SPC `SAVE_nnn.cas`, X1 "새 테이프") · 본체 스위치(하드 자동 부팅 DIP, SPC-1500 DIP, FM 보드, ROM 카드, 패드→키, X1 앞면 단추, X1 테이프 소리) · 속도 1/2/4/최대와 테이프·디스크 빠르게 읽기(둘 다 처음 값 끔) · WAV/7z/lzh · 화면 저장(PNG)·소리 저장(WAV)·모니터 색·스캔라인·화면 비율 · 상태 여러 칸·X1 FM 상태·키 편집 전 기종·도움말 창. **실기·QEMU 로는 메뉴 화면만 봄, 기능은 PC 시험·빌드까지**
 - 안 한 것: 영상 녹화, USB 전체 용량 쓰기, 화면 필터(밝기·Hq2x 등), PMArc·LArc·ARJ
 - 키보드 틱은 넣었다가 사용자 요청으로 뺌

@@ -41,6 +41,12 @@ GIT = ["git", "-c", "safe.directory=*", "-c", "core.autocrlf=true", "-C", TOP]
 if os.path.exists(OUT):
     sys.exit("이미 있음: " + OUT)
 efi = open(EFI, "rb").read()
+# [DIAG] 개발자용 EFI (docs/18): cargo build ... --features diag --target-dir target/diag
+DIAG_EFI = os.path.join(R, "target", "diag", "x86_64-unknown-uefi", "release", "x86spc.efi")
+if not os.path.exists(DIAG_EFI) or os.path.getmtime(DIAG_EFI) < os.path.getmtime(EFI) - 3600:
+    sys.exit("개발자용 EFI 가 없거나 오래됨: " + DIAG_EFI)
+diag_efi = open(DIAG_EFI, "rb").read()
+diag_sha = hashlib.sha256(diag_efi).hexdigest().upper()
 sha = hashlib.sha256(efi).hexdigest().upper()
 commit = subprocess.check_output(GIT + ["rev-parse", "--short", TAG + "^{commit}"]).decode().strip()
 
@@ -122,7 +128,7 @@ def zip_tree(path, files):
         for name, data in sorted(files.items()):
             z.writestr(name, data)
 
-def image_zip(path, name):
+def image_zip(path, name, content):
     """64 MiB MBR + FAT32 (C 판 mkimage.py 와 같은 모양)"""
     lba, total = 2048, 64 * 2048
     with tempfile.TemporaryDirectory() as tmp:
@@ -143,7 +149,7 @@ def image_zip(path, name):
                     made.add(p)
         for d in DIRS:
             mkdir(d)
-        for n, (dst, data) in enumerate(sorted(full.items())):
+        for n, (dst, data) in enumerate(sorted(content.items())):
             if "/" in dst:
                 mkdir(dst.rsplit("/", 1)[0])
             src = os.path.join(tmp, f"f{n}")
@@ -161,9 +167,9 @@ def image_zip(path, name):
             z.write(img, name)
 
 user, dev, mine = (os.path.join(OUT, n) for n in ("사용자용", "개발자용", "개인판"))
-for d in (user, dev):
+for d, data in ((user, efi), (dev, diag_efi)):
     os.makedirs(d)
-    open(os.path.join(d, "BOOTX64.EFI"), "wb").write(efi)
+    open(os.path.join(d, "BOOTX64.EFI"), "wb").write(data)
 
 # 사용자용
 open(os.path.join(user, "EFI_정보.txt"), "wb").write(text(f"제품판 BOOTX64.EFI {len(efi)} 바이트\nSHA-256 {sha}\nX86SPC R{V} (소스 커밋 {commit}).\n"))
@@ -172,15 +178,16 @@ for n, data in LICENSES.items():
 open(os.path.join(user, "읽어주세요.txt"), "wb").write(usb["읽어주세요.txt"])
 zip_tree(os.path.join(user, f"X86SPC_v{V}_전체파일_{DAY}.zip"), full)
 zip_tree(os.path.join(user, f"X86SPC_v{V}_USB추가파일_{DAY}.zip"), usb)
-image_zip(os.path.join(user, f"X86SPC_v{V}.img_{DAY}.zip"), f"X86SPC_v{V}.img")
+image_zip(os.path.join(user, f"X86SPC_v{V}.img_{DAY}.zip"), f"X86SPC_v{V}.img", full)
 
 # 개발자용
 open(os.path.join(dev, "EFI_정보.txt"), "wb").write(text(
-    f"시험판 BOOTX64.EFI {len(efi)} 바이트\nSHA-256 {sha}\nX86SPC R{V} (소스 커밋 {commit}).\n"
-    "Rust 판은 부팅 기록(X86SPC.LOG)이 늘 켜져 있어 따로 만드는 진단판이 없음 — 제품판과 같은 파일.\n"))
-for kind, files in (("전체파일", full), ("USB추가파일", usb)):
-    shutil.copy(os.path.join(user, f"X86SPC_v{V}_{kind}_{DAY}.zip"), os.path.join(dev, f"X86SPC_v{V}_시험판_{kind}_{DAY}.zip"))
-image_zip(os.path.join(dev, f"X86SPC_v{V}_시험판.img_{DAY}.zip"), f"X86SPC_v{V}_시험판.img")
+    f"시험판(개발자용) BOOTX64.EFI {len(diag_efi)} 바이트\nSHA-256 {diag_sha}\nX86SPC R{V} (소스 커밋 {commit}).\n"
+    "오류 기록을 더 남기는 판 (feature diag). 문제가 나면 USB 의 X86SPC.LOG 를 본다. 설명: docs/18_진단기록.md\n"))
+dev_full = {**full, "EFI/BOOT/BOOTX64.EFI": diag_efi}
+for kind, files in (("전체파일", dev_full), ("USB추가파일", {**usb, "EFI/BOOT/BOOTX64.EFI": diag_efi})):
+    zip_tree(os.path.join(dev, f"X86SPC_v{V}_시험판_{kind}_{DAY}.zip"), files)
+image_zip(os.path.join(dev, f"X86SPC_v{V}_시험판.img_{DAY}.zip"), f"X86SPC_v{V}_시험판.img", dev_full)
 subprocess.run(GIT + ["archive", "--format=zip", "-o", os.path.join(dev, f"X86SPC_src_v{V}_{DAY}.zip"), TAG], check=True)
 # 제품소스 = 제품을 빌드하는 데 필요한 것만 (시험·도구·문서·QEMU 시험 블록을 뺌)
 raw = subprocess.check_output(GIT + ["archive", "--format=zip", TAG + ":x86spc-r"])

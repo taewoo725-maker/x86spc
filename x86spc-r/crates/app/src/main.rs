@@ -10,6 +10,8 @@ mod bootlog;
 mod bootvol;
 #[cfg(target_os = "uefi")]
 mod capture;
+#[cfg(all(target_os = "uefi", feature = "diag"))] // [DIAG]
+mod diag; // [DIAG]
 #[cfg(target_os = "uefi")]
 mod drvboot;
 #[cfg(target_os = "uefi")]
@@ -59,6 +61,8 @@ mod app {
     #[panic_handler]
     fn panic(i: &core::panic::PanicInfo) -> ! {
         bootlog::serial(format_args!("PANIC: {i}"));
+        #[cfg(feature = "diag")] // [DIAG]
+        crate::diag::panic(i); // [DIAG]
         loop {
             core::hint::spin_loop();
         }
@@ -83,6 +87,8 @@ mod app {
         say(&t, format_args!("X86SPC (Rust) {} - stage 4", env!("CARGO_PKG_VERSION")));
         let (tsc_hz, _) = hal::uefi::tsc_calibrate(&t);
         titleboot::set_tsc_hz(tsc_hz); // 이때부터 타이틀이 움직인다
+        #[cfg(feature = "diag")] // [DIAG]
+        crate::diag::start(&t, tsc_hz); // [DIAG]
         say(&t, format_args!("tsc {} MHz", tsc_hz / 1_000_000));
         let Some(stack) = hal::uefi::alloc_pages(&t, STACK, false) else {
             titleboot::stop(&t); // 타이머를 남긴 채 펌웨어로 돌아가지 않게

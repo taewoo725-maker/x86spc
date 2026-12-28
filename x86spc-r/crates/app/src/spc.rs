@@ -580,8 +580,12 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
     let mut thin = [[0i16; 1024]; 2];
     say(t, format_args!("SPC-1000 running. hold B for BASIC; F8/F9 = save/load state, F10 = menu, F11 = reset, F12 = power off"));
     fs.save(t, host.storage(), LOG_PATH, bootlog::text());
+    #[cfg(feature = "diag")] // [DIAG]
+    crate::diag::running(t); // [DIAG]
     while !quit {
         let input = host.poll(t);
+        #[cfg(feature = "diag")] // [DIAG]
+        crate::diag::tick(t, &mut fs, host.storage()); // [DIAG]
         let (mut tape_ev, mut disk_ev) = (ui::TapeEvent::None, ui::DiskEvent::None);
         let now_ms = (hal::time::tsc() - win_t0) / ms;
         match window {
