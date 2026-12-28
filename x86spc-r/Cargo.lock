@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "app"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "chips",
  "drvabi",
@@ -24,7 +24,7 @@ dependencies = [
 
 [[package]]
 name = "chips"
-version = "1.2.0"
+version = "1.3.0"
 
 [[package]]
 name = "drv-lenovo-ideapad-v1"
@@ -80,7 +80,7 @@ version = "0.5.8"
 
 [[package]]
 name = "drvmgr"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "drv-usbaudio-v1",
  "drvabi",
@@ -90,11 +90,11 @@ dependencies = [
 
 [[package]]
 name = "fs"
-version = "1.2.0"
+version = "1.3.0"
 
 [[package]]
 name = "hal"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "drv-sound-alc298-v1",
  "drvabi",
@@ -103,7 +103,7 @@ dependencies = [
 
 [[package]]
 name = "io-boot"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "drvabi",
  "fs",
@@ -116,7 +116,7 @@ dependencies = [
 
 [[package]]
 name = "io-svc"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "fs",
  "rt-sched",
@@ -124,7 +124,7 @@ dependencies = [
 
 [[package]]
 name = "io-usb"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "drvabi",
  "fs",
@@ -134,47 +134,47 @@ dependencies = [
 
 [[package]]
 name = "rt-sched"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "hal",
 ]
 
 [[package]]
 name = "spc-core"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "chips",
 ]
 
 [[package]]
 name = "spc1500-core"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "chips",
 ]
 
 [[package]]
 name = "title"
-version = "1.2.0"
+version = "1.3.0"
 
 [[package]]
 name = "ui"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "title",
 ]
 
 [[package]]
 name = "unzip"
-version = "1.2.0"
+version = "1.3.0"
 
 [[package]]
 name = "usb-host"
-version = "1.2.0"
+version = "1.3.0"
 
 [[package]]
 name = "x1-core"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "chips",
 ]
