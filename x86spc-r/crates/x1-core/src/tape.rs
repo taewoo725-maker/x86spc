@@ -254,8 +254,6 @@ impl RunReader {
 /// 아날로그 녹음을 1비트로 바꾼 .tap(8000 Hz 보다 높음)은 펄스 폭이 흔들려 IPL 이 체크섬을 못 맞춤. 펄스를 다시 세어
 /// 이상적인 8000 Hz 파형으로 제자리에서 다시 만든다. 새 길이를 돌려줌 (8000 Hz 이하·형식 오류는 그대로).
 pub fn regen(data: &mut [u8]) -> usize {
-    const QN: usize = 96;
-    const WIN: usize = 64;
     let len = data.len();
     let (rate, off) = if len >= 0x28 && data.starts_with(b"TAPE") {
         (le32(data, 0x1C), 0x28)
@@ -267,6 +265,30 @@ pub fn regen(data: &mut [u8]) -> usize {
     if rate <= 8000 || rate > 48000 {
         return len;
     }
+    // 중간에 포기하면 원본이 남아야 하므로 먼저 쓰지 않고 한 번 돌려 본다 (쓰는 곳은 늘 읽는 곳 뒤라 두 번의 결과가 같음)
+    let Some(wp) = regen_pass(data, off, rate, false) else { return len };
+    let nbytes = wp.div_ceil(8) as usize;
+    if nbytes < 16 {
+        return len;
+    }
+    regen_pass(data, off, rate, true);
+    for i in wp..nbytes as u64 * 8 {
+        data[off + (i >> 3) as usize] &= !(0x80 >> (i & 7));
+    }
+    if off == 0x28 {
+        data[0x1C..0x20].copy_from_slice(&8000u32.to_le_bytes());
+        data[0x20..0x24].copy_from_slice(&(wp as u32).to_le_bytes());
+    } else {
+        data[..4].copy_from_slice(&8000u32.to_le_bytes());
+    }
+    off + nbytes
+}
+
+/// [`regen`] 의 한 번. 만든 비트 수 (파형이 읽는 곳을 앞지르면 `None`). `write` 가 거짓이면 `data` 를 바꾸지 않음
+fn regen_pass(data: &mut [u8], off: usize, rate: u32, write: bool) -> Option<u64> {
+    const QN: usize = 96;
+    const WIN: usize = 64;
+    let len = data.len();
     let mut r = RunReader { off, n: (len - off) as u64 * 8, pos: 0, rate, peek: None };
     let mut wp = 0u64;
     let mut ok = true;
@@ -275,7 +297,7 @@ pub fn regen(data: &mut [u8]) -> usize {
         wp += 1;
         if (i >> 3) >= (read_pos >> 3) || (i >> 3) >= (len - off) as u64 {
             *ok = false;
-        } else if *ok {
+        } else if *ok && write {
             let at = off + (i >> 3) as usize;
             if v {
                 d[at] |= 0x80 >> (i & 7);
@@ -361,23 +383,7 @@ pub fn regen(data: &mut [u8]) -> usize {
         }
         since += 1;
     }
-    if !ok {
-        return len;
-    }
-    let nbytes = wp.div_ceil(8) as usize;
-    if nbytes < 16 {
-        return len;
-    }
-    for i in wp..nbytes as u64 * 8 {
-        data[off + (i >> 3) as usize] &= !(0x80 >> (i & 7));
-    }
-    if off == 0x28 {
-        data[0x1C..0x20].copy_from_slice(&8000u32.to_le_bytes());
-        data[0x20..0x24].copy_from_slice(&(wp as u32).to_le_bytes());
-    } else {
-        data[..4].copy_from_slice(&8000u32.to_le_bytes());
-    }
-    off + nbytes
+    ok.then_some(wp)
 }
 
 /// WAV(PCM 8·16비트) → X1 .tap('TAPE' 머리 + 8000 Hz 1비트 파형)을 `out` 에. 바이트 수 (못 읽으면 `None`)
@@ -432,4 +438,26 @@ pub fn wav_to_tap(d: &[u8], out: &mut [u8]) -> Option<usize> {
         }
     }
     Some(size)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 다시 만든 파형이 읽는 곳을 앞지르면 포기하고 원본을 그대로 둠
+    #[test]
+    fn regen_giving_up_leaves_the_buffer() {
+        let mut d = std::vec![0u8; 0x28 + 4096];
+        d[..4].copy_from_slice(b"TAPE");
+        d[0x1C..0x20].copy_from_slice(&8001u32.to_le_bytes());
+        // 높음 2 + 낮음 13 (긴 구간): 만든 파형이 샘플 하나씩 길어진다
+        for i in 0..4096 * 8 {
+            if i % 15 < 2 {
+                d[0x28 + i / 8] |= 0x80 >> (i % 8);
+            }
+        }
+        let before = d.clone();
+        assert_eq!(regen(&mut d), before.len());
+        assert!(d == before, "원본이 바뀜");
+    }
 }

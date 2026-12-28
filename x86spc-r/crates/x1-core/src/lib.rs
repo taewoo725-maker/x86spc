@@ -233,6 +233,7 @@ impl X1 {
         h.fm_on = false;
         h.fm_n = 0;
         h.fdc.reset();
+        h.sasi.free();
         h.frame_count = 0;
         h.frame_pos = 0;
         h.timing_update();
@@ -486,19 +487,23 @@ impl X1 {
     }
 
     // ------------------------------------------------ 디스크 (드라이브 0~3)
-    /// D88 이미지를 꽂음. 쓰면 같은 버퍼가 바뀐다. 형식이 아니면 버퍼를 돌려줌
+    /// D88 이미지를 꽂음. 쓰면 같은 버퍼가 바뀐다. 머리의 쓰기 보호(0x1A = 0x10)는 `wp` 와 상관없이 지킴. 형식이 아니면 버퍼를 돌려줌
     pub fn insert_d88(&mut self, d: usize, data: &'static mut [u8], wp: bool) -> Result<(), &'static mut [u8]> {
         if d > 3 || !is_d88(data) {
             return Err(data);
         }
         let len = data.len();
+        let wp = wp || data[0x1A] == 0x10;
         self.hw.fdc.drive[d] = fdc::Drive { data: Some(data), len, wp, dirty: false };
+        self.hw.fdc.disk_changed(d);
         Ok(())
     }
 
     pub fn eject_disk(&mut self, d: usize) -> Option<&'static mut [u8]> {
         let drive = self.hw.fdc.drive.get_mut(d)?;
-        core::mem::take(drive).data
+        let data = core::mem::take(drive).data;
+        self.hw.fdc.disk_changed(d);
+        data
     }
 
     pub fn fdd_busy(&self) -> bool {
@@ -542,14 +547,22 @@ impl X1 {
         self.hw.cart_idx = [0; 3];
     }
 
-    /// turbo: 메모리 하드디스크 (평면 256바이트 섹터, 끝의 VHD 꼬리 512바이트는 뺌)
+    /// turbo: 메모리 하드디스크 (평면 256바이트 섹터, 끝의 VHD 꼬리 512바이트는 뺌). VHD 는 고정 크기만 받음
     pub fn insert_hd(&mut self, d: usize, data: &'static mut [u8]) -> bool {
         if self.hw.model != Model::X1Turbo || d > 3 {
             return false;
         }
         let mut len = data.len();
+        // 동적·차분 VHD(머리에 꼬리 사본)·VHDX 를 평면으로 쓰면 파일이 망가진다
+        if data.starts_with(b"conectix") || data.starts_with(b"vhdxfile") {
+            return false;
+        }
         if len >= 512 && data[len - 512..].starts_with(b"conectix") {
             len -= 512;
+            // 디스크 종류 (빅 엔디언): 2 = 고정
+            if data[len + 60..len + 64] != 2u32.to_be_bytes() {
+                return false;
+            }
         }
         if len < 256 {
             return false;
@@ -858,5 +871,95 @@ mod fm_state_tests {
         assert!(!x.hw.fm_on);
         // 크기가 어느 쪽도 아니면 거절
         assert!(!x.load_state(&a[..a.len() - 1]));
+    }
+}
+
+#[cfg(test)]
+mod media_tests {
+    use super::*;
+
+    fn machine(model: Model) -> std::boxed::Box<X1> {
+        let mut slot = std::boxed::Box::new_uninit();
+        X1::init_in(&mut slot, model);
+        // SAFETY: `init_in` 이 모든 칸을 채웠음
+        unsafe { slot.assume_init() }
+    }
+
+    fn disk() -> &'static mut [u8] {
+        let mut out = std::vec![0u8; RAW2D_D88_MAX];
+        let n = raw2d_to_d88(&[0u8; 4096], &mut out).unwrap();
+        out.truncate(n);
+        out.leak()
+    }
+
+    fn image(head: &[u8], kind: Option<u32>) -> &'static mut [u8] {
+        let mut v = std::vec![0u8; 4096];
+        v[..head.len()].copy_from_slice(head);
+        if let Some(k) = kind {
+            v[3584..3592].copy_from_slice(b"conectix");
+            v[3644..3648].copy_from_slice(&k.to_be_bytes());
+        }
+        v.leak()
+    }
+
+    #[test]
+    fn only_fixed_vhd_or_raw_hard_disk() {
+        let mut x = machine(Model::X1Turbo);
+        assert!(x.insert_hd(0, image(b"", None)));
+        assert!(x.insert_hd(0, image(b"", Some(2))));
+        assert_eq!(x.hw.sasi.secs[0], 14);
+        x.eject_hd(0);
+        for bad in [image(b"", Some(3)), image(b"conectix", Some(3)), image(b"", Some(4)), image(b"conectix", None), image(b"vhdxfile", None)] {
+            assert!(!x.insert_hd(0, bad));
+        }
+        assert!(x.hd_data(0).is_none());
+    }
+
+    #[test]
+    fn d88_header_write_protect() {
+        let mut x = machine(Model::X1);
+        let img = disk();
+        img[0x1A] = 0x10;
+        assert!(x.insert_d88(0, img, false).is_ok());
+        assert!(x.hw.fdc.drive[0].wp);
+        x.hw.fdc.write(0, 2, 1);
+        x.hw.fdc.write(0, 0, 0xA0);
+        assert_eq!(x.hw.fdc.read(0, 0), 0x40);
+        assert!(x.insert_d88(0, disk(), false).is_ok());
+        assert!(!x.hw.fdc.drive[0].wp);
+    }
+
+    #[test]
+    fn disk_change_cancels_write() {
+        for eject_only in [false, true] {
+            let mut x = machine(Model::X1);
+            assert!(x.insert_d88(0, disk(), false).is_ok());
+            x.hw.fdc.write(0, 2, 1);
+            x.hw.fdc.write(0, 0, 0xA0);
+            for _ in 0..10 {
+                x.hw.fdc.write(5000, 3, 0x5A);
+            }
+            if eject_only {
+                x.eject_disk(0);
+            }
+            assert!(x.insert_d88(0, disk(), false).is_ok());
+            for _ in 0..256 {
+                x.hw.fdc.write(5000, 3, 0x5A);
+            }
+            assert!(!x.hw.fdc.drive[0].dirty);
+            assert_eq!(x.hw.fdc.read(5000, 0), 0x10);
+        }
+    }
+
+    #[test]
+    fn reset_frees_the_sasi_bus() {
+        let mut x = machine(Model::X1Turbo);
+        assert!(x.insert_hd(0, image(b"", None)));
+        // 선택해서 명령 단계
+        x.hw.sasi.write(3, 1);
+        x.hw.sasi.write(1, 0);
+        assert_ne!(x.hw.sasi.read(1), 0);
+        x.reset();
+        assert_eq!(x.hw.sasi.read(1), 0);
     }
 }

@@ -337,6 +337,11 @@ impl Fdd {
                     self.result7(0x40 | (hd << 2) | us | 0x08, 0, 0);
                     return;
                 }
+                // 보호된 디스크(D88 포함)는 쓰기처럼 NW
+                if self.drive[unit(us)].wp {
+                    self.result7(0x40 | (hd << 2) | us, 0x02, 0);
+                    return;
+                }
                 self.buf_write = true;
                 self.buf_n = 4;
                 self.buf_i = 0;
@@ -599,6 +604,16 @@ mod tests {
         f.run(2000);
         assert_eq!(f.read(0), 0xD0);
         assert_eq!((f.read(1), f.read(1)), (0x41, 0x80));
+    }
+
+    #[test]
+    fn 보호된_디스크의_포맷은_NW() {
+        let f = fdd();
+        assert!(f.insert(0, Some(vec![0x5A; 327_680].leak()), true));
+        command(f, &[0x0D, 0x01, 1, 16, 0x1B, 0xE5]);
+        assert_eq!(f.read(0), 0xD0);
+        assert_eq!((f.read(1), f.read(1)), (0x41, 0x02));
+        assert!(!f.drive[0].dirty);
     }
 
     #[test]
