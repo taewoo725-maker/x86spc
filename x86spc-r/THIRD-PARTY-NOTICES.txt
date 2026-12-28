@@ -10,6 +10,9 @@ with it:
   * Inter, JetBrains Mono, Noto Sans CJK (menu fonts in \fonts)
         fonts/LICENSE-*.txt in the release package
   * tinf (inflate), translated into Rust                zlib
+  * Nuked OPM 1.0 (YM2151), Nuke.YKT, translated into    LGPL-2.1-or-later
+        Rust: crates/x1-core/src/opm.rs
+        https://github.com/nukeykt/Nuked-OPM
   * ALC298 speaker amp values from the Linux kernel     GPL-2.0-or-later
         (DRV/SOUND/ALC298/NOTICE.TXT)
 

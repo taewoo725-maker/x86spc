@@ -2,18 +2,19 @@
 # 드라이버 블록 만들기: 드라이버 크레이트를 .DRV 로 빌드하고, 지문(sha256)을 재고, 블록 폴더(BLOCK.INI + .DRV + 자료 파일)를 만든다.
 #
 # 쓰는 법 (rust 폴더에서):
-#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_drv.ps1                 # RTL8822CE_v1 (기본)
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_drv.ps1 -Block <이름>
+#   X86SPC: 나오는 곳은 이 저장소의 usb\DRV (X86MSX 폴더에는 쓰지 않는다)
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_drv.ps1 -Check          # 빌드만 해서 지문이 보호 지문과 같은지 확인(폴더는 안 건드림)
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_drv.ps1 -Block QCA6174 -Version 1   # 옛 판 (-Version 을 안 주면 정의된 가장 새 판)
 #
-# 나오는 곳: H:\msx\NEWmsx\무선랜에 관한 모든것\블록\<종류>\<블록>\   (git 에 넣지 않는 폴더 — .bin·.DRV 는 저장소에 넣지 않는다)
+# 나오는 곳: x86spc-r\usb\DRV\<종류>\<블록>\ (git 에 넣지 않는다)
 # USB 에는 이 폴더를 통째로 DRV\<종류>\<블록>\ 에 복사한다 (블록 더하기 = 폴더 복사, 빼기 = 폴더 지우기).
 #
 # 같은 바이트 만들기(보호 지문이 안 바뀌게): rust-toolchain.toml 의 도구판(1.100.0, x86_64-unknown-uefi) + 이 스크립트의 RUSTFLAGS(/Brepro: 링커 시각 대신 내용 해시)
 # + 전용 대상 폴더 target_drv + 워크스페이스 release 설정(lto·codegen-units=1·panic=abort). 소스 경로는 워크스페이스 기준 상대라 폴더 위치와 상관없다.
 # 이미 있는 .DRV 는 덮어쓰지 않는다 (바이트가 다르면 멈춘다 — 고칠 일은 _v2 로).
 param(
-    [string]$Block = 'RTL8822CE',
+    [Parameter(Mandatory)][string]$Block,
     [int]$Version = 0,   # 0 = 이 블록에 정의된 가장 새 판
     [switch]$Check
 )
@@ -44,8 +45,8 @@ if ($Version -eq 0) { $Version = [int]($head.Bin -replace '.*_v', '') }
 $b = $blocks["${Block}_v$Version"]
 if (-not $b) { throw "block table has no ${Block}_v$Version (has $(($vers | ForEach-Object { $_.Bin }) -join ', '))" }
 
-$fwDir = 'H:\msx\NEWmsx\무선랜에 관한 모든것\펌웨어'
-$outRoot = 'H:\msx\NEWmsx\무선랜에 관한 모든것\블록'
+$fwDir = Join-Path $root 'drivers\fw'
+$outRoot = Join-Path $root 'usb\DRV'
 $out = Join-Path (Join-Path $outRoot $head.Class) $Block
 
 Push-Location $root

@@ -26,7 +26,6 @@ CHANGES = """1.2.0 (2026-12-28)
   - 조이스틱 창 (메뉴 > 옵션 > 조이스틱): 포트마다 키보드·게임패드 고르기, 키 바꾸기, 눌러 보는 시험 칸.
   - 믹서 창 (메뉴 > 옵션 > 믹서): PSG·FM·테이프 소리·디스크 접근 소리·마스터 음량, 좌우, 노트북 스피커 보정.
   - 테이프를 읽는 소리가 끝까지 남 (끄려면 믹서의 "테이프 소리").
-  - 테이프 읽는 소리는 넣거나 되감은 뒤 처음 2초만.
 1.0.0 (2026-12-27)
   - Rust 판 첫 정식 판. 0.0.1 시험판과 기능은 같고 판 번호와 배포 구성을 정리함.
 """
@@ -57,14 +56,15 @@ GUIDE = f"""X86SPC R{V} (Rust 판) - {DAY[:4]}-{DAY[4:6]}-{DAY[6:]}
 =====================================================
 
 삼성 SPC-1000·SPC-1500, Sharp X1·X1 turbo 를 x86-64 UEFI PC 에서 운영체제 없이 바로 실행합니다.
-실기에서는 아직 확인하지 않았습니다 (QEMU 시험만).
+실기는 Lenovo V14 에서 부팅까지 확인했습니다. 세부 기능은 아직 다 확인하지 않았습니다.
 
 구성 (전체파일 zip 을 푼 것 = USB 루트에 복사할 것 전부)
   EFI\\BOOT\\BOOTX64.EFI     본체 ({len(efi):,} B, SHA-256 {sha})
   Machines\\<기종>\\          ROM 을 넣는 폴더 (ROM 은 들어 있지 않습니다)
-  DRV\\<종류>\\<칩>\\          장치 드라이버 블록 (BOARD, SOUND, TOUCH)
+  DRV\\<종류>\\<칩>\\          장치 드라이버 블록 (BOARD, SOUND)
   fonts\\                    메뉴 글꼴과 라이선스
-  Storage Device\\CAS, DISK   테이프와 디스크를 넣는 폴더
+  Storage Device\\CAS, DISK   테이프와 디스크를 넣는 폴더 (HARDDISK = 하드 이미지, ROMS = ROM 카트리지)
+  Screenshots, Audio, States 화면 저장·소리 저장·상태 저장이 쓰는 폴더
   x86spc.ini.예시             설정 예시 (X86SPC.INI 는 메뉴에서 바꾸면 만들어집니다)
 
 설치
@@ -88,7 +88,7 @@ GUIDE = f"""X86SPC R{V} (Rust 판) - {DAY[:4]}-{DAY[4:6]}-{DAY[6:]}
   PrtSc 화면 저장 (Screenshots)    왼쪽 Shift+F7 소리 저장 (Audio)
   SPC-1500 첫 화면 F 디스크, R BASIC, C 카세트      X1 은 F 뒤에 드라이브 번호 0
 
-테이프(.cas .tap)와 디스크(.dsk .d88 .2d), 그것이 든 .zip 을 메뉴 > 파일에서 고릅니다.
+테이프(.cas .tap .wav)와 디스크(.dsk .d88 .2d), 그것이 든 .zip .7z .lzh 를 메뉴 > 파일에서 고릅니다.
 문제가 나면 USB 의 X86SPC.LOG 를 전해 주세요.
 
 이번 판에서 달라진 것
@@ -109,7 +109,7 @@ LICENSES = {
 usb = {"EFI/BOOT/BOOTX64.EFI": efi}
 for d in ("DRV", "fonts"):
     for f in sorted(glob.glob(os.path.join(R, "usb", d, "**", "*"), recursive=True)):
-        if os.path.isfile(f):
+        if os.path.isfile(f) and os.sep + "TOUCH" + os.sep not in f:  # 터치패드는 뺌 (2026-12-28)
             usb[os.path.relpath(f, os.path.join(R, "usb")).replace(os.sep, "/")] = open(f, "rb").read()
 # usb/DRV·fonts 는 저장소에 없다 (docs/17 §2.3) — 빠진 채로 묶지 않게
 for need in ("DRV/", "fonts/"):
