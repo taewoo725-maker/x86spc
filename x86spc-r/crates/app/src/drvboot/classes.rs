@@ -1,20 +1,19 @@
 // made in Kim.T.W. 수정일 : 2026-12-19
-//! 소리(SOUND)·터치패드(TOUCH)·기종(BOARD) 블록을 부팅 때 고르고 올려 `hal` 의 갈고리에 거는 곳 (메인 코어, `BootVol` — USB 를 넘겨받기 전).
+//! 소리(SOUND)·기종(BOARD) 블록을 부팅 때 고르고 올려 `hal` 의 갈고리에 거는 곳 (메인 코어, `BootVol` — USB 를 넘겨받기 전).
 //!
 //! 모든 길이 같은 약속을 지킨다: 블록 폴더가 없거나 안 맞거나 켜기에 실패하면 **같은 부팅에서 붙박이 코드**가 그대로 맡는다.
-//! 블록 파일은 부팅 때 한 번만 읽는다 (소리·터치패드·기종 블록은 자료 파일이 없어 작다). 소리 길·MSX 프레임 고리는 블록을 읽지도 부르지도 않는다.
+//! 블록 파일은 부팅 때 한 번만 읽는다 (소리·기종 블록은 자료 파일이 없어 작다). 소리 길·MSX 프레임 고리는 블록을 읽지도 부르지도 않는다.
 
 #![allow(unsafe_code)] // 남는 unsafe: 남의 기계어(.DRV)를 부르는 일·부팅 때 한 번 놓은 자리를 다시 빌리는 일 — 지문 잠금·종류·표 확인을 거친 파일만 여기에 온다
 
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
 
 use drvabi::board::{BoardFacts, OffInfo, PLAN_THERMAL, PLAN_WIFI_SWITCH, ThermIn};
-use drvabi::{CLASS_BOARD, CLASS_SOUND, CLASS_TOUCH};
+use drvabi::{CLASS_BOARD, CLASS_SOUND};
 use drvmgr::board::{self as dboard, BoardBlock, BoardIo, HostSlot, PowerOff, Probe};
 use drvmgr::ini::{BlockIni, Name};
 use drvmgr::sound::{SET_MAX, SoundBlock, SoundSet, TryGuard};
 use drvmgr::usbsound::{UsbMatch, UsbSoundBlock, UsbSoundSet};
-use drvmgr::touch::{Cand, TouchBlocks, TouchSlot};
 use hal::BspToken;
 use hal::board_hook::{self, BoardHooks, HookOff};
 
@@ -31,7 +30,7 @@ macro_rules! note {
     ($($a:tt)*) => { bootlog::diag_note(format_args!($($a)*)) };
 }
 
-/// 부팅 때 한 번: 소리·터치패드·기종 블록 (기종을 바꿔 다시 켜도 처음 고른 것을 그대로 쓴다)
+/// 부팅 때 한 번: 소리·기종 블록 (기종을 바꿔 다시 켜도 처음 고른 것을 그대로 쓴다)
 pub fn boot_blocks(t: &BspToken, v: &BootVol, tsc_hz: u64) {
     if blocks::DONE.swap(true, Ordering::AcqRel) {
         return;
@@ -42,8 +41,6 @@ pub fn boot_blocks(t: &BspToken, v: &BootVol, tsc_hz: u64) {
     bootlog::diag_stage("drv.sound");
     sound_block(t, v);
     usb_sound_blocks(t, v);
-    bootlog::diag_stage("drv.touch");
-    touch_blocks(t, v);
     bootlog::diag_stage("drv.done");
 }
 
@@ -207,122 +204,6 @@ pub fn sound_result(info: &str) {
         Some(true) => blocks::mark(CLASS_SOUND, true, ""),
         Some(false) => blocks::mark(CLASS_SOUND, false, "init"),
         None => {}
-    }
-}
-
-// ---------------------------------------------------------------- TOUCH
-static TOUCH_SLOT: TouchSlot = TouchSlot::new();
-static TOUCH_BLOCKS: TouchBlocks = TouchBlocks::new(&TOUCH_SLOT);
-static TOUCH_GUARD: Guard = Guard::new();
-static TOUCH_USED: AtomicBool = AtomicBool::new(false);
-static TOUCH_SEEN: AtomicBool = AtomicBool::new(false);
-/// 붙여 보기(= 블록 `probe`)에 걸어 두는 감시 시간 (초) — 찾기는 2 초 안에 끝나야 하므로 넉넉한 쪽 (무선랜 블록 켜기와 같은 값)
-const TOUCH_WATCHDOG_S: usize = 30;
-
-/// 후보 하나가 쓰는 표시·기억 (후보 번호 = `TOUCH_BLOCKS.add` 순서)
-struct TouchMeta {
-    file: Name,
-    sha: [u8; 32],
-    /// `blocks::memo_new` 가 만든 `PCMEM.INI` 기억 자리 (그 후보가 붙을 때 `blocks::select`)
-    memo: *mut (),
-}
-
-static TOUCH_META: [AtomicPtr<TouchMeta>; drvmgr::touch::MAX_CANDS] = [const { AtomicPtr::new(core::ptr::null_mut()) }; drvmgr::touch::MAX_CANDS];
-
-/// `DRV\TOUCH\` 의 블록들을 올려 후보로 모아 `hal::uefi::i2ctp::set_block_source` 에 건다 (컨트롤러 ACPI 이름은 `init` 이 훑은 뒤에야 알아 이름으로 고름).
-/// 어느 후보를 붙일지는 `init_i2c` 안에서 정해지므로, "시도 중" 표시·감시 타이머·결과 기억 자리는 그때 [`touch_notify`] 가 그 후보에 맞게 건다.
-fn touch_blocks(t: &BspToken, v: &BootVol) {
-    let (names, n) = blocks::dirs(t, v, CLASS_TOUCH);
-    if n == 0 {
-        note!("DRVM.find class=TOUCH blocks=0 (no DRV\\TOUCH folder - built-in driver only)");
-        return;
-    }
-    for d in &names[..n] {
-        let Some((_, b)) = blocks::read_ini(t, v, CLASS_TOUCH, *d) else { continue };
-        let Some(bi) = blocks::leak(t, b) else { return };
-        let bi: &'static BlockIni = bi;
-        note!("DRVM.find class=TOUCH block={} acpi={} drvs={}", d, bi.other.iter().flatten().filter_map(|o| o.acpi_hid()).next().unwrap_or("-"), bi.drvs().len());
-        let Some(p) = blocks::prepare(t, v, CLASS_TOUCH, *d, bi, (0, 0), (0, 0)) else { continue };
-        for pk in p.picked.iter().flatten() {
-            let Some(code) = blocks::code_mem(t, pk.bytes, pk.cand.file) else { continue };
-            // 올리기 때 표시 (진입점이 돌아오지 않는 블록)
-            TOUCH_GUARD.arm(t, CLASS_TOUCH, (0, 0), &pk.sha);
-            TOUCH_GUARD.begin();
-            // SAFETY: `code` 는 방금 잡은 실행 메모리(풀지 않음). `pk.bytes` 는 `boot::pick` 이 지문을 확인한 파일
-            let r = unsafe { drvmgr::touch::load_touch(pk.bytes, code) };
-            TOUCH_GUARD.end();
-            match r {
-                Ok(l) => {
-                    note!("DRVM.load file={} res=ok abi={} class=touch name=\"{}\" image={}B at={:#x} why={}", pk.cand.file, l.abi, l.name, l.image_size, l.base, pk.cand.why.word());
-                    let idx = TOUCH_BLOCKS.len();
-                    if idx >= drvmgr::touch::MAX_CANDS {
-                        continue;
-                    }
-                    let memo = blocks::memo_new(t, v, CLASS_TOUCH, &p, pk.cand.file, pk.sha).unwrap_or(core::ptr::null_mut());
-                    let Some(meta) = blocks::leak(t, TouchMeta { file: pk.cand.file, sha: pk.sha, memo }) else { continue };
-                    if TOUCH_BLOCKS.add(Cand { loaded: l, files: p.files, ini: bi }) {
-                        TOUCH_META[idx].store(meta, Ordering::Release);
-                    }
-                }
-                Err(e) => note!("DRVM.load file={} res=fail why={} sha={}", pk.cand.file, e.word(), drvmgr::sha256::Short(pk.sha)),
-            }
-        }
-    }
-    // 올리기 때 쓴 표시는 `end` 로 이미 지웠다. 찾기 때 표시·감시는 후보가 정해지는 순간 `touch_notify` 가 건다
-    if TOUCH_BLOCKS.is_empty() {
-        TOUCH_GUARD.disarm();
-        note!("DRVM.touch candidates=0 -> built-in driver only");
-        return;
-    }
-    TOUCH_BLOCKS.set_notify(touch_notify);
-    hal::uefi::i2ctp::set_block_source(t, &TOUCH_BLOCKS);
-    note!("DRVM.touch candidates={} (the block is picked by the controller's ACPI name)", TOUCH_BLOCKS.len());
-}
-
-/// 컨트롤러 이름이 맞는 후보 `i` 를 붙여 보기 직전 (메인 코어, `init_i2c` 안): 그 파일의 "시도 중" 표시와 감시 타이머를 건다.
-/// 블록 `probe` 가 돌아오지 않으면 펌웨어가 PC 를 다시 시작하고, 다음 부팅은 표시가 남은 이 파일을 건너뛰어 붙박이 길로 간다.
-fn touch_notify(i: usize) {
-    let Some(m) = (unsafe { TOUCH_META.get(i).and_then(|a| a.load(Ordering::Acquire).as_ref()) }) else { return };
-    TOUCH_GUARD.retarget(CLASS_TOUCH, (0, 0), &m.sha);
-    TOUCH_GUARD.begin();
-    TOUCH_GUARD.watchdog_on(TOUCH_WATCHDOG_S);
-    blocks::select(CLASS_TOUCH, m.memo);
-    note!("DRVM.touch try file={} watchdog={}s", m.file, TOUCH_WATCHDOG_S);
-}
-
-/// `init_i2c` 앞뒤 (메인 코어, 부팅). 끝날 때: 감시 타이머를 풀고 "시도 중" 표시를 지운다 (붙여 보지 않았으면 아무 일도 없음).
-#[allow(dead_code)] // I2C 터치패드를 읽는 고리에서 부름 (다음 단계)
-pub fn touch_try(begin: bool) {
-    if begin || TOUCH_BLOCKS.tried().is_none() {
-        return; // 표시·감시는 후보가 정해질 때 `touch_notify` 가 건다
-    }
-    TOUCH_GUARD.watchdog_off();
-    TOUCH_GUARD.end();
-}
-
-/// `init_i2c` 가 끝난 뒤: 블록이 읽고 있나 (`p.blk == 1`) — 그러면 보고가 하나라도 오면 "됨" 으로 기억한다.
-/// 이름이 맞아 붙여 봤는데 못 켰으면(`blk` < 0, 맞는 블록 없음 -100 은 제외) 그 파일을 이 PC 에서 안 되는 것으로 기억한다 (같은 부팅은 붙박이가 이어받음).
-#[allow(dead_code)] // I2C 터치패드를 읽는 고리에서 부름 (다음 단계)
-pub fn touch_used(blk: i32) {
-    TOUCH_USED.store(blk == 1, Ordering::Release);
-    if blk < 0 && blk != drvmgr::touch::NO_BLOCK && TOUCH_BLOCKS.tried().is_some() {
-        blocks::mark(CLASS_TOUCH, false, "probe");
-    }
-}
-
-/// 메인 고리: 터치패드 블록이 보고를 하나라도 받았으면 "됨", 보고 없이 블록이 죽었으면 "안 됨" 으로 기억 (한 번, 원자값만 읽음)
-pub fn touch_tick() {
-    if !TOUCH_USED.load(Ordering::Acquire) || TOUCH_SEEN.load(Ordering::Relaxed) {
-        return;
-    }
-    let s = hal::uefi::i2ctp::stat();
-    if s.reports >= 1 {
-        TOUCH_SEEN.store(true, Ordering::Relaxed);
-        blocks::mark(CLASS_TOUCH, true, "");
-    } else if s.errors >= 1000 {
-        // 블록이 죽었거나 지킴이가 멈춘 표시 (`hal::uefi::i2ctp` 가 오류 수에 1000 을 더함) — 이 부팅은 터치패드 없음
-        TOUCH_SEEN.store(true, Ordering::Relaxed);
-        blocks::mark(CLASS_TOUCH, false, "dead");
     }
 }
 

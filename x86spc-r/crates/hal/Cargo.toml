@@ -11,10 +11,12 @@ license.workspace = true
 # VT-d 다시 읽기(`vtd::report`)·HDA 초기화 진단 줄(`hda::diag_dump`). 없으면(제품판) 진단 줄을 만들지도, 진단용 레지스터를 읽지도 않는다.
 diag = []
 
-[dependencies]
+# drvabi 는 펌웨어 쪽 코드(소리 블록 다리)와 시험만 씀
+[target.'cfg(target_os = "uefi")'.dependencies]
 drvabi = { path = "../drvabi" }
 
 [dev-dependencies]
+drvabi = { path = "../drvabi" }
 # 호스트 시험: 소리 블록(ALC298_v1)을 진짜 블록 코드·진짜 호스트 다리(drvmgr::sound)로 거쳐 71 개 verb 기록과 견준다
 drvmgr = { path = "../drvmgr" }
 drv-sound-alc298-v1 = { path = "../../drivers/sound_alc298_v1" }

@@ -458,9 +458,6 @@ pub mod ps2;
 /// 펌웨어 USB 위의 부트 키보드 — S1b.
 #[path = "uefi_usbkbd.rs"]
 pub mod usbkbd;
-/// I2C 터치패드(HID over I2C, AMD DesignWare) — 입력 장치 이식.
-#[path = "uefi_i2ctp.rs"]
-pub mod i2ctp;
 /// 부팅 전 DMA 보호(VT-d) PC 에서 소리 DMA 영역 허락받기 — 9.0.23 `uefi/vtd.c`.
 #[path = "uefi_vtd.rs"]
 pub mod vtd;

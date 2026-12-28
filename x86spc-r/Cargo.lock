@@ -27,22 +27,6 @@ name = "chips"
 version = "1.2.0"
 
 [[package]]
-name = "drv-i2chid-amd-v1"
-version = "1.0.0"
-dependencies = [
- "drvabi",
- "drvmgr",
-]
-
-[[package]]
-name = "drv-i2chid-intel-v1"
-version = "1.0.0"
-dependencies = [
- "drvabi",
- "drvmgr",
-]
-
-[[package]]
 name = "drv-lenovo-ideapad-v1"
 version = "1.0.0"
 dependencies = [

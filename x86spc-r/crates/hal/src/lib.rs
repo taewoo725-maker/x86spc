@@ -451,11 +451,6 @@ mod virtio_snd_tests;
 #[cfg(target_os = "uefi")]
 pub mod virtio_snd_pci;
 
-/// I2C 터치패드의 순수한 부분(보고서 설명자·보고 풀기)과 메인 ↔ IO 코어 넘김 칸 — 레지스터 쪽은 `uefi::i2ctp`
-pub mod tpcore;
-/// 터치패드 블록(TOUCH .DRV)을 붙박이 I2C 터치패드 길에 붙이는 순수한 부분 (블록 먼저·안 되면 붙박이, 걸음 고리, 지킴이)
-pub mod tpblock;
-
 #[cfg(target_os = "uefi")]
 pub mod uefi;
 /// 호스트 시험 전용 `uefi` 대역 — `hda.rs` 를 가짜 코덱과 돌려 verb 기록을 굳히려고 `stall` 등 세 함수만 흉내 냄 (SOUND 블록 시험 T0)

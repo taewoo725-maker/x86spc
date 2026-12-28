@@ -4,30 +4,31 @@
   python tools/drv_sync.py            약속(drvabi·drvmgr)이 같은지 보고, 블록(.DRV)을 usb/DRV 로 복사
   python tools/drv_sync.py --check    복사하지 않고 비교만
 
-X86MSX 저장소는 읽기만 한다. 네트워크 종류(WIFI·LAN)는 가져오지 않는다.
+X86MSX 저장소는 읽기만 한다. 네트워크 종류(WIFI·LAN)와 터치패드(TOUCH)는 가져오지 않는다.
 .DRV 는 소스가 아니라 파일 그대로 쓰므로, drvabi(블록과 앱 사이 약속)가 같아야 한다."""
 import os, shutil, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MSX = os.environ.get("X86MSX_DIR", r"H:\msx\NEWmsx")
-CLASSES = ("SOUND", "TOUCH", "BOARD")
-NET_ONLY = {"wifi.rs", "usbwifi.rs", "lan.rs", "realdrv.rs"}
+CLASSES = ("SOUND", "BOARD")
+# 가져오지 않는 파일: 네트워크·터치패드
+SKIP = {"wifi.rs", "usbwifi.rs", "lan.rs", "realdrv.rs", "touch.rs"}
 
 def text(p):
     with open(p, "rb") as f:
         return f.read().replace(b"\r\n", b"\n")
 
 def compare(crate):
-    """X86MSX 쪽과 다른 파일 (네트워크 전용과 lib.rs 는 뺌)"""
+    """X86MSX 쪽과 다른 파일 (네트워크·터치패드 전용과 drvmgr lib.rs 는 뺌)"""
     theirs, ours = os.path.join(MSX, "rust", "crates", crate, "src"), os.path.join(ROOT, "crates", crate, "src")
     out = []
     for n in sorted(os.listdir(theirs)):
-        if not n.endswith(".rs") or n in NET_ONLY or (crate == "drvmgr" and n == "lib.rs"):
+        if not n.endswith(".rs") or n in SKIP or (crate == "drvmgr" and n == "lib.rs"):
             continue
         a, b = os.path.join(theirs, n), os.path.join(ours, n)
         if not os.path.exists(b):
             out.append(f"{crate}/src/{n} (X86MSX 에만 있음)")
-        elif text(a) != text(b):
+        elif text(a).replace(b"pub mod touch;\n", b"") != text(b):
             out.append(f"{crate}/src/{n} (다름)")
     return out
 

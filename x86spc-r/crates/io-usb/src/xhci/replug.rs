@@ -1,13 +1,13 @@
 // made in Kim.T.W. 수정일 : 2026-12-21
 //! USB 장치를 뺐다 다시 꽂기. IO 코어가 이따금(0.5 초) [`Xhci::watch_stick`]·[`Xhci::watch_new`] 와 빠짐 살피기
-//! ([`Xhci::watch_pad`]·[`Xhci::watch_kbd`]·[`Xhci::watch_mouse`])를 부른다. 펌웨어를 부르지 않고 메모리를 새로 잡지 않는다:
+//! ([`Xhci::watch_pad`]·[`Xhci::watch_kbd`])를 부른다. 펌웨어를 부르지 않고 메모리를 새로 잡지 않는다:
 //! 처음 열거 때(또는 넘겨받기 전에 빈 손잡이로) 잡은 버퍼·링을 그대로 써서 슬롯·주소·끝점을 다시 만든다.
 //!
 //! - 빠짐: 장치가 꽂힌 자리(루트 포트 또는 허브 포트)에 연결이 없거나 "연결 바뀜"이 섰다 → 슬롯을 돌려주고 손잡이는 빈 채로 둔다.
 //!   꽂혀 있는 동안에는 그 자리 하나만 본다.
 //! - 꽂힘: **비어 있던** 자리(루트 포트나 아는 허브의 포트)에 두 번 이어 연결이 보이면 주소를 주고 설정 서술자로 종류를 본다
-//!   (`usb_host::hotplug::classify` — 처음 열거와 같은 순서): USB 메모리면 저장장치 손잡이에, 키보드·마우스(무선 수신기는 둘 다)면
-//!   빈 키보드·마우스 손잡이에, 게임패드면 빈 패드 손잡이에 붙인다. 쓸 수 없거나 빈 손잡이가 없으면 슬롯을 돌려주고 둔다.
+//!   (`usb_host::hotplug::classify` — 처음 열거와 같은 순서): USB 메모리면 저장장치 손잡이에, 키보드면
+//!   빈 키보드 손잡이에, 게임패드면 빈 패드 손잡이에 붙인다. 쓸 수 없거나 빈 손잡이가 없으면 슬롯을 돌려주고 둔다.
 
 use super::*;
 
@@ -20,9 +20,6 @@ const PORTS: u8 = 32;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Attach {
     Kbd,
-    Mouse,
-    /// 키보드+마우스 (무선 수신기)
-    KbdMouse,
     Pad,
     /// USB 오디오(재생) — 빈 버퍼(`AudioSlot`)에 붙임
     Audio,
@@ -37,8 +34,6 @@ impl Attach {
     pub fn name(self) -> &'static str {
         match self {
             Self::Kbd => "kbd",
-            Self::Mouse => "mouse",
-            Self::KbdMouse => "kbd+mouse",
             Self::Pad => "pad",
             Self::Audio => "audio",
             Self::NoSpare => "out of spare handles",
@@ -48,7 +43,7 @@ impl Attach {
 
     /// 손잡이에 붙였나
     pub fn taken(self) -> bool {
-        matches!(self, Self::Kbd | Self::Mouse | Self::KbdMouse | Self::Pad | Self::Audio)
+        matches!(self, Self::Kbd | Self::Pad | Self::Audio)
     }
 }
 
@@ -69,7 +64,6 @@ pub enum StickEvent {
 pub struct Takers<'a, 'p> {
     pub pads: &'a mut [Option<&'p mut Pad>],
     pub kbds: &'a mut [Option<Kbd>],
-    pub mice: &'a mut [Option<Mouse>],
     /// USB 오디오 자리 (소리를 켜지 않았으면 `None`)
     pub audio: Option<&'a mut audio::AudioSlot>,
 }
@@ -79,7 +73,7 @@ pub struct Takers<'a, 'p> {
 pub struct Gone {
     group: usize,
     port: u8,
-    /// 빠진 장치의 (옛) 슬롯 — 같은 장치를 쓰던 수신기 마우스 쪽을 [`Mouse::drop_shared`] 로 치울 때
+    /// 빠진 장치의 (옛) 슬롯 (기록 줄용)
     pub slot: u8,
 }
 
@@ -197,7 +191,7 @@ impl Xhci {
         })
     }
 
-    /// 저장장치 손잡이가 모두 차 있을 때(USB 메모리 둘): 빈 자리에 새로 꽂힌 키보드·마우스·패드를 `h` 로 잡아 빈 손잡이에 붙인다.
+    /// 저장장치 손잡이가 모두 차 있을 때(USB 메모리 둘): 빈 자리에 새로 꽂힌 키보드·패드를 `h` 로 잡아 빈 손잡이에 붙인다.
     /// `sticks` 의 자리는 건드리지 않는다. 쓰지 않는 동안 상태(`st`)는 부른 쪽이 비워 둔다(오래된 빈 자리 표시로 꽂혀 있던 장치를 다시 리셋하지 않게).
     pub fn watch_new(&mut self, h: &mut Holder, st: &mut Replug, sticks: [Option<&Msc>; 2], take: &mut Takers<'_, '_>) -> Option<StickEvent> {
         if self.dead {
@@ -271,17 +265,10 @@ impl Xhci {
         Some(g)
     }
 
-    /// 키보드(무선 수신기면 그 장치 전체)가 빠졌는지 본다. 같은 장치의 마우스 쪽은 부른 쪽이 [`Mouse::drop_shared`] 로 치운다.
+    /// 키보드(무선 수신기면 그 장치 전체)가 빠졌는지 본다.
     pub fn watch_kbd(&mut self, k: &mut Kbd) -> Option<Gone> {
         let g = self.watch_pipe(&mut k.pipe)?;
         dnote!("kbd removed g{} p{} slot={}", g.group, g.port, g.slot);
-        Some(g)
-    }
-
-    /// 마우스가 빠졌는지 본다 (수신기의 마우스 쪽은 키보드 쪽이 본다).
-    pub fn watch_mouse(&mut self, m: &mut Mouse) -> Option<Gone> {
-        let g = self.watch_pipe(&mut m.pipe)?;
-        dnote!("mouse removed g{} p{} slot={}", g.group, g.port, g.slot);
         Some(g)
     }
 
@@ -310,7 +297,7 @@ impl Xhci {
     }
 
     fn watch_pipe(&mut self, p: &mut HidPipe) -> Option<Gone> {
-        if self.dead || p.slot == 0 || p.shared {
+        if self.dead || p.slot == 0 {
             return None;
         }
         let at = p.d.as_ref().map(|d| self.place_of(d))?;
@@ -396,7 +383,7 @@ impl Xhci {
         if let Err(Error::Unsupported(_)) = r
             && m.d.slot == slot
         {
-            // 주소는 받았고 저장장치가 아니다(또는 저장장치로 켤 수 없다): 키보드·마우스·패드로 붙여 본다
+            // 주소는 받았고 저장장치가 아니다(또는 저장장치로 켤 수 없다): 키보드·패드로 붙여 본다
             m.dead = true;
             let got = self.adopt_any(&mut m.d, slot, take);
             m.d.slot = 0;
@@ -417,7 +404,7 @@ impl Xhci {
         let cfg = d.cfg;
         let kind = hotplug::classify(&cfg[..d.cfg_len]);
         let what = match kind {
-            hotplug::NewDev::KbdMouse { .. } | hotplug::NewDev::Kbd(_) | hotplug::NewDev::Mouse(_) => match self.adopt_input(d, &kind, take.kbds, take.mice) {
+            hotplug::NewDev::Kbd(info) => match self.adopt_kbd(d, info, take.kbds) {
                 Ok(Some(a)) => a,
                 Ok(None) => Attach::NoSpare,
                 Err(e) => {

@@ -21,7 +21,6 @@ pub mod mem;
 pub mod pe;
 pub mod sha256;
 pub mod sound;
-pub mod touch;
 pub mod board;
 pub mod usbsound;
 

@@ -93,52 +93,6 @@ impl Keyboard {
     }
 }
 
-/// 마우스 보고 한 번의 결과.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct MouseEvent {
-    /// 지금 눌린 단추 비트(1 = 왼쪽, 2 = 오른쪽, 4 = 가운데 …)
-    pub buttons: u8,
-    /// 이번 보고에서 새로 눌린 단추
-    pub pressed: u8,
-    /// 이번 보고에서 뗀 단추
-    pub released: u8,
-    /// 이동량(부호 있음, 오른쪽·아래가 +)
-    pub dx: i8,
-    pub dy: i8,
-    /// 휠(위로 +). 보고가 3바이트면 0.
-    pub wheel: i8,
-}
-
-/// HID 부트 마우스: `[단추 비트, dx, dy, (휠)]`. 단추 변화를 찾기 위해 이전 단추 상태를 기억한다.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct Mouse {
-    buttons: u8,
-}
-
-impl Mouse {
-    pub const fn new() -> Self {
-        Self { buttons: 0 }
-    }
-
-    /// 새 보고(3바이트 이상)를 해석한다. 이동도 단추 변화도 없으면 `None`.
-    pub fn update(&mut self, report: &[u8]) -> Option<MouseEvent> {
-        if report.len() < 3 {
-            return None;
-        }
-        let b = report[0] & 0x1F;
-        let e = MouseEvent {
-            buttons: b,
-            pressed: b & !self.buttons,
-            released: self.buttons & !b,
-            dx: report[1] as i8,
-            dy: report[2] as i8,
-            wheel: report.get(3).map_or(0, |&w| w as i8),
-        };
-        self.buttons = b;
-        (e.pressed != 0 || e.released != 0 || e.dx != 0 || e.dy != 0 || e.wheel != 0).then_some(e)
-    }
-}
-
 /// HID 키보드 사용 번호 → 영문 자판 ASCII(소문자·숫자·기호, Shift 없음). 모르면 `None`.
 pub fn usage_to_ascii(u: u8, shift: bool) -> Option<u8> {
     const LOWER: &[u8; 0x38 - 0x04 + 1] = b"abcdefghijklmnopqrstuvwxyz1234567890\n\x1b\x08\t -=[]\\#;'`,./";
@@ -204,20 +158,6 @@ mod tests {
         assert_eq!(usage_to_ascii(0x2C, false), Some(b' '));
         assert_eq!(usage_to_ascii(0x38, true), Some(b'?'));
         assert_eq!(usage_to_ascii(0x3A, false), None, "F1 은 글자가 아님");
-    }
-
-    #[test]
-    fn mouse_reports() {
-        let mut m = Mouse::new();
-        assert_eq!(m.update(&[0, 0, 0]), None, "아무 변화 없음");
-        let e = m.update(&[1, 5, 0xFB]).unwrap();
-        assert_eq!((e.buttons, e.pressed, e.released, e.dx, e.dy, e.wheel), (1, 1, 0, 5, -5, 0));
-        let e = m.update(&[1, 0, 1, 0xFF]).unwrap();
-        assert_eq!((e.pressed, e.released, e.dy, e.wheel), (0, 0, 1, -1));
-        assert_eq!(m.update(&[1, 0, 0, 0]), None, "그대로");
-        let e = m.update(&[2, 0, 0]).unwrap();
-        assert_eq!((e.pressed, e.released, e.buttons), (2, 1, 2));
-        assert_eq!(m.update(&[0, 0]), None, "짧은 보고");
     }
 
     #[test]

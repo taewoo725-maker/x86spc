@@ -1,5 +1,5 @@
 // made in Kim.T.W. 수정일 : 2026-12-19
-//! 소리·터치패드·기종·유선랜 블록이 같이 쓰는 부팅 쪽 일 (메인 코어, USB 를 넘겨받기 전 `BootVol` 로 — 무선랜 `wifi_block` 과 같은 길).
+//! 소리·기종·유선랜 블록이 같이 쓰는 부팅 쪽 일 (메인 코어, USB 를 넘겨받기 전 `BootVol` 로 — 무선랜 `wifi_block` 과 같은 길).
 //!
 //! - [`dirs`]·[`read_ini`] — `DRV\<종류>\` 아래 블록 폴더와 그 `BLOCK.INI` 만 읽는다 (다른 종류 폴더는 보지 않는다).
 //! - [`prepare`] — 폴더 하나에서 쓸 `.DRV`(첫째 + 대신 쓸 것)와 자료 파일을 고르고 지문을 확인한다 (PC 기억 `PCMEM.INI`·"시도 중"·"안 되는 파일" 표를 같이 봄).
@@ -152,7 +152,7 @@ pub(super) fn prepare(t: &BspToken, v: &BootVol, class: u32, block: Name, bi: &'
         note!("DRVM.pick class={} block={} res=none (no usable .DRV) -> built-in", class, block);
         return None;
     }
-    // 붙박이 코드가 늘 받치는 종류(소리·터치패드·기종·유선랜)는 "이 PC 에서 안 된다고 적힌" 파일을 마지막 수단으로도 다시 쓰지 않는다 (무선랜은 블록이 유일한 길일 수 있어 다시 써 본다)
+    // 붙박이 코드가 늘 받치는 종류(소리·기종·유선랜)는 "이 PC 에서 안 된다고 적힌" 파일을 마지막 수단으로도 다시 쓰지 않는다 (무선랜은 블록이 유일한 길일 수 있어 다시 써 본다)
     if class != drvabi::CLASS_WIFI {
         for s in picked.iter_mut() {
             if s.as_ref().is_some_and(|p| p.cand.why == drvmgr::choose::Why::LastResort) {
@@ -211,12 +211,6 @@ impl Guard {
         self.hi.store(u64::from_le_bytes([b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]]), Ordering::Relaxed);
         self.t.store(core::ptr::from_ref(t).cast_mut(), Ordering::Release);
     }
-    /// 이미 건 표시(`arm`) 의 내용만 다른 파일로 바꾼다 (토큰은 그대로)
-    pub(super) fn retarget(&self, class: u32, chip: (u16, u16), sha: &[u8; 32]) {
-        let b = Mark::new(class, chip, sha).bytes();
-        self.lo.store(u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]), Ordering::Relaxed);
-        self.hi.store(u64::from_le_bytes([b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]]), Ordering::Relaxed);
-    }
     /// 펌웨어 감시 타이머를 건다 (`secs` 초 안에 [`Self::watchdog_off`] 하지 않으면 PC 가 다시 시작됨 — 켜다 멈춘 블록을 다음 부팅이 건너뛰게)
     pub(super) fn watchdog_on(&self, secs: usize) {
         // SAFETY: 위 `begin` 과 같다.
@@ -229,9 +223,6 @@ impl Guard {
         if let Some(t) = unsafe { self.t.load(Ordering::Acquire).as_ref() } {
             hal::uefi::watchdog_off(t);
         }
-    }
-    pub(super) fn disarm(&self) {
-        self.t.store(core::ptr::null_mut(), Ordering::Release);
     }
     pub(super) fn begin(&self) {
         // SAFETY: `arm` 이 건 부팅 토큰 — 메인 루프(토큰 주인)가 도는 동안 산다. 널이면 아무것도 안 한다. 메인 코어만 부른다.

@@ -171,7 +171,7 @@ pub const fn unpack(v: u64) -> (u32, i32) {
 pub const CLASS_WIFI: u32 = 1;
 /// 소리 코덱 (`DRV\SOUND\`) — 자리만 잡아 둠
 pub const CLASS_SOUND: u32 = 2;
-/// 터치패드 (`DRV\TOUCH\`) — 자리만 잡아 둠
+/// 터치패드 (`DRV\TOUCH\`) — 번호만 남김 (이 에뮬레이터는 터치패드를 쓰지 않음)
 pub const CLASS_TOUCH: u32 = 3;
 /// 유선랜 (`DRV\LAN\`) — 자리만 잡아 둠
 pub const CLASS_LAN: u32 = 4;
@@ -288,7 +288,6 @@ const _: () = {
 };
 
 pub mod sound;
-pub mod touch;
 pub mod lan;
 pub mod board;
 pub mod usbsound;
