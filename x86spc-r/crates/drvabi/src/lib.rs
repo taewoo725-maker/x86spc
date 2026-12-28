@@ -288,7 +288,6 @@ const _: () = {
 };
 
 pub mod sound;
-pub mod touch;
 pub mod lan;
 pub mod board;
 pub mod usbsound;

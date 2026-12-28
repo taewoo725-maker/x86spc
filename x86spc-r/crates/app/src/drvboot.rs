@@ -1,4 +1,4 @@
-//! 부팅 때 드라이버 블록(소리·터치패드·기종) 고르기·올리기 (USB 를 넘겨받기 전, 펌웨어 파일 길).
+//! 부팅 때 드라이버 블록(소리·기종) 고르기·올리기 (USB 를 넘겨받기 전, 펌웨어 파일 길).
 //! NEWmsx `shell/src/drvboot.rs` 에서 무선·유선랜을 뺀 것.
 #![allow(unsafe_code)]
 
@@ -15,7 +15,7 @@ const MAX_PRESENT: usize = 16;
 mod blocks;
 mod classes;
 pub use blocks::tick;
-pub use classes::{board_tick, boot_blocks, sound_result, touch_tick, usb_sound_boot_done, usb_sound_tick};
+pub use classes::{board_tick, boot_blocks, sound_result, usb_sound_boot_done, usb_sound_tick};
 
 /// 블록 폴더 안 파일 읽기 (부팅 USB — 펌웨어 길 또는 넘겨받은 길)
 struct Reader<'a> {

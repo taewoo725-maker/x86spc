@@ -5,7 +5,7 @@
 //! 모든 SFS 손잡이를 모아 볼륨 목록을 만들고(부팅 장치 표시), 볼륨마다 폴더를 훑고 파일을 `SetPosition + Read` 로 범위 읽기 한다.
 //! `uefi_file::BootVolume`(부팅 볼륨의 통째 읽기)과 따로 두었다 — 그 파일은 다른 작업이 같이 만진다. **읽기 전용**.
 
-use super::{Guid, SUCCESS, Status, bus};
+use super::{Guid, SUCCESS, Status};
 use crate::BspToken;
 use core::cell::RefCell;
 use core::ffi::c_void;
@@ -14,11 +14,6 @@ use core::sync::atomic::{AtomicBool, Ordering};
 /// USB 늘리기가 끝난 뒤 켠다: 펌웨어 FAT 드라이버는 옛 FAT·폴더를 기억하고 있어, 이후 쓰기가 한 번이라도 나가면 새 파일 시스템 위에 옛 내용이 덮인다 (9.0.23 에서 실기로 발견).
 /// 한 번 켜면 다시 시작할 때까지 이 길의 쓰기는 모두 "쓰기 보호"로 거절한다.
 static WRITES_LOCKED: AtomicBool = AtomicBool::new(false);
-
-/// 펌웨어 볼륨 쓰기를 모두 막는다 (되돌리지 않음)
-pub fn lock_writes() {
-    WRITES_LOCKED.store(true, Ordering::SeqCst);
-}
 
 /// 쓰기를 막아 두었는가
 pub fn writes_locked() -> bool {
@@ -96,62 +91,6 @@ impl WriteErr {
 const WRITE_CHUNK: usize = 64 << 10;
 /// 이 크기 이하로 쓴 파일은 쓴 뒤 다시 읽어 내용을 비교한다
 const VERIFY_MAX: usize = 4 << 20;
-
-/// 볼륨 하나의 손잡이와 성격
-#[derive(Clone, Copy)]
-pub struct VolHandle {
-    pub handle: *mut c_void,
-    /// 이 프로그램이 실린(부팅) 장치
-    pub boot: bool,
-    /// 장치 경로에 USB 노드가 있음
-    pub usb: bool,
-}
-
-/// 장치 경로에 USB 노드(종류 3, 하위 5·0x0F·0x10)가 있는가
-fn path_has_usb(p: &[u8]) -> bool {
-    let mut i = 0usize;
-    while i + 4 <= p.len() {
-        let (ty, sub, len) = (p[i], p[i + 1], usize::from(u16::from_le_bytes([p[i + 2], p[i + 3]])));
-        if ty == 0x03 && matches!(sub, 0x05 | 0x0F | 0x10) {
-            return true;
-        }
-        if len < 4 {
-            break;
-        }
-        i += len;
-    }
-    false
-}
-
-/// 모든 SFS 볼륨의 손잡이를 `out` 에 채우고 개수를 돌려준다. 부팅 장치가 있으면 항상 맨 앞(`out[0]`).
-pub fn volumes(t: &BspToken, out: &mut [VolHandle]) -> usize {
-    let mut hs = [core::ptr::null_mut::<c_void>(); 32];
-    let n = bus::handles_with(t, &SFS_GUID, &mut hs);
-    let boot = super::file::boot_device_handle(t);
-    let mut k = 0usize;
-    let mut put = |h: *mut c_void, is_boot: bool, k: &mut usize| {
-        if *k < out.len() {
-            out[*k] = VolHandle { handle: h, boot: is_boot, usb: path_has_usb(bus::device_path(t, h)) };
-            *k += 1;
-        }
-    };
-    if let Some(b) = boot
-        && hs[..n].contains(&b)
-    {
-        put(b, true, &mut k);
-    }
-    for &h in &hs[..n] {
-        if Some(h) != boot {
-            put(h, false, &mut k);
-        }
-    }
-    k
-}
-
-/// 이 손잡이에 펌웨어 파일 시스템이 붙어 있는가(없으면 BlockIo 로 직접 읽어 볼 후보)
-pub fn has_sfs(t: &BspToken, h: *mut c_void) -> bool {
-    !super::handle_protocol(t, h, &SFS_GUID).is_null()
-}
 
 /// 열어 둔 파일 하나(연속으로 읽을 때 다시 안 열려고)
 struct Cache {
@@ -621,24 +560,6 @@ impl Vol {
         let f = self.open_mode(trim_path(path), MODE_READ | MODE_WRITE, 0)?;
         let is_dir = Self::file_size_of(f).is_some_and(|r| r.1);
         let mut r = if is_dir { Err(WriteErr::WrongKind) } else { Self::write_all(f, off, data) };
-        if r.is_ok() {
-            r = Self::flush_file(f);
-        }
-        // SAFETY: 연 것 닫기.
-        let c = unsafe { ((*f).close)(f) };
-        r?;
-        if c == SUCCESS { Ok(()) } else { Err(WriteErr::from_status(c)) }
-    }
-
-    /// 있는 파일의 크기를 `len` 으로 줄이거나 늘린다
-    pub fn set_len(&self, path: &str, len: u64) -> Result<(), WriteErr> {
-        self.drop_cache();
-        if self.read_only() {
-            return Err(WriteErr::ReadOnly);
-        }
-        let f = self.open_mode(trim_path(path), MODE_READ | MODE_WRITE, 0)?;
-        let is_dir = Self::file_size_of(f).is_some_and(|r| r.1);
-        let mut r = if is_dir { Err(WriteErr::WrongKind) } else { Self::set_size(f, len) };
         if r.is_ok() {
             r = Self::flush_file(f);
         }

@@ -8,7 +8,6 @@ use super::{Guid, SUCCESS, Status};
 use crate::BspToken;
 
 const GOP_GUID: Guid = Guid(0x9042_a9de, 0x23dc, 0x4a38, [0x96, 0xfb, 0x7a, 0xde, 0xd0, 0x80, 0x51, 0x6a]);
-const EDID_ACTIVE_GUID: Guid = Guid(0xbd8c_1056, 0x9f36, 0x44ec, [0x92, 0xa8, 0xa6, 0x33, 0x7f, 0x81, 0x79, 0x86]);
 
 #[repr(C)]
 struct ModeInfo {
@@ -49,12 +48,6 @@ struct GopProto {
     mode: *const Mode,
 }
 
-#[repr(C)]
-struct EdidProto {
-    size: u32,
-    edid: *const u8,
-}
-
 /// 지금 화면 모드.
 #[derive(Debug, Clone, Copy)]
 pub struct ModeNow {
@@ -79,31 +72,6 @@ impl Gop {
     pub fn locate(t: &BspToken) -> Option<Self> {
         let p = super::locate_protocol(t, &GOP_GUID) as *mut GopProto;
         (!p.is_null()).then_some(Self { p })
-    }
-
-    /// GOP 를 가진 손잡이 **모두**를 `out` 에 채운다(펌웨어가 알려 주는 차례). 개수를 돌려준다.
-    /// 9.0.23 `vo_scan` 처럼 그래픽 출력이 여럿(내장+외장·HDMI)일 때 고르기 위한 목록.
-    pub fn locate_all(t: &BspToken, out: &mut [Option<Gop>]) -> usize {
-        let mut hs = [core::ptr::null_mut(); 16];
-        let n = super::bus::handles_with(t, &GOP_GUID, &mut hs);
-        let mut k = 0;
-        for &h in &hs[..n] {
-            if k >= out.len() {
-                break;
-            }
-            let p = super::bus::handle_protocol(t, h, &GOP_GUID) as *mut GopProto;
-            if !p.is_null() {
-                out[k] = Some(Self { p });
-                k += 1;
-            }
-        }
-        k
-    }
-
-    /// 두 GOP 가 같은 화면 메모리를 가리키는가(같은 출력이 두 손잡이로 보일 때 목록에서 빼는 데 씀 — 9.0.23 `vo_scan` 중복 제거)
-    pub fn same_fb(&self, o: &Gop) -> bool {
-        let (a, b) = (self.now(), o.now());
-        a.fb_base != 0 && a.fb_base == b.fb_base
     }
 
     /// 뒷버퍼 `buf`(폭 `bw` 화소)의 사각형 `(sx, sy, w, h)` 를 화면의 `(dx, dy)` 로 — 작은 버퍼로 화면 일부만 그릴 때(진단 표시).
@@ -138,23 +106,6 @@ impl Gop {
         }
         // SAFETY: 방금 받은 모드 정보.
         unsafe { Some(((*info).hres, (*info).vres, (*info).pixel_format)) }
-    }
-
-    /// 고른 모드 번호 (RGB/BGR 8비트, 800×600~1920×1200, 가장 넓은 것; 없으면 지금 모드). 9.0.23 은 640×480 부터였으나 쓸 일이 없어 뺌 (사용자 2026-12-07).
-    pub fn pick_mode(&self) -> u32 {
-        let mut best = self.now().mode;
-        let mut best_area = 0u32;
-        for i in 0..self.max_mode() {
-            let Some((w, h, pf)) = self.query(i) else { continue };
-            if pf > 1 || !(800..=1920).contains(&w) || !(600..=1200).contains(&h) {
-                continue;
-            }
-            if w * h > best_area {
-                best_area = w * h;
-                best = i;
-            }
-        }
-        best
     }
 
     pub fn set_mode(&self, _t: &BspToken, i: u32) -> bool {
@@ -205,32 +156,7 @@ impl Gop {
     }
 }
 
-/// 화면 메모리의 화소 하나를 직접 쓴다 (작은 표시등용 — 뒤 버퍼·Blt 를 거치지 않음). 화면 밖이면 아무것도 하지 않는다.
-pub fn direct_put(mode: &ModeNow, x: u32, y: u32, v: u32) {
-    let at = (y as usize * mode.stride as usize + x as usize) * 4;
-    if mode.fb_base == 0 || x >= mode.w || y >= mode.h || mode.stride < mode.w || at + 4 > mode.fb_size {
-        return;
-    }
-    // SAFETY: GOP 가 준 화면 메모리 안(위에서 크기 확인).
-    unsafe { ((mode.fb_base as usize + at) as *mut u32).write_volatile(v) };
-}
-
-/// 뒤 버퍼(주소 `back`, 화소 `len` 개)의 `i` 번째 화소를 읽는다 — 버퍼를 빌릴 수 없는 자리(표시등)에서 그 자리 그림을 되돌릴 때.
-/// `back` 은 프로그램이 끝날 때까지 살아 있는 뒤 버퍼여야 하고, 그 버퍼에 쓰는 코어(메인)에서만 부른다. 범위 밖이면 0.
-pub fn peek_back(back: usize, len: usize, i: usize) -> u32 {
-    if back == 0 || i >= len {
-        return 0;
-    }
-    // SAFETY: 살아 있는 뒤 버퍼의 범위 안 화소 하나를 읽는다. 같은 코어라 쓰는 쪽과 겹치지 않는다.
-    unsafe { (back as *const u32).add(i).read() }
-}
-
 static UPLOADS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-
-/// 지금까지 화면에 올린 횟수 (Blt·직접 복사). "화면이 내가 마지막으로 올린 그대로인가" 를 아는 데 쓴다
-pub fn uploads() -> u32 {
-    UPLOADS.load(core::sync::atomic::Ordering::Relaxed)
-}
 
 fn count_upload() {
     UPLOADS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
@@ -264,41 +190,4 @@ pub fn direct_copy(mode: &ModeNow, buf: &[u32], w: u32, r: (u32, u32, u32, u32))
     }
     // SAFETY: 쓰기 결합 버퍼를 내보냄.
     unsafe { core::arch::asm!("sfence", options(nostack, preserves_flags)) };
-}
-
-/// 화면 메모리의 화소 하나를 읽는다 (점검용 — 느리므로 몇 개만). 범위 밖이면 `None`
-pub fn read_px(mode: &ModeNow, x: u32, y: u32) -> Option<u32> {
-    let at = y as usize * mode.stride as usize * 4 + x as usize * 4;
-    if x >= mode.w || y >= mode.h || at + 4 > mode.fb_size || mode.fb_base == 0 {
-        return None;
-    }
-    // SAFETY: 펌웨어가 알려 준 화면 메모리 안 (위에서 크기 확인)
-    Some(unsafe { core::ptr::read_volatile((mode.fb_base as usize + at) as *const u32) } & 0x00FF_FFFF)
-}
-
-/// EDID 의 화면 실제 크기 (가로 mm, 세로 mm) — 9.0.23 과 같은 읽기: 상세 타이밍 블록, 없으면 기본 블록 cm.
-/// 모르면 0.
-pub fn edid_mm(t: &BspToken) -> (u32, u32) {
-    let p = super::locate_protocol(t, &EDID_ACTIVE_GUID) as *const EdidProto;
-    if p.is_null() {
-        return (0, 0);
-    }
-    // SAFETY: 펌웨어가 준 EDID (size 바이트).
-    unsafe {
-        if (*p).edid.is_null() || (*p).size < 128 {
-            return (0, 0);
-        }
-        let e = core::slice::from_raw_parts((*p).edid, 128);
-        let mut mm_h = u32::from(e[0x36 + 13]) | (u32::from(e[0x36 + 14] & 0x0F) << 8);
-        if mm_h == 0 || mm_h > 2000 {
-            mm_h = u32::from(e[0x16]) * 10;
-        }
-        let mm_h = if (80..=2000).contains(&mm_h) { mm_h } else { 0 };
-        let mut mm_w = u32::from(e[0x36 + 12]) | (u32::from(e[0x36 + 14] & 0xF0) << 4);
-        if mm_w == 0 || mm_w > 3000 {
-            mm_w = u32::from(e[0x15]) * 10;
-        }
-        let mm_w = if (80..=3000).contains(&mm_w) { mm_w } else { 0 };
-        (mm_w, mm_h)
-    }
 }

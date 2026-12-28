@@ -33,7 +33,7 @@ for f in ("BLOCK.INI", "QEMUTESTSND_v1.DRV"):
 # X86MSX 에서 가져온 실제 블록 (tools/drv_sync.py 가 usb/DRV 에 둔 것)
 REAL = []
 udrv = os.path.join(ROOT, "usb", "DRV")
-for c in ("SOUND", "TOUCH", "BOARD"):
+for c in ("SOUND", "BOARD"):
     cdir = os.path.join(udrv, c)
     if not os.path.isdir(cdir):
         continue

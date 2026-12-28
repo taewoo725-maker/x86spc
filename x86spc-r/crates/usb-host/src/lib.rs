@@ -18,7 +18,6 @@ pub mod ctx;
 pub mod desc;
 pub mod devpath;
 pub mod hid;
-pub mod hidmouse;
 pub mod hidpad;
 pub mod hotplug;
 pub mod hub;

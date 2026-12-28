@@ -28,9 +28,6 @@ impl BlockRead for UsbDisk<'_> {
     }
 }
 
-/// 마지막 쓰기가 "쓰기 보호 장치"라서 실패했는가 (쓰기가 성공하면 다시 거짓). 위쪽(셸)이 저장 실패의 이유를 "쓰기 보호"로 알리는 데 쓴다
-pub static WRITE_PROTECTED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
-
 /// 쓰기: [`Msc::enable_writes`]를 켠 장치만. 쓰기 크기는 한 번에 [`IO_CHUNK`]씩 나눈다.
 impl BlockWrite for UsbDisk<'_> {
     fn write(&mut self, lba: u64, buf: &[u8]) -> Result<(), IoError> {
@@ -41,11 +38,7 @@ impl BlockWrite for UsbDisk<'_> {
         let mut at = lba;
         while done < buf.len() {
             let n = (buf.len() - done).min(IO_CHUNK);
-            self.m.write(self.x, at, &buf[done..done + n]).map_err(|e| {
-                WRITE_PROTECTED.store(matches!(e, crate::xhci::Error::Unsupported(m) if m == crate::xhci::WRITE_PROTECTED_MSG), core::sync::atomic::Ordering::Relaxed);
-                IoError
-            })?;
-            WRITE_PROTECTED.store(false, core::sync::atomic::Ordering::Relaxed);
+            self.m.write(self.x, at, &buf[done..done + n]).map_err(|_| IoError)?;
             done += n;
             at += (n / 512) as u64;
         }

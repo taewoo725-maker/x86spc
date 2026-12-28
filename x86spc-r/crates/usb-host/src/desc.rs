@@ -199,11 +199,6 @@ pub fn find_hid_keyboard(cfg: &[u8]) -> Option<HidKbd> {
     find_hid_boot(cfg, crate::hid::PROTO_KEYBOARD)
 }
 
-/// 설정 서술자에서 HID 부트 마우스(클래스 3, 하위 1, 방식 2)를 찾는다. 첫 번째 것만. (같은 구조체 `HidKbd` — 끝점 정보뿐)
-pub fn find_hid_mouse(cfg: &[u8]) -> Option<HidKbd> {
-    find_hid_boot(cfg, crate::hid::PROTO_MOUSE)
-}
-
 fn find_hid_boot(cfg: &[u8], proto: u8) -> Option<HidKbd> {
     if cfg.len() < 9 || cfg[1] != 2 {
         return None;
@@ -610,27 +605,10 @@ mod tests {
         let mut mouse = kbd;
         mouse[16] = 2;
         assert!(find_hid_keyboard(&mouse).is_none());
-        let m = find_hid_mouse(&mouse).unwrap();
-        assert_eq!((m.iface, m.ep_addr, m.max_packet), (0, 0x81, 8));
-        assert!(find_hid_mouse(&kbd).is_none());
         // 허브: 인터페이스 0 (9/0/0) + 인터럽트 IN 0x81
         let hub = [9, 2, 25, 0, 1, 1, 0, 0xE0, 0, 9, 4, 0, 0, 1, 9, 0, 0, 0, 7, 5, 0x81, 3, 1, 0, 12];
         assert_eq!(find_hub(&hub), Some((1, 0x81, 1, 12)));
         assert!(find_hid_keyboard(&hub).is_none());
-    }
-
-    #[test]
-    fn finds_keyboard_and_mouse_in_one_device() {
-        // 무선 수신기: 인터페이스 0 = 키보드(끝점 0x81), 인터페이스 1 = 마우스(끝점 0x82)
-        let mut c: Vec<u8> = vec![9, 2, 0, 0, 2, 1, 0, 0xA0, 50];
-        for (iface, proto, ep) in [(0u8, 1u8, 0x81u8), (1, 2, 0x82)] {
-            c.extend_from_slice(&[9, 4, iface, 0, 1, 3, 1, proto, 0, 9, 0x21, 0x11, 1, 0, 1, 0x22, 63, 0, 7, 5, ep, 3, 8, 0, 10]);
-        }
-        let n = c.len() as u16;
-        c[2..4].copy_from_slice(&n.to_le_bytes());
-        let (k, m) = (find_hid_keyboard(&c).unwrap(), find_hid_mouse(&c).unwrap());
-        assert_eq!((k.iface, k.ep_addr, k.config_value), (0, 0x81, 1));
-        assert_eq!((m.iface, m.ep_addr, m.config_value), (1, 0x82, 1));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! X86SPC Rust 판 UEFI 앱 — 1단계: 원본(NEWmsx)과 같은 순서로 드라이버를 켜고 점검 화면을 낸다.
-//! 순서: 초기화 → TSC → 큰 스택 → 드라이버 블록(기종→소리→USB 소리→터치패드) → 화면 → USB 넘겨받기(안 되면 펌웨어 길)
+//! 순서: 초기화 → TSC → 큰 스택 → 드라이버 블록(기종→소리→USB 소리) → 화면 → USB 넘겨받기(안 되면 펌웨어 길)
 //! → 일꾼 코어 → (기계 만들기: 2단계) → 소리 → 키 고리. (docs/14 §10)
 #![cfg_attr(target_os = "uefi", no_std)]
 #![cfg_attr(target_os = "uefi", no_main)]
@@ -353,7 +353,6 @@ mod app {
                     self.ps2_hold = 2;
                 }
             }
-            drvboot::touch_tick();
             drvboot::board_tick();
             let mut both = self.usb_keys;
             for (a, b) in both.0.iter_mut().zip(self.ps2_keys.0) {

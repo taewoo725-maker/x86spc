@@ -302,8 +302,7 @@ scenario("file_bad_fonts", {}, {f"fonts/{n}": os.urandom(3000) for n in ("ui400.
 scenario("file_no_mc6847", {}, {"Machines/SPC-1000/MC6847.ROM": None})
 scenario("file_no_fddrom", {}, {"Machines/SPC-1000/sd725a.bin": None})
 scenario("file_no_drv", {}, {"DRV": None})
-scenario("file_bad_drv", {}, {"DRV/SOUND/ALC298/ALC298_v1.DRV": os.urandom(5000), "DRV/BOARD/LG_GRAM/BLOCK.INI": os.urandom(400),
-                              "DRV/TOUCH/I2CHID_AMD/I2CHID_AMD_v1.DRV": b""})
+scenario("file_bad_drv", {}, {"DRV/SOUND/ALC298/ALC298_v1.DRV": os.urandom(5000), "DRV/BOARD/LG_GRAM/BLOCK.INI": os.urandom(400)})
 scenario("file_no_media", {}, {"TAPE.TAP": None, "DISK.DSK": None})
 scenario("file_bad_ini", {}, {"X86SPC.INI": os.urandom(3000)})
 scenario("file_odd_ini", {}, {"X86SPC.INI": b"Volume=999\r\nVdpUnit=x\r\nTapeDir=" + b"A" * 600 + b"\r\nKey.99.99=10\r\nKey.1.5=zz,100,,\r\nKey.=\r\n=\r\n" + b"x" * 20000})

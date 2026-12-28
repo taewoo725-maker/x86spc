@@ -45,7 +45,6 @@ struct BootServices {
     f: [*const c_void; 44],
 }
 const BS_CREATE_EVENT: usize = 7;
-const BS_WAIT_FOR_EVENT: usize = 9;
 const BS_STALL: usize = 28;
 const BS_LOCATE_PROTOCOL: usize = 37;
 
@@ -263,50 +262,6 @@ pub enum TscMethod {
     StallPmDisagree,
 }
 
-/// 마지막 [`tsc_calibrate`] 의 근거 값들(진단 로그용 — 화면에 안 띄움).
-#[derive(Debug, Clone, Copy, Default)]
-pub struct TscReport {
-    /// 기준 시계(PM 타이머/HPET)로 잰 값. 없으면 0
-    pub ref_hz: u64,
-    /// 기준 시계 이름 (0 없음 · 1 PM I/O · 2 PM 메모리 · 3 HPET)
-    pub ref_kind: u8,
-    /// CPUID 16h 기본 주파수 MHz — **표시용**(SDM: 실제 값이 아님, 계산에 안 씀). 없으면 0
-    pub base_mhz: u32,
-    /// CPUID 15h 로 계산한 값(없으면 0), 출처는 [`crate::cpuinfo::CpuidSrc`]
-    pub cpuid_hz: u64,
-    pub cpuid_src: u8,
-    /// Stall 로 잰 값(교차 확인을 했을 때만, 없으면 0)
-    pub stall_hz: u64,
-    /// CPUID 0x80000007 EDX[8]: 불변(invariant) TSC
-    pub invariant: bool,
-    pub family: u32,
-    pub model: u32,
-    /// 보정에 걸린 대략의 시간(마이크로초, TSC 로 측정)
-    pub took_us: u64,
-}
-
-#[cfg(feature = "diag")]
-static REPORT: [core::sync::atomic::AtomicU64; 8] = [const { core::sync::atomic::AtomicU64::new(0) }; 8];
-
-/// 마지막 보정의 근거 값. 보정 전에는 모두 0. (시험판 전용 — 진단 로그)
-#[cfg(feature = "diag")]
-pub fn tsc_report() -> TscReport {
-    use core::sync::atomic::Ordering::Relaxed;
-    let g = |i: usize| REPORT[i].load(Relaxed);
-    TscReport {
-        ref_hz: g(0),
-        ref_kind: g(1) as u8,
-        cpuid_hz: g(2),
-        cpuid_src: g(3) as u8,
-        stall_hz: g(4),
-        invariant: g(5) & 1 != 0,
-        family: (g(5) >> 8) as u32 & 0xFFF,
-        model: (g(5) >> 20) as u32 & 0xFFF,
-        took_us: g(6),
-        base_mhz: g(7) as u32,
-    }
-}
-
 fn inl(port: u16) -> u32 {
     let v: u32;
     // SAFETY: x86 포트 입력 — ACPI PM 타이머 포트만(FADT 가 알려 준 것).
@@ -331,10 +286,6 @@ struct CpuidTsc {
     hz: Option<(u64, crate::cpuinfo::CpuidSrc)>,
     family: u32,
     model: u32,
-    /// 불변 TSC (0x80000007 EDX[8])
-    invariant: bool,
-    /// 16h 기본 주파수 MHz(표시용)
-    base_mhz: u32,
     /// `MSR_PLATFORM_INFO` 를 읽어도 되는 CPU 인지
     platform_info_ok: bool,
 }
@@ -350,14 +301,10 @@ fn cpuid_tsc() -> CpuidTsc {
         let v1 = __cpuid(1);
         let (family, model) = crate::cpuinfo::family_model(v1.eax);
         let l15 = if max >= 0x15 { __cpuid_count(0x15, 0) } else { core::arch::x86_64::CpuidResult { eax: 0, ebx: 0, ecx: 0, edx: 0 } };
-        let base_mhz = if intel && max >= 0x16 { __cpuid_count(0x16, 0).eax & 0xFFFF } else { 0 };
-        let invariant = __cpuid(0x8000_0000).eax >= 0x8000_0007 && __cpuid(0x8000_0007).edx & (1 << 8) != 0;
         CpuidTsc {
             hz: crate::cpuinfo::cpuid_tsc_hz(max, (l15.eax, l15.ebx, l15.ecx), family, model, intel),
             family,
             model,
-            invariant,
-            base_mhz,
             platform_info_ok: crate::cpuinfo::platform_info_allowed(intel, v1.ecx & (1 << 31) != 0, family, model),
         }
     }
@@ -369,20 +316,12 @@ fn cpuid_tsc() -> CpuidTsc {
 /// (SMI 가 한 번 끼어도 가운데 값이 흡수; 예전 200 ms × 3 = 0.6 s 에서 단축 — 3.58 MHz 에서 60 ms = 21 만 틱이라 ±1 틱 오차는 5 ppm).
 /// ② 교차 확인 — CPUID 15h/16h 계산값이 있으면 그것과(공짜), 없으면 Stall(최소 3회 40 ms)과 1 % 안에서 맞는지. 어긋나면 Stall 값을 쓴다(9.0.23 과 같은 안전장치).
 /// ③ 기준 시계가 없거나 못 쓰면: CPUID 15h(결정 클럭 0 이면 표 19-91) → `MSR_PLATFORM_INFO[15:8]`×버스 클럭(Intel Nehalem 이후, 가상 머신 제외) → Stall(최소 3회).
-/// CPUID 16h 는 SDM 이 "실제 값 아님"이라 계산에 쓰지 않고 [`TscReport::base_mhz`] 표시만.
+/// CPUID 16h 는 SDM 이 "실제 값 아님"이라 쓰지 않는다.
 /// AMD 는 CPUID 15h 가 없다 → PM 타이머/HPET → Stall.
 /// QEMU 에서 Stall 한 번은 실행마다 ±5 % 흔들렸음 (11-24) — 두 시계를 같은 순간에 읽으면 그 사이 멈춤과 상관없다.
 pub fn tsc_calibrate(t: &BspToken) -> (u64, TscMethod) {
-    #[cfg(feature = "diag")]
-    use core::sync::atomic::Ordering::Relaxed;
-    let began = crate::time::tsc();
     let ci = cpuid_tsc();
     let cpuid = ci.hz;
-    let mut rep = TscReport { invariant: ci.invariant, family: ci.family, model: ci.model, base_mhz: ci.base_mhz, ..TscReport::default() };
-    if let Some((hz, src)) = cpuid {
-        rep.cpuid_hz = hz;
-        rep.cpuid_src = src as u8 + 1;
-    }
     let (hz, method) = 'pick: {
         // ① 기준 시계
         let clocks = [pm_timer_clock(t), hpet_clock(t)];
@@ -402,13 +341,10 @@ pub fn tsc_calibrate(t: &BspToken) -> (u64, TscMethod) {
                 continue;
             }
             let hz = crate::cpuinfo::median3(r);
-            let (kind, m) = match c {
-                RefClock::PmIo(..) => (1, TscMethod::PmTimer),
-                RefClock::PmMem(..) => (2, TscMethod::PmTimer),
-                RefClock::Hpet(..) => (3, TscMethod::Hpet),
+            let m = match c {
+                RefClock::PmIo(..) | RefClock::PmMem(..) => TscMethod::PmTimer,
+                RefClock::Hpet(..) => TscMethod::Hpet,
             };
-            rep.ref_hz = hz;
-            rep.ref_kind = kind;
             // ② 교차 확인
             if cpuid.is_some() {
                 if let Some((ch, _)) = cpuid
@@ -418,7 +354,6 @@ pub fn tsc_calibrate(t: &BspToken) -> (u64, TscMethod) {
                 }
             } else {
                 let st = stall_min_hz(t);
-                rep.stall_hz = st;
                 if crate::cpuinfo::agree(hz, st, 10) {
                     break 'pick (hz, m);
                 }
@@ -426,7 +361,6 @@ pub fn tsc_calibrate(t: &BspToken) -> (u64, TscMethod) {
             }
             // CPUID 와 어긋남 → 어느 쪽이 맞는지 Stall 이 가른다(9.0.23 과 같은 값)
             let st = stall_min_hz(t);
-            rep.stall_hz = st;
             break 'pick (st, TscMethod::StallPmDisagree);
         }
         // ③ 기준 시계가 없다
@@ -440,21 +374,8 @@ pub fn tsc_calibrate(t: &BspToken) -> (u64, TscMethod) {
             break 'pick (hz, TscMethod::PlatformInfo);
         }
         let st = stall_min_hz(t);
-        rep.stall_hz = st;
         (st, TscMethod::Stall)
     };
-    // 근거 값 남기기는 시험판(진단 로그)만
-    #[cfg(feature = "diag")]
-    {
-        let took = crate::time::tsc().wrapping_sub(began);
-        rep.took_us = if hz != 0 { (u128::from(took) * 1_000_000 / u128::from(hz)) as u64 } else { 0 };
-        let a = [rep.ref_hz, u64::from(rep.ref_kind), rep.cpuid_hz, u64::from(rep.cpuid_src), rep.stall_hz, u64::from(rep.invariant) | (u64::from(rep.family) << 8) | (u64::from(rep.model) << 20), rep.took_us, u64::from(rep.base_mhz)];
-        for (i, v) in a.iter().enumerate() {
-            REPORT[i].store(*v, Relaxed);
-        }
-    }
-    #[cfg(not(feature = "diag"))]
-    let _ = (rep, began);
     (hz, method)
 }
 
@@ -467,9 +388,6 @@ pub mod bus;
 /// 화면(GOP)·EDID — S1a.
 #[path = "uefi_gop.rs"]
 pub mod gop;
-/// 화면이 지금 그리는 줄 읽기 (화면 맞추기) — 읽기만.
-#[path = "uefi_vsync.rs"]
-pub mod vsync;
 /// 부팅 볼륨 파일 읽기(LoadedImage → Simple File System) — S1a. 쓰기는 없음.
 #[path = "uefi_file.rs"]
 pub mod file;
@@ -540,12 +458,6 @@ pub mod ps2;
 /// 펌웨어 USB 위의 부트 키보드 — S1b.
 #[path = "uefi_usbkbd.rs"]
 pub mod usbkbd;
-/// 펌웨어 길의 마우스·게임패드·펌웨어 포인터(I2C 터치패드 등) — 입력 장치 이식.
-#[path = "uefi_hidin.rs"]
-pub mod hidin;
-/// I2C 터치패드(HID over I2C, AMD DesignWare) — 입력 장치 이식.
-#[path = "uefi_i2ctp.rs"]
-pub mod i2ctp;
 /// 부팅 전 DMA 보호(VT-d) PC 에서 소리 DMA 영역 허락받기 — 9.0.23 `uefi/vtd.c`.
 #[path = "uefi_vtd.rs"]
 pub mod vtd;
@@ -872,13 +784,6 @@ pub fn free_pages(t: &BspToken, mem: &'static mut [u8]) -> bool {
     f(addr as u64, pages) == SUCCESS
 }
 
-/// [`free_pages`] 의 32비트 판.
-pub fn free_u32(t: &BspToken, mem: &'static mut [u32]) -> bool {
-    let n = mem.len() * 4;
-    // SAFETY: 같은 메모리를 바이트로 다시 본다 — 유일한 빌림을 값으로 받았으므로 겹치는 빌림이 없다.
-    free_pages(t, unsafe { core::slice::from_raw_parts_mut(mem.as_mut_ptr().cast::<u8>(), n) })
-}
-
 /// [`alloc_pages`] 의 32비트 판 (화면 뒷버퍼 — 화소 `n` 개).
 pub fn alloc_u32(t: &BspToken, n: usize, below_4g: bool) -> Option<&'static mut [u32]> {
     let b = alloc_pages(t, n * 4, below_4g)?;
@@ -896,116 +801,6 @@ fn rdmsr(msr: u32) -> u64 {
 fn wrmsr(msr: u32, v: u64) {
     // SAFETY: ring 0 MSR 쓰기 (PAT 0x277 만 씀).
     unsafe { core::arch::asm!("wrmsr", in("ecx") msr, in("eax") v as u32, in("edx") (v >> 32) as u32, options(nostack, preserves_flags)) };
-}
-
-/// PAT 항목 1 = WC (9.0.23 `pat_setup`). 이 코어만 (일꾼 코어는 화면 메모리를 안 만짐).
-pub fn pat_setup_wc(_t: &BspToken) {
-    let pat = (rdmsr(0x277) & !(0xFF << 8)) | (0x01 << 8);
-    // SAFETY: 캐시를 비운 뒤 PAT 바꾸기 (규격 권장 순서).
-    unsafe { core::arch::asm!("wbinvd", options(nostack, preserves_flags)) };
-    wrmsr(0x277, pat);
-}
-
-/// CPUID.1 EDX 기능 비트 (MTRR = 12, PAT = 16) 와 ECX[31] 가상 머신. ([`cache_diag`] 만 씀 — 시험판)
-#[cfg(feature = "diag")]
-fn cpuid1() -> (u32, u32) {
-    // SAFETY: CPUID 는 부작용이 없다.
-    #[allow(unused_unsafe)]
-    let r = unsafe { core::arch::x86_64::__cpuid(1) };
-    (r.edx, r.ecx)
-}
-
-/// 화면 메모리 캐시 진단(읽기 전용): PAT·MTRR 가 지금 어떻게 돼 있고 `addr` 이 어떤 형식인지. 아무것도 쓰지 않는다. (시험판 전용)
-#[cfg(feature = "diag")]
-#[derive(Debug, Clone, Copy, Default)]
-pub struct CacheDiag {
-    /// IA32_PAT (0x277)
-    pub pat: u64,
-    /// IA32_MTRRCAP (0xFE): 비트 7:0 = 가변 개수, 비트 8 = 고정, 비트 10 = WC 지원
-    pub mtrr_cap: u64,
-    /// IA32_MTRR_DEF_TYPE (0x2FF)
-    pub mtrr_def: u64,
-    /// `addr` 의 가변 MTRR 기준 형식(0 UC · 1 WC · 4 WT · 5 WP · 6 WB, [`crate::cpuinfo::mtrr_type_at`])
-    pub mtrr_type: u8,
-}
-
-/// [`CacheDiag`] 를 읽는다. CPUID 에 MTRR·PAT 가 없으면 `None`(MSR 를 읽으면 `#GP`).
-/// 코어마다 MTRR·PAT 가 같아야 하는데(SDM §11.11.8) 지금 코어(메인) 것만 본다.
-#[cfg(feature = "diag")]
-pub fn cache_diag(addr: u64) -> Option<CacheDiag> {
-    let (edx, _) = cpuid1();
-    if edx & (1 << 12) == 0 || edx & (1 << 16) == 0 {
-        return None;
-    }
-    let cap = rdmsr(0xFE);
-    let def = rdmsr(0x2FF);
-    let n = ((cap & 0xFF) as u32).min(16);
-    let mut pairs = [(0u64, 0u64); 16];
-    for i in 0..n {
-        pairs[i as usize] = (rdmsr(0x200 + 2 * i), rdmsr(0x201 + 2 * i));
-    }
-    Some(CacheDiag { pat: rdmsr(0x277), mtrr_cap: cap, mtrr_def: def, mtrr_type: crate::cpuinfo::mtrr_type_at(addr, def, &pairs[..n as usize]) })
-}
-
-/// UEFI 공식 길로 화면 메모리를 WC 로 지정한 결과.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WcOfficial {
-    /// `EFI_PCI_ROOT_BRIDGE_IO_PROTOCOL` 이 없다
-    NoProtocol,
-    /// 어느 루트 브리지도 WRITE_COMBINE 을 지원한다고 하지 않음(`GetAttributes`)
-    Unsupported,
-    /// 지원하지만 `SetAttributes` 가 실패(마지막 상태)
-    Failed(Status),
-    /// 성공 — 펌웨어가 MTRR·페이지 표를 맞췄다
-    Set,
-}
-
-const PCI_ROOT_BRIDGE_IO_GUID: Guid = Guid(0x2F70_7EBB, 0x4A1A, 0x11D4, [0x9A, 0x38, 0x00, 0x90, 0x27, 0x3F, 0xC1, 0x4D]);
-/// `EFI_PCI_ATTRIBUTE_MEMORY_WRITE_COMBINE` (UEFI 2.10 §14.2.17)
-const PCI_ATTR_MEMORY_WRITE_COMBINE: u64 = 0x80;
-
-/// 화면 메모리 `[base, base+size)` 를 **UEFI 공식 길**(`PciRootBridgeIo.GetAttributes`/`SetAttributes(WRITE_COMBINE, base, len)`)로 WC 로 지정해 본다.
-/// 캐시 속성 변경(MTRR 전 코어 동기·페이지 표 갱신)을 펌웨어(CPU 아키텍처 프로토콜)가 하므로 직접 MSR 를 쓰는 것보다 안전하다
-/// (심층 문서 TOP 1). 지원 안 하거나 실패하면 아무것도 바뀌지 않고 이유만 돌려준다 — 호출한 쪽은 기존 길([`pat_setup_wc`]·[`set_mem_type`])을 그대로 쓴다.
-/// 범위는 4 KiB 로 맞춘다. 실기 효과(Blt 시간)는 QEMU 로 못 본다.
-pub fn fb_wc_official(t: &BspToken, base: u64, size: u64) -> WcOfficial {
-    if base == 0 || size == 0 {
-        return WcOfficial::Unsupported;
-    }
-    // SAFETY: LocateHandleBuffer(ByProtocol=2)·FreePool 함수 모양은 규격대로. 얻은 손잡이로 규격 구조체의 함수 칸(GetAttributes 120, SetAttributes 128 바이트 뒤)을 부른다.
-    unsafe {
-        let lhb: extern "efiapi" fn(u32, *const Guid, *const c_void, *mut usize, *mut *mut *mut c_void) -> Status = core::mem::transmute(bs_fn(t, 36));
-        let free: extern "efiapi" fn(*mut c_void) -> Status = core::mem::transmute(bs_fn(t, 6));
-        let (mut n, mut p): (usize, *mut *mut c_void) = (0, core::ptr::null_mut());
-        if lhb(2, &PCI_ROOT_BRIDGE_IO_GUID, core::ptr::null(), &mut n, &mut p) != SUCCESS || p.is_null() || n == 0 {
-            return WcOfficial::NoProtocol;
-        }
-        let mut result = WcOfficial::Unsupported;
-        for i in 0..n {
-            let proto = handle_protocol(t, *p.add(i), &PCI_ROOT_BRIDGE_IO_GUID);
-            if proto.is_null() {
-                continue;
-            }
-            type Get = extern "efiapi" fn(*mut c_void, *mut u64, *mut u64) -> Status;
-            type Set = extern "efiapi" fn(*mut c_void, u64, *mut u64, *mut u64) -> Status;
-            let get: Get = core::mem::transmute(*(proto.cast::<*const c_void>().add(15)));
-            let set: Set = core::mem::transmute(*(proto.cast::<*const c_void>().add(16)));
-            let (mut sup, mut cur) = (0u64, 0u64);
-            if get(proto, &mut sup, &mut cur) != SUCCESS || sup & PCI_ATTR_MEMORY_WRITE_COMBINE == 0 {
-                continue;
-            }
-            let mut b = base & !0xFFF;
-            let mut len = (base + size).div_ceil(0x1000) * 0x1000 - b;
-            let s = set(proto, PCI_ATTR_MEMORY_WRITE_COMBINE, &mut b, &mut len);
-            if s == SUCCESS {
-                result = WcOfficial::Set;
-                break;
-            }
-            result = WcOfficial::Failed(s);
-        }
-        free(p.cast());
-        result
-    }
 }
 
 /// 지금 코어의 CPU 온도(섭씨) — **읽기 전용, 소비처 없음**. Intel `IA32_THERM_STATUS`(0x19C) 디지털 눈금 + TjMax(0x1A2).
@@ -1040,15 +835,6 @@ const CAP_FLOOR: u32 = crate::board_hook::CAP_FLOOR;
 /// 2026-12-23 IdeaPad(i7 2.7 GHz, 터보 있음)가 늘 2.4 GHz 로 돌았음 — 운영체제가 `IA32_PERF_CTL` 로 올려 주기를 기다리는 상태
 static STOCK: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 const NO_BOOST: u32 = u32::MAX;
-
-/// 시험판 로그: (펌웨어가 준 배수, 최고 배수, `IA32_PERF_CTL`, 터보 막힘). 푸는 CPU 가 아니면 `None`
-pub fn boost_info() -> Option<(u32, u32, u64, bool)> {
-    let s = STOCK.load(Ordering::Relaxed);
-    if s == 0 || s == NO_BOOST {
-        return None;
-    }
-    Some((s, CAP_TOP.load(Ordering::Relaxed), rdmsr(0x199), rdmsr(0x1A0) >> 38 & 1 != 0))
-}
 
 /// 열 막기 (2026-12-17 LG 그램: 쉬고 있어도 4.5 GHz 로 94℃, 팬 안 돎. 터보 끄기 비트는 안 먹혔음). 메인 코어에서 1 초쯤마다 부른다.
 /// 온도에 따라 클럭 상한을 내리고 올린다: 65℃ 이상 -4, 55℃ 이상 -2, 48℃ 아래 +1. 온도를 읽을 수 있는 Intel 실기에서만.
@@ -1134,13 +920,6 @@ pub fn hwp_on() -> bool {
     core::arch::x86_64::__cpuid(6).eax & (1 << 7) != 0 && rdmsr(0x770) & 1 != 0
 }
 
-/// 시험판 열 조사: 지금 코어의 클럭(MHz, `IA32_PERF_STATUS` 0x198 배수 × 100). 온도를 읽을 수 있는 Intel 실기에서만.
-#[cfg(feature = "diag")]
-pub fn read_core_mhz() -> Option<u32> {
-    read_core_temp_c()?;
-    Some(((rdmsr(0x198) >> 8) & 0xFF) as u32 * 100)
-}
-
 fn outl(port: u16, v: u32) {
     // SAFETY: x86 포트 출력 — PCI 설정 주소 포트 0xCF8 에만(아래 SMN 읽기).
     unsafe { core::arch::asm!("out dx, eax", in("dx") port, in("eax") v, options(nomem, nostack, preserves_flags)) };
@@ -1188,7 +967,7 @@ pub fn read_amd_tctl_mc() -> Option<crate::cpuinfo::AmdTemp> {
     r
 }
 
-/// 펌웨어 페이지 표 항목을 고쳐 메모리 형식 지정 (9.0.23 `set_mem_type`): `attr` 0x08 = WC(PAT 항목 1, [`pat_setup_wc`] 뒤), 0x18 = UC.
+/// 펌웨어 페이지 표 항목을 고쳐 메모리 형식 지정 (9.0.23 `set_mem_type`): `attr` 0x08 = WC(PAT 항목 1 이 WC 일 때), 0x18 = UC.
 /// 1 GiB 페이지는 2 MiB 로 나누고, 2 MiB 페이지는 통째로(9.0.23 과 같음). 고친 페이지 수.
 pub fn set_mem_type(t: &BspToken, base: u64, size: u64, attr: u64) -> u32 {
     const ADDR: u64 = 0x000F_FFFF_FFFF_F000;
@@ -1531,42 +1310,6 @@ pub fn stall(t: &BspToken, us: usize) {
     // SAFETY: Stall 함수 모양은 규격대로.
     let f: extern "efiapi" fn(usize) -> Status = unsafe { core::mem::transmute(bs_fn(t, BS_STALL)) };
     f(us);
-}
-
-/// 키를 하나 누를 때까지 기다린다(펌웨어 ConIn). 결과 화면을 읽을 시간을 주는 데 쓴다.
-/// 먼저 입력 버퍼를 비워서, 부팅 중에 눌린 키(부팅 메뉴 키 등) 때문에 바로 넘어가지 않게 한다.
-pub fn wait_key(t: &BspToken) {
-    let s = st(t);
-    let ci = s.con_in;
-    if ci.is_null() {
-        return;
-    }
-    // SAFETY: WaitForEvent 함수 모양은 규격대로.
-    let wfe: extern "efiapi" fn(usize, *const Event, *mut usize) -> Status =
-        unsafe { core::mem::transmute(bs_fn(t, BS_WAIT_FOR_EVENT)) };
-    // SAFETY: 펌웨어가 준 ConIn.
-    unsafe { ((*ci).reset)(ci, 0) };
-    let mut idx = 0usize;
-    let mut key = InputKey { scan_code: 0, unicode_char: 0 };
-    // SAFETY: 펌웨어가 준 ConIn 과 그 키 이벤트.
-    unsafe {
-        let ev = (*ci).wait_for_key;
-        if wfe(1, &ev, &mut idx) == SUCCESS {
-            let _ = ((*ci).read_key_stroke)(ci, &mut key);
-        }
-    }
-}
-
-/// 눌린 키 하나를 막지 않고 읽는다(펌웨어 ConIn): (스캔 코드, 글자). 없으면 `None`.
-/// S1a 의 끝내기 키용 — 실제 MSX 키 입력은 S1b(PS/2·USB 직접).
-pub fn read_key(t: &BspToken) -> Option<(u16, u16)> {
-    let ci = st(t).con_in;
-    if ci.is_null() {
-        return None;
-    }
-    let mut key = InputKey { scan_code: 0, unicode_char: 0 };
-    // SAFETY: 펌웨어가 준 ConIn.
-    (unsafe { ((*ci).read_key_stroke)(ci, &mut key) } == SUCCESS).then_some((key.scan_code, key.unicode_char))
 }
 
 /// 콘솔 출력기 (`core::fmt::Write`). 할당 없음.
