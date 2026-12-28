@@ -17,7 +17,6 @@ use rt_sched::ring::{Consumer, Producer, SpscRing};
 pub mod blockio;
 pub mod dirent;
 pub mod filedev;
-pub mod hdcache;
 pub mod mirror;
 pub mod rdcache;
 pub mod stall;

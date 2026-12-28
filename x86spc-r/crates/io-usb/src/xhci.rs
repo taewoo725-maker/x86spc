@@ -39,10 +39,6 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 /// 기록 받는 함수: `stage`=true 면 새 단계(`bootlog::diag_stage`), 아니면 단계 안의 한 줄(`diag_note`).
 pub type DiagSink = fn(stage: bool, line: &str);
 
-/// 저장장치 표시등용: 지금까지 한 읽기·쓰기 명령 수와 지금 하고 있는 일(0 없음, 1 읽기, 2 쓰기). IO 코어가 쓰고 메인이 읽는다.
-pub static STICK_READS: AtomicU32 = AtomicU32::new(0);
-pub static STICK_WRITES: AtomicU32 = AtomicU32::new(0);
-pub static STICK_NOW: AtomicU32 = AtomicU32::new(0);
 #[cfg(feature = "diag")]
 static DIAG_SINK: AtomicUsize = AtomicUsize::new(0);
 #[cfg(feature = "diag")]
@@ -175,45 +171,6 @@ impl TrbWrite for DmaTrbs {
     }
     fn write_control(&mut self, i: usize, control: u32) {
         self.0.write32(i * 16 + 12, control);
-    }
-}
-
-/// 시험판 전용: 멈춘 순간을 알기 위한 USB 저장장치 전송 상태와 최근 오류. IO 코어가 쓰고 메인(기록)이 읽는다.
-#[cfg(feature = "diag")]
-pub mod probe {
-    use core::sync::atomic::{AtomicU32, Ordering};
-
-    /// SCSI 명령(첫 바이트), 단계(0 끝남·1 CBW·2 자료·3 CSW), LBA, 바이트 수
-    pub(super) static OP: AtomicU32 = AtomicU32::new(0);
-    pub(super) static STAGE: AtomicU32 = AtomicU32::new(0);
-    pub(super) static LBA: AtomicU32 = AtomicU32::new(0);
-    pub(super) static LEN: AtomicU32 = AtomicU32::new(0);
-    /// 지금까지 보낸 BOT 명령 수
-    pub(super) static CMDS: AtomicU32 = AtomicU32::new(0);
-    /// 마지막 bulk 묶음: 링의 넣은 자리, TRB 수, 방향(1 = 장치 → 호스트), 버퍼 장치 주소의 아래 20 비트
-    pub(super) static POS: AtomicU32 = AtomicU32::new(0);
-    pub(super) static TRBS: AtomicU32 = AtomicU32::new(0);
-    pub(super) static DIR: AtomicU32 = AtomicU32::new(0);
-    pub(super) static BUF: AtomicU32 = AtomicU32::new(0);
-    /// 오류 수와 최근 4 개 (종류<<24 | 슬롯<<16 | 끝점·명령<<8 | 코드)
-    static ERR_N: AtomicU32 = AtomicU32::new(0);
-    static ERRS: [AtomicU32; 4] = [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)];
-
-    pub(super) fn error(kind: u8, slot: u8, dci: usize, code: u8) {
-        let n = ERR_N.fetch_add(1, Ordering::Relaxed);
-        ERRS[(n % 4) as usize].store(u32::from(kind) << 24 | u32::from(slot) << 16 | ((dci as u32) & 0xFF) << 8 | u32::from(code), Ordering::Relaxed);
-    }
-
-    /// 한 줄(120 바이트 안)로 적는다. 오류는 오래된 것부터 `종류.끝점.코드`
-    pub fn line(w: &mut dyn core::fmt::Write) -> core::fmt::Result {
-        let g = |a: &AtomicU32| a.load(Ordering::Relaxed);
-        write!(w, "usbp op={:02X} st={} lba={} len={} pos={}x{} d{} b={:05X} n={} e={}", g(&OP), g(&STAGE), g(&LBA), g(&LEN), g(&POS), g(&TRBS), g(&DIR), g(&BUF), g(&CMDS), g(&ERR_N))?;
-        let n = g(&ERR_N);
-        for i in n.saturating_sub(4)..n {
-            let e = g(&ERRS[(i % 4) as usize]);
-            write!(w, " {}.{:X}.{}", e >> 24, (e >> 8) & 0xFF, e & 0xFF)?;
-        }
-        Ok(())
     }
 }
 
@@ -688,8 +645,6 @@ impl Xhci {
 
     /// 최근 오류 고리에 한 줄 남긴다(종류 0 명령·1 전송, 슬롯, 끝점, 완료 코드 — 시간 초과는 0xFF, 걷어냄 실패 0xFE).
     fn note_err(&mut self, kind: u8, slot: u8, dci: usize, c: u8) {
-        #[cfg(feature = "diag")]
-        probe::error(kind, slot, dci, c);
         self.err_log[self.err_n as usize % ERR_LOG] = (kind, slot, dci as u8, c);
         self.err_n = self.err_n.wrapping_add(1);
     }
@@ -3338,14 +3293,6 @@ impl Msc {
         trbs[n - 1].control = (trbs[n - 1].control & !ctl::CHAIN) | ctl::IOC;
         let (slot, dci) = (self.d.slot, if dir_in { self.dci_in } else { self.dci_out });
         let ring = (if dir_in { self.bin.as_mut() } else { self.bout.as_mut() }).ok_or(Error::NoDevice)?;
-        #[cfg(feature = "diag")]
-        {
-            use core::sync::atomic::Ordering::Relaxed;
-            probe::POS.store(((ring.enqueue_state().0 - ring.start().0) / 16) as u32, Relaxed);
-            probe::TRBS.store(n as u32, Relaxed);
-            probe::DIR.store(u32::from(dir_in), Relaxed);
-            probe::BUF.store((dev & 0xF_FFFF) as u32, Relaxed);
-        }
         let (c, residual) = x.transfer(slot, self.d.port, dci, ring, &self.d.out_ctx, &trbs[..n])?;
         if c != code::SUCCESS && c != code::SHORT_PACKET {
             return Err(Error::Transfer(c));
@@ -3385,20 +3332,7 @@ impl Msc {
         if self.dead {
             return Err(Error::NoDevice);
         }
-        // 표시등: 읽기(28h·88h)·쓰기(2Ah·8Ah) 명령만 센다
-        let rw = match cdb.first().copied().unwrap_or(0) {
-            0x28 | 0x88 => 1,
-            0x2A | 0x8A => 2,
-            _ => 0,
-        };
-        if rw != 0 {
-            if rw == 1 { &STICK_READS } else { &STICK_WRITES }.fetch_add(1, Ordering::Relaxed);
-            STICK_NOW.store(rw, Ordering::Relaxed);
-        }
         let r = self.bot_once(x, cdb, len, dir_in);
-        if rw != 0 {
-            STICK_NOW.store(0, Ordering::Relaxed);
-        }
         // 기록(시험판이 읽음): 전송·BOT 오류(1), 장치가 명령을 실패로 답함(3). 캐시 없는 장치의 SYNCHRONIZE CACHE(35h) 실패는 보통 일
         let op = cdb.first().copied().unwrap_or(0);
         match &r {
@@ -3459,23 +3393,10 @@ impl Msc {
 
     /// BOT 한 번: CBW → (데이터) → CSW. 규격 5.3.3: 데이터 단계가 STALL 이면 끝점을 풀고 CSW 를 읽는다. CSW 가 STALL 이면 풀고 한 번 더 읽는다.
     fn bot_once(&mut self, x: &mut Xhci, cdb: &[u8], len: usize, dir_in: bool) -> Result<CswStatus, Error> {
-        #[cfg(feature = "diag")]
-        {
-            use core::sync::atomic::Ordering::Relaxed;
-            let op = cdb.first().copied().unwrap_or(0);
-            let lba = if matches!(op, 0x28 | 0x2A) { cdb.get(2..6).map_or(0, |b| u32::from_be_bytes([b[0], b[1], b[2], b[3]])) } else { 0 };
-            probe::OP.store(u32::from(op), Relaxed);
-            probe::LBA.store(lba, Relaxed);
-            probe::LEN.store(len as u32, Relaxed);
-            probe::CMDS.fetch_add(1, Relaxed);
-            probe::STAGE.store(1, Relaxed);
-        }
         let tag = self.tags.next_tag();
         let lun = 0;
         self.d.io.write_bytes(0, &bot::cbw(tag, len as u32, dir_in, lun, cdb));
         self.bulk(x, false, self.d.io.dev, 31)?;
-        #[cfg(feature = "diag")]
-        probe::STAGE.store(2, core::sync::atomic::Ordering::Relaxed);
         if len > 0 {
             match self.bulk(x, dir_in, self.data.dev + self.doff() as u64, len) {
                 Err(Error::Transfer(c)) if c == code::STALL => {
@@ -3488,8 +3409,6 @@ impl Msc {
                 }
             }
         }
-        #[cfg(feature = "diag")]
-        probe::STAGE.store(3, core::sync::atomic::Ordering::Relaxed);
         match self.bulk(x, true, self.d.io.dev_at(IO_CSW), 13) {
             Err(Error::Transfer(c)) if c == code::STALL => {
                 if !self.clear_ep(x, true) {
@@ -3503,8 +3422,6 @@ impl Msc {
         }
         let mut csw = [0u8; 13];
         self.d.io.read_bytes(IO_CSW, &mut csw);
-        #[cfg(feature = "diag")]
-        probe::STAGE.store(0, core::sync::atomic::Ordering::Relaxed);
         bot::parse_csw(&csw, tag).map_err(|_| Error::Bot)
     }
 

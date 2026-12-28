@@ -92,8 +92,6 @@ pub struct WorkerStats {
     work: AtomicU8,
     /// 이 일꾼의 등급 ([`tier`])
     pub tier: AtomicU8,
-    /// 지금 어디 (진단, 끝내기에서 안 나간 일꾼 찾기): 1 고리 위 · 2 잠듦(한도 밖) · 3 잠듦 · 4 par_for 돕기 · 5 Task 고르기 · 6 Task 하는 중 · 9 나감
-    pub place: AtomicU8,
 }
 
 impl WorkerStats {
@@ -107,7 +105,6 @@ impl WorkerStats {
             apic: AtomicU32::new(u32::MAX),
             work: AtomicU8::new(W_FREE),
             tier: AtomicU8::new(0),
-            place: AtomicU8::new(0),
         }
     }
 }
@@ -312,7 +309,6 @@ impl<I: Send, O: Send> Task<I, O> {
 /// [`Pool::join`] 이 일꾼에게 맡기는 일 하나(타입을 지운 `&mut dyn FnMut`).
 struct JoinIn {
     job: Option<JoinTarget>,
-    slot: usize,
 }
 
 /// 일꾼이 돌릴 것: `join` 의 한 번짜리 일, 또는 기다리지 않고 맡겨 두는 일([`AsyncJob`], [`Pool::spawn_job`])
@@ -347,50 +343,12 @@ pub trait AsyncJob: Send {
 // `spawn_job` 은 끝났음을 확인하기(`poll_job`·`cancel_job`) 전에는 맡긴 쪽이 그 일을 만지지 않는다.
 unsafe impl Send for JoinIn {}
 
-/// 일 하나를 돌린다. UEFI 는 일꾼 코어의 펌웨어 스택이 작을 수 있어(MIDI 합성·영상 해독은 큰 지역 변수를 씀) 칸마다 따로 준 큰 스택
-/// ([`set_join_stack`])으로 건너가 돌린다. 칸마다 한 번에 하나만 돌므로(Task 상태) 그 스택은 늘 혼자 쓴다. 스택이 없으면(호스트 등) 그대로 부른다.
+/// 일 하나를 돌린다.
 fn join_run(i: &JoinIn, _out: &mut ()) {
     let Some(p) = i.job else { return };
-    #[cfg(not(all(target_arch = "x86_64", target_os = "uefi")))]
-    let _ = i.slot; // 큰 스택은 UEFI 만
-    #[cfg(all(target_arch = "x86_64", target_os = "uefi"))]
-    {
-        let (base, len) = (JOIN_STACK_PTR[i.slot].load(Ordering::Acquire), JOIN_STACK_LEN[i.slot].load(Ordering::Acquire));
-        if !base.is_null() && len > 0 {
-            extern "efiapi" fn tramp(arg: *mut core::ffi::c_void) {
-                // SAFETY: `arg` 는 아래에서 넘긴 `&JoinTarget` 의 주소 — 부르는 동안 살아 있다.
-                let p = unsafe { *(arg as *const JoinTarget) };
-                // SAFETY: `join` 은 `job` 을 살려 둔 채 이 Task 가 끝나기를 기다리고, `spawn_job` 은 맡긴 쪽이 끝남을 확인하기 전에 만지지 않는다.
-                unsafe { p.call() };
-            }
-            let mut pp = p;
-            // SAFETY: (base, len) 는 `set_join_stack` 이 건넨 `'static` 메모리이고, 이 칸의 일은 한 번에 하나라 다른 곳에서 쓰지 않는다. `tramp` 는 돌아온다.
-            unsafe {
-                let stack = core::slice::from_raw_parts_mut(base, len);
-                hal::cpu::call_on_stack(stack, tramp, (&raw mut pp).cast());
-            }
-            return;
-        }
-    }
-    // SAFETY: 위 — 일이 끝날 때까지 맡긴 쪽이 만지지 않는다.
+    // SAFETY: `join` 은 `job` 을 살려 둔 채 이 Task 가 끝나기를 기다리고, `spawn_job` 은 맡긴 쪽이 끝남을 확인하기 전에 만지지 않는다.
     unsafe { p.call() };
 }
-
-/// 칸 `slot` 의 일을 돌릴 큰 스택을 정한다 (UEFI 부팅 때 한 번, 호스트에서는 아무 일 없음). 스택은 이 칸의 일만 쓴다.
-pub fn set_join_stack(slot: usize, stack: &'static mut [u8]) {
-    #[cfg(all(target_arch = "x86_64", target_os = "uefi"))]
-    if slot < JOIN_SLOTS {
-        JOIN_STACK_LEN[slot].store(stack.len(), Ordering::Release);
-        JOIN_STACK_PTR[slot].store(stack.as_mut_ptr(), Ordering::Release);
-    }
-    #[cfg(not(all(target_arch = "x86_64", target_os = "uefi")))]
-    let _ = (slot, stack);
-}
-
-#[cfg(all(target_arch = "x86_64", target_os = "uefi"))]
-static JOIN_STACK_PTR: [AtomicPtr<u8>; JOIN_SLOTS] = [const { AtomicPtr::new(core::ptr::null_mut()) }; JOIN_SLOTS];
-#[cfg(all(target_arch = "x86_64", target_os = "uefi"))]
-static JOIN_STACK_LEN: [AtomicUsize; JOIN_SLOTS] = [const { AtomicUsize::new(0) }; JOIN_SLOTS];
 
 /// [`Pool::join`] 의 칸 수 (0 = MIDI 합성, 1 = 영상 화면 변환, 2 = MIDI 합성 둘째 — 롬 음원 두 대를 서로 다른 일꾼에 나눌 때,
 /// 3 = 무리 도우미 자리 0 ([`Pool::spawn_helper`] — 음원 한 대 안을 표본마다 나눌 때), 4 = 롬 음원 켜기,
@@ -401,7 +359,7 @@ pub const JOIN_SLOTS: usize = 5 + GANG_MAX - 1;
 pub const fn helper_slot(seat: usize) -> usize {
     if seat == 0 { 3 } else { 4 + seat }
 }
-static JOIN_TASKS: [Task<JoinIn, ()>; JOIN_SLOTS] = [const { Task::new(join_run, JoinIn { job: None, slot: 0 }, ()) }; JOIN_SLOTS];
+static JOIN_TASKS: [Task<JoinIn, ()>; JOIN_SLOTS] = [const { Task::new(join_run, JoinIn { job: None }, ()) }; JOIN_SLOTS];
 
 // ---------------------------------------------------------------- Gang (예전 Pair)
 /// 무리 일: 일꾼 하나(리더)가 하는 긴 일 안의 아주 잦은 작은 나누기(음원 한 대 안의 표본마다 칩·DSP 몫)를 남는 일꾼 여럿(도우미)과 함께 한다.
@@ -978,7 +936,7 @@ impl Pool {
     /// 일꾼이 아직 `job` 을 안 잡았으면 메인이 `main` 을 끝낸 뒤 직접 한다([`Pool::collect`] 의 규칙) — 누가 하든 `job` 은 정확히 한 번 돌고,
     /// `job` 과 `main` 이 서로 다른 값만 만지면 결과는 혼자 할 때와 같다(결정성). 시간만 달라진다.
     /// `slot` 마다 쓰는 쪽이 정해져 있다(0 = MIDI 합성, 1 = 영상 화면 변환, 2 = MIDI 합성 둘째) — 같은 칸을 두 곳이 동시에 쓰지 않도록.
-    /// `main` 안에서 다른 칸의 `join` 을 부르는 것(겹쳐 부르기)은 된다 — 칸마다 Task 와 큰 스택이 따로다.
+    /// `main` 안에서 다른 칸의 `join` 을 부르는 것(겹쳐 부르기)은 된다 — 칸마다 Task 가 따로다.
     pub fn join<R>(&self, t: &BspToken, slot: usize, job: &mut (dyn FnMut() + Send), main: impl FnOnce() -> R) -> R {
         let task = JOIN_TASKS.get(slot);
         if self.workers_active() == 0 || task.is_none() {
@@ -989,7 +947,7 @@ impl Pool {
         let p: *mut (dyn FnMut() + Send + '_) = job;
         // SAFETY: 수명 지우기 — 이 함수가 돌아오기 전에 `collect` 로 일꾼이 `job` 을 끝냈음을 확인하므로(아래) 일꾼이 쓰는 동안 `job` 은 살아 있다.
         let p: *mut (dyn FnMut() + Send + 'static) = unsafe { core::mem::transmute(p) };
-        if task.with_input(|i| *i = JoinIn { job: Some(JoinTarget::Once(p)), slot }).is_err() || self.post(t, task, Class::RealTime, DueFrame(0)).is_err() {
+        if task.with_input(|i| *i = JoinIn { job: Some(JoinTarget::Once(p)) }).is_err() || self.post(t, task, Class::RealTime, DueFrame(0)).is_err() {
             job();
             return main();
         }
@@ -1014,7 +972,7 @@ impl Pool {
         if self.workers_active() == 0 {
             return false;
         }
-        if task.with_input(|i| *i = JoinIn { job: Some(JoinTarget::Async(job)), slot }).is_err() {
+        if task.with_input(|i| *i = JoinIn { job: Some(JoinTarget::Async(job)) }).is_err() {
             return false;
         }
         self.post(t, task, Class::RealTime, DueFrame(0)).is_ok()
@@ -1032,7 +990,7 @@ impl Pool {
         if self.workers_active() == 0 || seat >= GANG_MAX {
             return false;
         }
-        if task.with_input(|i| *i = JoinIn { job: Some(JoinTarget::Helper(gang, seat as u8)), slot }).is_err() {
+        if task.with_input(|i| *i = JoinIn { job: Some(JoinTarget::Helper(gang, seat as u8)) }).is_err() {
             return false;
         }
         self.post(t, task, Class::RealTime, DueFrame(0)).is_ok()
@@ -1226,26 +1184,6 @@ impl Pool {
         t.task_fallback = self.main.task_fallback.load(Ordering::Relaxed);
         t.task_late_waits = self.main.task_late_waits.load(Ordering::Relaxed);
         t
-    }
-
-    /// 끝내기에서 일꾼이 안 나갔을 때 무엇이 쥐고 있나 (진단): 일꾼마다 (번호, 일 상태 0 한가·1 잡는 중·2 일하는 중, 맡은 Task 수),
-    /// 그리고 함께 하기 칸마다 상태 (0 빔·2 맡김·3 하는 중·4 끝남). 들어온 수·나간 수·띄운 수도 함께.
-    /// `out` 의 넷째 값 = [`WorkerStats::place`], 다섯째 = 그 일꾼의 APIC ID.
-    pub fn stuck_report(&self, out: &mut dyn FnMut(usize, u8, u64, u8, u32)) -> ([u8; JOIN_SLOTS], usize, usize, usize) {
-        for (id, s) in self.stats.iter().enumerate().take(self.next_id.load(Ordering::Acquire).min(MAX_WORKERS)) {
-            out(
-                id,
-                s.work.load(Ordering::Acquire),
-                s.tasks.load(Ordering::Relaxed),
-                s.place.load(Ordering::Relaxed),
-                s.apic.load(Ordering::Relaxed),
-            );
-        }
-        let mut j = [0u8; JOIN_SLOTS];
-        for (d, t) in j.iter_mut().zip(JOIN_TASKS.iter()) {
-            *d = t.hdr.state.load(Ordering::Acquire);
-        }
-        (j, self.next_id.load(Ordering::Acquire), self.exited.load(Ordering::Acquire), self.launched.load(Ordering::Acquire))
     }
 
     /// 일꾼 하나의 통계 (시험·진단용).

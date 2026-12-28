@@ -272,26 +272,6 @@ impl DiskWin {
             .min(self.count.saturating_sub(1))
     }
 
-    /// 다음 디스크로 바꾼 뒤 창을 다시 열었을 때: 옛 장이 보관함에 꽂힌 데서 이어, 새 장이 보관함에서 나와 들어감
-    pub fn resume_next(&mut self, n: u8) {
-        if let Some(i) = self.drives[..self.count].iter().position(|s| s.n == n) {
-            self.sel = i;
-            self.boxd = i;
-            if self.drives[i].present {
-                let mut a = Anim::new(i, Move::Next, self.drives[i]);
-                a.fired = true;
-                a.skip = OUT_MS + FLY_MS;
-                self.anim = Some(a);
-            }
-        }
-    }
-
-    /// 고른 드라이브 위의 목록 자리 (최근 파일) — 그린 뒤에 맞다
-    pub fn anchor(&self) -> (u32, u32) {
-        let (x, y, w, _) = self.cells[self.sel];
-        (x + w / 10, y + w / 20)
-    }
-
     /// 시간 흐르기. `(다시 그릴까, 일)`
     pub fn step(&mut self, now_ms: u64) -> (bool, Event) {
         self.now = now_ms;

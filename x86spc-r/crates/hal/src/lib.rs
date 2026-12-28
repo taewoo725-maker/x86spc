@@ -441,8 +441,6 @@ pub mod hda_amp;
 pub mod acpi_s5;
 /// 기종 특수 처리(BOARD 블록)와 내장 처리 사이의 연결부 (순수 코드)
 pub mod board_hook;
-/// 부팅 때 만든 'static 값을 바꿔 끼우는 칸 (USB 글꼴·아이콘 — 위층은 `unsafe` 금지)
-pub mod sref;
 /// 받은 바이트 영역에 값을 놓아 참조로 바꾸는 안전한 함수 (셸의 큰 장치·버퍼 — 위층은 `unsafe` 금지, 구조조정 P4)
 pub mod place;
 /// virtio-snd 출력 드라이버(virtio 1.2 §5.14, QEMU·KVM 가상 소리) — 레지스터·DMA 를 트레이트로 가려 호스트에서 가짜 장치로 시험된다.

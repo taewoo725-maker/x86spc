@@ -106,11 +106,6 @@ pub fn allow_writes() {
     WRITES_OK.store(true, Ordering::Release);
 }
 
-/// 마지막 USB 쓰기가 쓰기 보호 장치 때문에 실패했는가 (저장 실패의 이유를 "쓰기 보호"로 알리는 데 쓴다)
-pub fn write_protected() -> bool {
-    io_usb::blk::WRITE_PROTECTED.load(Ordering::Relaxed)
-}
-
 /// 컨트롤러와 저장장치를 통째로 가진 디스크(IO 코어로 옮겨 간다).
 struct OwnDisk {
     x: Xhci,
@@ -335,12 +330,6 @@ fn usb_error_notes(x: &Xhci) {
     }
 }
 
-/// USB 메모리가 빠지거나 꽂힐 때마다 하나씩 는다. 메인은 이 값이 바뀌면 읽어 둔 폴더 목록을 버린다.
-static MEDIA_GEN: AtomicU32 = AtomicU32::new(0);
-
-/// 둘째 USB 메모리를 지금 읽을 수 있는가. IO 코어가 쓰고 메인이 읽는다.
-static SECOND_IN: AtomicBool = AtomicBool::new(false);
-
 /// 붙어 있는 게임패드 (비트 0 = 첫째, 비트 1 = 둘째). IO 코어가 쓰고 메인이 읽는다.
 static PAD_MASK: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
 
@@ -482,27 +471,14 @@ impl IoState {
             self.device_attached("boot slot", what, vid, pid);
             return;
         }
-        MEDIA_GEN.fetch_add(1, Ordering::AcqRel);
         self.srv.forget_cache(); // 읽기 창고: 빠졌거나 다른 것이 꽂혔을 수 있음
         // 시험판 기록: IO 코어에서 만든 줄을 메인이 가져가는 통
         #[cfg(feature = "diag")]
         dlog::push(format_args!("usb stick: {ev:?} (port {} route {:X})", d.m.port(), d.m.route()));
-        #[cfg(feature = "diag")]
-        match ev {
-            StickEvent::Removed => {
-                ALIVE[5].fetch_add(1, Ordering::Relaxed);
-            }
-            StickEvent::Failed(_) => {
-                ALIVE[6].fetch_add(1, Ordering::Relaxed);
-            }
-            StickEvent::Attached | StickEvent::Device { .. } => {}
-        }
         if ev != StickEvent::Attached {
             STICK_OUT.store(true, Ordering::Release);
             return;
         }
-        #[cfg(feature = "diag")]
-        ALIVE[0].fetch_add(1, Ordering::Relaxed);
         self.vol.forget_cache();
         let ident = self.vol.ident();
         #[cfg(feature = "diag")]
@@ -524,7 +500,6 @@ impl IoState {
                 self.two.vol = mount2(&mut d.x, spare);
                 self.two.replug = Replug::default();
                 self.replug = Replug::default();
-                SECOND_IN.store(self.two.vol.is_some(), Ordering::Release);
             }
             None => d.m.refuse(),
         }
@@ -630,7 +605,6 @@ impl IoState {
             self.device_attached("second slot", what, vid, pid);
             return;
         }
-        MEDIA_GEN.fetch_add(1, Ordering::AcqRel);
         self.srv.forget_cache(); // 읽기 창고: 둘째 USB 가 빠졌거나 바뀜
         #[cfg(feature = "diag")]
         dlog::push(format_args!("usb stick 2: {ev:?} (port {} route {:X})", m2.port(), m2.route()));
@@ -642,7 +616,6 @@ impl IoState {
         if ev == StickEvent::Attached {
             dlog::push(format_args!("usb stick 2: volume {}", if self.two.vol.is_some() { "open" } else { "not FAT/exFAT" }));
         }
-        SECOND_IN.store(self.two.vol.is_some(), Ordering::Release);
     }
 
     /// 같은 컨트롤러의 키보드·마우스 사건을 읽어 메인으로 넘긴다(기다리지 않음).
@@ -662,8 +635,6 @@ impl IoState {
         let (pad, pad2, pad_tx, mice, mouse_tx) = unsafe { (&mut (*p).pad, &mut (*p).pad2, &(*p).pad_tx, &mut (*p).mice, &(*p).mouse_tx) };
         for (k, tx) in kbds.iter_mut().flatten().filter_map(|k| Some((k, key_tx.as_ref()?))) {
             while let Some(r) = k.poll_report(x) {
-                #[cfg(feature = "diag")]
-                ALIVE[2].fetch_add(1, Ordering::Relaxed);
                 if tx.push(r).is_err() {
                     break; // 가득이면 버린다(메인이 오래 안 읽음)
                 }
@@ -694,10 +665,6 @@ impl IoState {
 /// 파일 일(USB 메모리 전송)을 기다리는 동안 부르는 것: 키보드·마우스·패드, USB 소리.
 /// 저장장치·볼륨(`vol`·`two`)과 파일 서버(`srv`)는 만지지 않는다.
 fn io_between(state: usize, x: &mut Xhci) {
-    #[cfg(feature = "diag")]
-    let mut lap_t = hal::time::tsc();
-    #[cfg(feature = "diag")]
-    let _lap = IotBetween(&mut lap_t);
     // 긴 전송·재시도를 기다리는 동안에도 "IO 코어가 움직인다" 를 알린다 (끝내기 기다림의 멈춤 오탐 방지)
     IO_PROG.fetch_add(1, Ordering::Relaxed);
     let p = state as *mut IoState;
@@ -721,43 +688,11 @@ struct IoCtx {
 // SAFETY: st 는 "메인이 넣음 → 코어 시작 → exited 뒤 메인이 꺼냄" 순서로 한 코어만 만진다(started/exited 가 순서를 이어 준다).
 unsafe impl Sync for IoCtx {}
 
-/// 시험판: USB 메모리를 다시 잡은 횟수, IO 코어가 돈 횟수, 받은 키보드 보고 수 — 다시 꽂은 뒤 무엇이 멎었는지 가린다
-#[cfg(feature = "diag")]
-static ALIVE: [core::sync::atomic::AtomicU32; 7] = [const { core::sync::atomic::AtomicU32::new(0) }; 7];
-
-/// (USB 메모리가 빠진 횟수, 다시 잡기에 실패한 횟수) — 시험판 전용
-#[cfg(feature = "diag")]
-pub fn io_stick() -> (u32, u32) {
-    (ALIVE[5].load(Ordering::Relaxed), ALIVE[6].load(Ordering::Relaxed))
-}
-
-/// (IO 코어가 지금 하는 일: 1 파일 서비스 2 이미지 3 키·마우스 5 소리 6 USB 살피기, 끝낸 파일 요청 수) — 시험판 전용
-#[cfg(feature = "diag")]
-pub fn io_where() -> (u32, u32) {
-    (ALIVE[3].load(Ordering::Relaxed), ALIVE[4].load(Ordering::Relaxed))
-}
-
-/// IO 코어가 어느 일에 들어가는지 남긴다 (제품판은 아무것도 안 함)
-#[inline(always)]
-fn io_at(_n: u32) {
-    IO_PROG.fetch_add(1, Ordering::Relaxed); // 제품판도: 끝내기 기다림이 "IO 코어가 아직 움직이는가" 를 봄 (`StallWatch`)
-    #[cfg(feature = "diag")]
-    ALIVE[3].store(_n, Ordering::Relaxed);
-}
-
 /// IO 코어 진행 표지: 고리를 돌 때·끝내기 정리 구간에 들어갈 때마다 오른다. 메인이 `Storage::stop` 에서 "한동안 안 바뀌면 멈춘 것" 으로 본다
 static IO_PROG: AtomicU32 = AtomicU32::new(0);
 
-/// (다시 잡은 횟수, IO 코어 고리 횟수, 키보드 보고 수) — 시험판 전용
-#[cfg(feature = "diag")]
-pub fn io_alive() -> (u32, u32, u32) {
-    (ALIVE[0].load(Ordering::Relaxed), ALIVE[1].load(Ordering::Relaxed), ALIVE[2].load(Ordering::Relaxed))
-}
-
-/// 표시등용: (읽기 명령 수, 쓰기 명령 수, 지금 하는 일 0 없음·1 읽기·2 쓰기) — 직접 구동하는 USB 저장장치만 센다.
-pub fn stick_io() -> (u32, u32, u32) {
-    use io_usb::xhci::{STICK_NOW, STICK_READS, STICK_WRITES};
-    (STICK_READS.load(Ordering::Relaxed), STICK_WRITES.load(Ordering::Relaxed), STICK_NOW.load(Ordering::Relaxed))
+fn io_progress() {
+    IO_PROG.fetch_add(1, Ordering::Relaxed);
 }
 
 /// USB 메모리가 빠져 있거나, 다시 꽂힌 것이 다른 볼륨이라 쓰지 않는 동안 `true`. IO 코어가 쓰고 메인이 읽는다.
@@ -801,65 +736,6 @@ impl<T> Opt0<T> {
 static IO: IoCtx = IoCtx { st: UnsafeCell::new(Opt0::none()), started: AtomicU8::new(0), exited: AtomicBool::new(false) };
 
 /// 예약 코어에서 도는 IO 루프. 펌웨어를 부르지 않는다(MMIO·DMA·링만).
-/// 진단판: IO 코어 한 바퀴의 일마다 걸린 시간 (시계 틱 합·가장 긺). 셸이 10 초마다 [`io_core_times`] 로 꺼내고 비운다 (2026-12-21:
-/// 창고 놓침 0 인데 MSX 가 3~4 ms 씩 150 번 기다린 까닭 — 어느 일이 요청 답을 늦추나)
-pub const IOT_STEP: usize = 0;
-pub const IOT_PREFETCH: usize = 1;
-pub const IOT_NAP: usize = 2;
-pub const IOT_BLK: usize = 3;
-pub const IOT_INPUT: usize = 4;
-pub const IOT_AUDIO: usize = 5;
-pub const IOT_STICK: usize = 6;
-pub const IOT_N: usize = 7;
-pub const IOT_NAMES: [&str; IOT_N] = ["file request", "read ahead", "nap", "block server", "inputs", "audio", "stick check"];
-#[cfg(feature = "diag")]
-static IOT_SUM: [core::sync::atomic::AtomicU64; IOT_N] = [const { core::sync::atomic::AtomicU64::new(0) }; IOT_N];
-#[cfg(feature = "diag")]
-static IOT_MAX: [core::sync::atomic::AtomicU64; IOT_N] = [const { core::sync::atomic::AtomicU64::new(0) }; IOT_N];
-#[cfg(feature = "diag")]
-static IOT_LOOPS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
-#[cfg(feature = "diag")]
-static IOT_LOOP_MAX: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
-
-/// 진단판: `io_between`(긴 전송 사이에 도는 입력·소리) 시간 — 파일 일 시간 안에 들어 있음
-#[cfg(feature = "diag")]
-static IOT_BETWEEN_SUM: [core::sync::atomic::AtomicU64; 2] = [const { core::sync::atomic::AtomicU64::new(0) }; 2];
-#[cfg(feature = "diag")]
-struct IotBetween<'a>(&'a mut u64);
-#[cfg(feature = "diag")]
-impl Drop for IotBetween<'_> {
-    fn drop(&mut self) {
-        let d = hal::time::tsc().wrapping_sub(*self.0);
-        IOT_BETWEEN_SUM[0].fetch_add(d, Ordering::Relaxed);
-        IOT_BETWEEN_SUM[1].fetch_max(d, Ordering::Relaxed);
-    }
-}
-
-/// 진단판: 지난번 뒤로 쌓인 `io_between` (합, 가장 긺) 틱을 꺼내고 비운다
-#[cfg(feature = "diag")]
-pub fn io_between_times() -> (u64, u64) {
-    (IOT_BETWEEN_SUM[0].swap(0, Ordering::Relaxed), IOT_BETWEEN_SUM[1].swap(0, Ordering::Relaxed))
-}
-
-#[cfg(feature = "diag")]
-fn iot_lap(k: usize, t: &mut u64) {
-    let now = hal::time::tsc();
-    let d = now.wrapping_sub(*t);
-    *t = now;
-    IOT_SUM[k].fetch_add(d, Ordering::Relaxed);
-    IOT_MAX[k].fetch_max(d, Ordering::Relaxed);
-}
-
-/// 진단판: 지난번 뒤로 쌓인 IO 코어 시간을 꺼내고 비운다 — (일마다 (합, 가장 긺) 틱, 바퀴 수, 가장 긴 바퀴 틱). 제품판은 모두 0
-#[cfg(feature = "diag")]
-pub fn io_core_times() -> ([(u64, u64); IOT_N], u64, u64) {
-    let mut out = [(0u64, 0u64); IOT_N];
-    for (k, o) in out.iter_mut().enumerate() {
-        *o = (IOT_SUM[k].swap(0, Ordering::Relaxed), IOT_MAX[k].swap(0, Ordering::Relaxed));
-    }
-    (out, IOT_LOOPS.swap(0, Ordering::Relaxed), IOT_LOOP_MAX.swap(0, Ordering::Relaxed))
-}
-
 extern "efiapi" fn io_core(_arg: *mut c_void) {
     // 메인이 시작 대기를 포기했으면(2) 상태는 이미 돌려줬다 — 만지지 않고 끝낸다
     if IO.started.compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire).is_err() {
@@ -874,23 +750,15 @@ extern "efiapi" fn io_core(_arg: *mut c_void) {
     let mut last_did = hal::time::tsc();
     loop {
         let t0 = hal::time::tsc();
-        #[cfg(feature = "diag")]
-        ALIVE[1].fetch_add(1, Ordering::Relaxed);
-        io_at(1);
+        io_progress();
         // 긴 읽기·쓰기 동안에도 키·소리가 이어지게 (`io_between`)
         let p: *mut IoState = s;
         // SAFETY: 방금 만든 포인터. 파일 일이 도는 동안에는 `srv`·`vol`·`two` 칸만 빌린다.
-        #[cfg(feature = "diag")]
-        let mut lap_t = t0;
         let step = unsafe {
             (*p).vol.disk_mut().x.set_idle(io_between, p as usize);
             let st = (*p).srv.step(&mut Drives { boot: &mut (*p).vol, two: &mut (*p).two });
-            #[cfg(feature = "diag")]
-            iot_lap(IOT_STEP, &mut lap_t);
             // 요청이 없으면 읽기 창고가 이어 읽는 파일의 다음 블록 하나를 미리 읽는다 (64 KiB 한 번 — MSX 가 기다리는 요청은 길어야 이만큼 늦음)
             let st = if st == io_svc::Step::Idle && (*p).srv.prefetch(&mut Drives { boot: &mut (*p).vol, two: &mut (*p).two }) { io_svc::Step::Did } else { st };
-            #[cfg(feature = "diag")]
-            iot_lap(IOT_PREFETCH, &mut lap_t);
             st
         };
         match step {
@@ -900,8 +768,6 @@ extern "efiapi" fn io_core(_arg: *mut c_void) {
             }
             io_svc::Step::Did => {
                 last_did = hal::time::tsc();
-                #[cfg(feature = "diag")]
-                ALIVE[4].fetch_add(1, Ordering::Relaxed);
                 // 시스템 보기 > 디스크: 요청 하나의 걸린 시간·읽기/쓰기·최근 기록 (원자값 몇 개)
                 if let Some(n) = s.srv.take_note() {
                     let now = hal::time::tsc();
@@ -918,33 +784,18 @@ extern "efiapi" fn io_core(_arg: *mut c_void) {
             }
             io_svc::Step::Idle | io_svc::Step::Busy => core::hint::spin_loop(),
         }
-        #[cfg(feature = "diag")]
-        iot_lap(IOT_NAP, &mut lap_t);
-        io_at(2);
+        io_progress();
         blk_poll(s); // 블록 이미지 서버(있을 때): 반복마다 한 걸음만 — 파일 서버·키 입력이 굶지 않게
         s.vol.disk_mut().x.clear_idle();
-        #[cfg(feature = "diag")]
-        iot_lap(IOT_BLK, &mut lap_t);
-        io_at(3);
+        io_progress();
         s.poll_inputs(); // 요청이 계속 와도 키가 굶지 않게 매번
-        #[cfg(feature = "diag")]
-        iot_lap(IOT_INPUT, &mut lap_t);
-        io_at(5);
+        io_progress();
         s.audio_step(); // USB 오디오(켰을 때): 요청 처리 + 1 ms 마다 TD 채우기
-        #[cfg(feature = "diag")]
-        iot_lap(IOT_AUDIO, &mut lap_t);
-        io_at(6);
+        io_progress();
         s.stick_step(); // USB 메모리 빼기·다시 꽂기
-        #[cfg(feature = "diag")]
-        {
-            iot_lap(IOT_STICK, &mut lap_t);
-            let dt = lap_t.wrapping_sub(t0);
-            IOT_LOOPS.fetch_add(1, Ordering::Relaxed);
-            IOT_LOOP_MAX.fetch_max(dt, Ordering::Relaxed);
-        }
     }
     // 끝내기 정리 구간 번호 (시험판 기록: 끝낼 때 멈추면 어느 장치인지 — 2026-12-12)
-    io_at(7);
+    io_progress();
     // 소리 스트림을 멈춘다(컨트롤러를 돌려주기 전에)
     if let Some(a) = s.audio.as_mut() {
         a.shutdown(&mut s.vol.disk_mut().x);
@@ -954,9 +805,9 @@ extern "efiapi" fn io_core(_arg: *mut c_void) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// 블록 이미지 서버 (저장장치 개편 R4b): 열린 이미지 파일 하나를 `io_svc::blockio` 로 서비스한다. 기존 파일 서비스·`HdCache` 와 따로 쓴다.
+// 블록 이미지 서버 (저장장치 개편 R4b): 열린 이미지 파일 하나를 `io_svc::blockio` 로 서비스한다. 기존 파일 서비스와 따로 쓴다.
 
-/// 거울 칸 수 × 블록 `8*BW` = 8 × 64 KiB(`CH` 와 같다 — `HdCache` 블록과 같은 크기).
+/// 거울 칸 수 × 블록 `8*BW` = 8 × 64 KiB(`CH` 와 같다).
 const BN: usize = 8;
 const BW: usize = CH / 8;
 /// 쓰기 링 길이(≥ 덮개 `BM`)·읽기 요청 링 길이·완료 링 길이(≥ 묶음 `BS`)
@@ -1127,13 +978,6 @@ pub fn usb_log_pop(f: &mut dyn FnMut(&str)) -> bool {
 /// 이미 아는 TSC 주파수(Hz)로 시계를 만든다(껍데기가 이미 보정한 값을 그대로 쓸 때).
 pub fn clock_from_hz(tsc_hz: u64) -> Clock {
     Clock { ticks_per_us: (tsc_hz / 1_000_000).max(1) }
-}
-
-/// TSC 틱 수를 20 ms 로 맞춰 본다.
-pub fn calibrate(t: &BspToken) -> Clock {
-    let a = hal::time::tsc();
-    hal::uefi::stall(t, 20_000);
-    Clock { ticks_per_us: ((hal::time::tsc() - a) / 20_000).max(1) }
 }
 
 fn wait_until(clk: &Clock, us: u64, mut f: impl FnMut() -> bool) -> bool {
@@ -1407,7 +1251,6 @@ impl Storage {
         if let Some(m2) = two.m.as_mut().filter(|m| m.attached()) {
             two.vol = mount2(&mut vol.disk_mut().x, m2);
         }
-        SECOND_IN.store(two.vol.is_some(), Ordering::Release);
         // 켠 뒤에 꽂을 패드·키보드·마우스(무선 수신기를 뺐다 다시 꽂기 포함)를 위한 빈 손잡이도 지금 잡아 둔다(부팅 방식만).
         // 넘겨받을 때 붙어 있던 것 말고도 키보드·마우스 하나씩은 늘 빈 것이 있다. IO 코어는 메모리를 새로 잡지 못하므로 여기서.
         let (mut pad, mut pad2) = (pad, pad2);
@@ -1482,11 +1325,6 @@ impl Storage {
         INPUT_MASK.load(Ordering::Acquire) & 1 != 0
     }
 
-    /// 지금 넘겨받은 컨트롤러에 USB 키보드(무선 수신기 포함)가 붙어 있는가. 켠 뒤에 꽂거나 뺀 것도 따른다.
-    pub fn keyboard_now(&self) -> bool {
-        INPUT_MASK.load(Ordering::Acquire) & 2 != 0
-    }
-
     /// 같은 컨트롤러의 게임패드·조이스틱(·서술자로 해석되는 비부트 마우스/태블릿)이 있는가.
     /// 켠 뒤에 꽂거나 뺀 것도 따른다. 비트 0 = 첫째 패드, 비트 1 = 둘째.
     pub fn pad_mask(&self) -> u8 {
@@ -1528,7 +1366,7 @@ impl Storage {
     }
 
     /// USB 안의 이미지 파일 `path`(크기 `size` 바이트 — 호출 쪽이 이미 `ask_size` 로 안 값)를 **블록 서버**로 열어, 메인용 손잡이를 돌려준다.
-    /// IO 코어가 서버를 집어 가 돌리기 시작한 뒤(최대 2 초 기다림)에 돌아온다. 기존 파일 서비스·`HdCache` 와 따로 돌며 그대로 쓸 수 있다.
+    /// IO 코어가 서버를 집어 가 돌리기 시작한 뒤(최대 2 초 기다림)에 돌아온다. 기존 파일 서비스와 따로 돌며 그대로 쓸 수 있다.
     ///
     /// - 쓰기는 `write_ok` 가 `true` 일 때만(아니면 서버가 `code::WRITE_DENIED` 로 거절하고 이미지는 그대로) **그리고** [`allow_writes`] 가 불려 있어야 한다
     ///   (이 함수는 [`allow_writes`] 를 대신 부르지 않는다 — 옵트인은 호출 쪽 책임). 이미지는 절대 늘지 않는다(알려 준 크기 밖은 `RANGE`).
@@ -1552,16 +1390,6 @@ impl Storage {
     /// 부팅 USB 메모리를 지금 읽고 쓸 수 있는가. 빠져 있으면 요청을 넣지 말고 바로 실패로 답한다.
     pub fn stick_present(&self) -> bool {
         !stick_out()
-    }
-
-    /// 둘째 USB 메모리의 파일을 지금 읽을 수 있는가([`DRIVE2`] 경로)
-    pub fn second_present(&self) -> bool {
-        SECOND_IN.load(Ordering::Acquire)
-    }
-
-    /// USB 메모리 빠짐·꽂힘의 세대 (바뀌었으면 읽어 둔 폴더 목록은 옛것)
-    pub fn media_gen(&self) -> u32 {
-        MEDIA_GEN.load(Ordering::Acquire)
     }
 
     /// 블록 서버를 멈추고 거둔다. **먼저** 메인이 `BlkClient::service()` 를 부르며 `flush_state() == Clean` 을 기다릴 것
@@ -1626,10 +1454,4 @@ fn free_state(st: IoState, t: &BspToken) -> Status {
     let OwnDisk { x, m } = vol.into_inner();
     m.free(t);
     x.stop_and_give_back(t)
-}
-
-/// 시험판 전용: USB 저장장치의 지금 전송 상태·최근 오류를 한 줄로 (멈춤 원인 찾기)
-#[cfg(feature = "diag")]
-pub fn usb_probe_line(w: &mut dyn core::fmt::Write) -> core::fmt::Result {
-    io_usb::xhci::probe::line(w)
 }

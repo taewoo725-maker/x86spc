@@ -173,21 +173,6 @@ pub(crate) fn put_base_name(full: &[u8], name: &mut [u8]) -> usize {
     k
 }
 
-/// 확장자가 맞는 첫 파일을 `out` 에 푼다 (9.0.23 `zip_extract`). 돌려주는 값 = (풀린 크기, `name` 에 쓴 이름 길이)
-pub fn extract(zip: &[u8], exts: &str, out: &mut [u8], name: &mut [u8]) -> Result<(usize, usize), ZipError> {
-    let (count, mut cd) = cd_find(zip)?;
-    for _ in 0..count {
-        let e = ent_at(zip, cd)?;
-        cd = e.next;
-        if e.name.last() == Some(&b'/') || !ext_match(e.name, exts) {
-            continue;
-        }
-        let nlen = put_base_name(e.name, name);
-        return unpack(zip, &e, out).map(|n| (n, nlen));
-    }
-    Err(ZipError::None)
-}
-
 /// 맞는 파일들의 중앙 디렉터리 위치를 이름순(대소문자 무시)으로 `pos` 에 (최대 64개). 개수
 fn sorted(zip: &[u8], exts: &str, pos: &mut [u32; 64]) -> Result<usize, ZipError> {
     let (count, mut cd) = cd_find(zip)?;

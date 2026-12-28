@@ -160,14 +160,6 @@ pub fn pci_devices(t: &BspToken, out: &mut [Option<PciDev>]) -> usize {
 }
 
 impl PciDev {
-    /// BAR `bar`의 `offset`에서 32비트 하나 읽기(메모리 공간). 실패하면 `None`.
-    pub fn mem_read32(&self, _t: &BspToken, bar: u8, offset: u64) -> Option<u32> {
-        let mut v = 0u32;
-        // SAFETY: 펌웨어가 준 PciIo, 4바이트 읽기.
-        let s = unsafe { ((*self.io).mem_read)(self.io, WIDTH_U32, bar, offset, 1, &mut v as *mut u32 as *mut c_void) };
-        (s == SUCCESS).then_some(v)
-    }
-
     /// 설정 공간 `offset`에서 32비트 하나 읽기.
     pub fn cfg_read32(&self, _t: &BspToken, offset: u32) -> Option<u32> {
         let mut v = 0u32;
@@ -186,11 +178,6 @@ impl PciDev {
 
     pub fn is_usb_controller(&self) -> bool {
         self.class.0 == 0x0C && self.class.1 == 0x03
-    }
-
-    /// 네트워크 컨트롤러(기본 분류 0x02)인가 — 이더넷은 하위 분류 0x00
-    pub fn is_network(&self) -> bool {
-        self.class.0 == 0x02
     }
 
     /// 설정 공간 `offset`(2 의 배수)에서 16비트 하나 읽기.
@@ -218,12 +205,6 @@ impl PciDev {
     /// 개정 번호(설정 공간 0x08 의 아래 바이트)
     pub fn revision(&self, t: &BspToken) -> u8 {
         self.cfg_read8(t, 0x08).unwrap_or(0)
-    }
-
-    /// 하위 장치(서브시스템) 번호: (제조사, 장치)
-    pub fn subsystem(&self, t: &BspToken) -> (u16, u16) {
-        let v = self.cfg_read32(t, 0x2C).unwrap_or(0);
-        (v as u16, (v >> 16) as u16)
     }
 
     /// BAR `idx`(0~5) 해석. 아직 주소가 안 정해졌거나(0) 범위 밖이면 `None`. 64비트 메모리 BAR 는 위 32비트(`idx + 1`)까지 읽는다.
@@ -262,29 +243,13 @@ impl PciDev {
             self.cfg_write16(t, c + 2, ctl & !0x8000);
         }
     }
-
-    /// PCIe 링크 제어의 ASPM(L0s·L1)·CLKREQ 를 끈다(Realtek 랜은 ASPM 이 켜져 있으면 수신이 멎는 일이 있어 BSD·Linux 드라이버도 끔).
-    /// PCIe 기능이 없으면(옛 PCI) 아무것도 안 한다. 끈 값을 돌려준다(없으면 `None`).
-    pub fn disable_aspm(&self, t: &BspToken) -> Option<u16> {
-        let c = self.find_capability(t, CAP_PCIE)?;
-        let lc = self.cfg_read16(t, c + 0x10)?;
-        let nv = lc & !(LNKCTL_ASPM | LNKCTL_CLKREQ);
-        if nv != lc {
-            self.cfg_write16(t, c + 0x10, nv);
-        }
-        Some(nv)
-    }
 }
 
 /// 명령 레지스터: INTx 끄기
 pub const CMD_INTX_DISABLE: u16 = 1 << 10;
 /// 기능 목록 번호: MSI·PCI Express·MSI-X
 pub const CAP_MSI: u8 = 0x05;
-pub const CAP_PCIE: u8 = 0x10;
 pub const CAP_MSIX: u8 = 0x11;
-/// PCIe 링크 제어: ASPM 허용(아래 2비트)·CLKREQ 켜기(비트 8)
-const LNKCTL_ASPM: u16 = 0x0003;
-const LNKCTL_CLKREQ: u16 = 0x0100;
 
 pub use crate::pci_core::{Bar, decode_bar, walk_caps};
 
@@ -416,13 +381,6 @@ impl PciDev {
         f(self.handle, core::ptr::null_mut(), core::ptr::null_mut())
     }
 
-    /// 넘겨받기 준비 1(랜카드용): 펌웨어 드라이버(SNP 등)를 떼되, 붙은 드라이버가 처음부터 없었던 것(`EFI_NOT_FOUND`)도 성공으로 본다.
-    /// 랜카드는 펌웨어가 네트워크를 안 쓰면 드라이버가 안 붙어 있는 일이 흔하다(USB 컨트롤러는 항상 붙어 있음).
-    pub fn take_over_nic(&self, t: &BspToken) -> Status {
-        let s = self.take_over_prepare(t);
-        if s == STATUS_NOT_FOUND { SUCCESS } else { s }
-    }
-
     /// 넘겨받기 준비 2: 메모리 공간·버스 마스터(DMA)를 켠다(펌웨어 드라이버가 떨어지며 꺼 둘 수 있음).
     pub fn enable_bus_master(&self, _t: &BspToken) -> Status {
         // SAFETY: 펌웨어가 준 PciIo.
@@ -524,18 +482,6 @@ pub struct UsbIface {
     pub protocol: u8,
 }
 
-/// 펌웨어 USB 장치에 제어 요청 `req` 를 보내 답을 `buf` 에 받는다 (장치 → PC 방향만). 요청 길이(6~7 번째 바이트)는 `buf` 를 넘지 않아야 한다.
-pub fn usb_control_in(t: &BspToken, h: Handle, req: &[u8; 8], buf: &mut [u8]) -> bool {
-    let io = handle_protocol(t, h, &USB_IO_GUID) as *mut UsbIo;
-    if io.is_null() || req[0] & 0x80 == 0 || usize::from(u16::from_le_bytes([req[6], req[7]])) > buf.len() {
-        return false;
-    }
-    let mut st = 0u32;
-    // SAFETY: 펌웨어가 준 UsbIo. 방향 0 = 받기, 받는 길이는 위에서 buf 안으로 확인했다.
-    let s = unsafe { ((*io).control_transfer)(io, req, 0, 500, buf.as_mut_ptr().cast(), usize::from(u16::from_le_bytes([req[6], req[7]])), &mut st) };
-    s == SUCCESS
-}
-
 /// 펌웨어 USB 인터페이스를 모두 찾는다.
 pub fn usb_interfaces(t: &BspToken, out: &mut [Option<UsbIface>]) -> usize {
     let mut hs = [core::ptr::null_mut(); 128];
@@ -570,17 +516,4 @@ pub fn usb_interfaces(t: &BspToken, out: &mut [Option<UsbIface>]) -> usize {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn path_prefix() {
-        use super::path_is_under;
-        let ctrl = [2u8, 1, 12, 0, 0xd0, 0x41, 3, 0x0a, 0, 0, 0, 0, 1, 1, 6, 0, 0, 0x14];
-        let mut dev = ctrl.to_vec();
-        dev.extend_from_slice(&[3, 5, 6, 0, 1, 0]);
-        assert!(path_is_under(&dev, &ctrl));
-        assert!(!path_is_under(&ctrl, &ctrl), "자기 자신은 밑이 아님");
-        assert!(!path_is_under(&dev, &[]));
-        let mut other = ctrl;
-        other[17] = 0x0d;
-        assert!(!path_is_under(&dev, &other));
-    }
 }

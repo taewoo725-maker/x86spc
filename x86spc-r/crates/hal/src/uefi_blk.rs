@@ -1,16 +1,13 @@
 // made in Kim.T.W. 수정일 : 2026-12-22
-//! 펌웨어 블록 장치(저장장치) 경계 — `EFI_BLOCK_IO`(막는 읽기)·`EFI_BLOCK_IO2`(안 막는 읽기) (기획안 §2-1 ④ 길 A′).
+//! 펌웨어 블록 장치(저장장치) 경계 — 장치 목록과 성격 (`EFI_BLOCK_IO`·`EFI_BLOCK_IO2`). 여기서는 읽지도 쓰지도 않는다.
 //!
 //! - 모든 함수는 [`BspToken`]이 필요하다(펌웨어는 메인 코어 전용).
-//! - **쓰기 함수는 일부러 만들지 않았다**(조사 단계 — USB 파일을 망가뜨릴 위험 0). 쓰기는 길을 정한 뒤 따로 설계한다.
 
-use super::{Event, Guid, SUCCESS, Status, bs_fn};
+use super::{Guid, SUCCESS, Status, bs_fn};
 use crate::BspToken;
 use core::ffi::c_void;
 
 const BS_FREE_POOL: usize = 6;
-const BS_CLOSE_EVENT: usize = 11;
-const BS_CHECK_EVENT: usize = 12;
 const BS_HANDLE_PROTOCOL: usize = 16;
 const BS_LOCATE_HANDLE_BUFFER: usize = 36;
 
@@ -18,9 +15,6 @@ const BLOCK_IO_GUID: Guid = Guid(0x964e_5b21, 0x6459, 0x11d2, [0x8e, 0x39, 0x00,
 const BLOCK_IO2_GUID: Guid = Guid(0xa77b_2472, 0xe282, 0x4e9f, [0xa2, 0x45, 0xc2, 0xc0, 0xe2, 0x7b, 0xbc, 0xc1]);
 const DISK_IO2_GUID: Guid = Guid(0x151c_8eae, 0x7f2c, 0x472c, [0x9e, 0x54, 0x98, 0x28, 0x19, 0x4f, 0x6a, 0x88]);
 const DEVICE_PATH_GUID: Guid = Guid(0x0957_6e91, 0x6d3f, 0x11d2, [0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b]);
-
-/// 규격상 "아직 안 끝남" 상태(CheckEvent).
-pub const NOT_READY: Status = (1usize << 63) | 6;
 
 #[repr(C)]
 struct Media {
@@ -39,26 +33,6 @@ struct Media {
 struct BlockIo {
     revision: u64,
     media: *const Media,
-    reset: *const c_void,
-    read_blocks: extern "efiapi" fn(this: *mut BlockIo, media_id: u32, lba: u64, size: usize, buf: *mut c_void) -> Status,
-    write_blocks: extern "efiapi" fn(this: *mut BlockIo, media_id: u32, lba: u64, size: usize, buf: *const c_void) -> Status,
-    flush_blocks: extern "efiapi" fn(this: *mut BlockIo) -> Status,
-}
-
-/// `EFI_BLOCK_IO2_TOKEN`.
-#[repr(C)]
-struct Token {
-    event: Event,
-    status: Status,
-}
-
-#[repr(C)]
-struct BlockIo2 {
-    media: *const Media,
-    reset: *const c_void,
-    read_blocks_ex: extern "efiapi" fn(this: *mut BlockIo2, media_id: u32, lba: u64, token: *mut Token, size: usize, buf: *mut c_void) -> Status,
-    write_blocks_ex: *const c_void,
-    flush_blocks_ex: *const c_void,
 }
 
 /// 장치가 붙은 길.
@@ -91,10 +65,6 @@ pub struct BlockInfo {
 }
 
 impl BlockInfo {
-    /// 크기(MiB).
-    pub fn size_mib(&self) -> u64 {
-        (self.last_block + 1).saturating_mul(u64::from(self.block_size)) >> 20
-    }
 }
 
 /// 블록 장치 하나.
@@ -102,8 +72,6 @@ impl BlockInfo {
 pub struct BlockDev {
     /// 펌웨어 손잡이 (장치 경로로 어느 컨트롤러 밑인지 볼 때)
     pub handle: *mut c_void,
-    bio: *mut BlockIo,
-    bio2: *mut BlockIo2,
     pub info: BlockInfo,
 }
 
@@ -165,7 +133,7 @@ pub fn block_devices(t: &BspToken, out: &mut [Option<BlockDev>]) -> usize {
         }
         // SAFETY: 펌웨어가 준 BlockIo 와 그 Media.
         let m = unsafe { &*(*bio).media };
-        let bio2 = handle_protocol(t, h, &BLOCK_IO2_GUID) as *mut BlockIo2;
+        let bio2 = handle_protocol(t, h, &BLOCK_IO2_GUID);
         let info = BlockInfo {
             bus: bus_of(t, h),
             removable: m.removable != 0,
@@ -179,7 +147,7 @@ pub fn block_devices(t: &BspToken, out: &mut [Option<BlockDev>]) -> usize {
             has_bio2: !bio2.is_null(),
             has_dio2: !handle_protocol(t, h, &DISK_IO2_GUID).is_null(),
         };
-        out[k] = Some(BlockDev { handle: h, bio, bio2, info });
+        out[k] = Some(BlockDev { handle: h, info });
         k += 1;
     }
     // SAFETY: FreePool 함수 모양은 규격대로. LocateHandleBuffer 가 잡은 배열을 돌려준다.
@@ -224,78 +192,4 @@ pub fn boot_disk(t: &BspToken) -> Option<BlockDev> {
             && d.info.block_size == 512
             && device_path(t, d.handle).is_some_and(|dp| !dp.is_empty() && pdp.starts_with(dp))
     })
-}
-
-/// 진행 중인 안 막는 읽기 하나. [`AsyncRead::poll`]이 완료를 알려 줄 때까지 버퍼를 건드리면 안 된다.
-pub struct AsyncRead {
-    token: Token,
-}
-
-impl Default for AsyncRead {
-    fn default() -> Self {
-        Self { token: Token { event: core::ptr::null_mut(), status: SUCCESS } }
-    }
-}
-
-impl BlockDev {
-    /// 막는 읽기(`ReadBlocks`): 끝날 때까지 돌아오지 않는다.
-    pub fn read_sync(&self, _t: &BspToken, lba: u64, buf: &mut [u8]) -> Status {
-        // SAFETY: 펌웨어가 준 BlockIo, 버퍼는 이 호출 동안 유효.
-        unsafe { ((*self.bio).read_blocks)(self.bio, self.info.media_id, lba, buf.len(), buf.as_mut_ptr() as *mut c_void) }
-    }
-
-    /// 막는 쓰기(`WriteBlocks`): 끝날 때까지 돌아오지 않는다. 쓰기 보호 장치면 펌웨어가 `WRITE_PROTECTED` 를 돌려준다(여기서도 미리 거절).
-    pub fn write_sync(&self, _t: &BspToken, lba: u64, buf: &[u8]) -> Status {
-        if self.info.read_only {
-            return (1usize << 63) | 8; // EFI_WRITE_PROTECTED
-        }
-        // SAFETY: 펌웨어가 준 BlockIo, 버퍼는 이 호출 동안 유효.
-        unsafe { ((*self.bio).write_blocks)(self.bio, self.info.media_id, lba, buf.len(), buf.as_ptr() as *const c_void) }
-    }
-
-    /// 장치 쓰기 캐시를 비운다(`FlushBlocks`)
-    pub fn flush_sync(&self, _t: &BspToken) -> Status {
-        // SAFETY: 펌웨어가 준 BlockIo.
-        unsafe { ((*self.bio).flush_blocks)(self.bio) }
-    }
-
-    /// 안 막는 읽기(`ReadBlocksEx`)를 건다. `BLOCK_IO2`가 없으면 `None`.
-    ///
-    /// # Safety
-    /// `buf`와 `req`는 [`AsyncRead::poll`]이 완료(`Some`)를 줄 때까지 살아 있고 움직이지 않아야 한다
-    /// (펌웨어·장치가 그 사이에 버퍼에 쓴다). 완료 전에 버리면 메모리가 망가질 수 있다.
-    pub unsafe fn read_async(&self, t: &BspToken, lba: u64, buf: *mut u8, len: usize, req: &mut AsyncRead) -> Option<Status> {
-        if self.bio2.is_null() {
-            return None;
-        }
-        // SAFETY: CreateEvent 함수 모양은 규격대로. 종류 0(알림 없음) — CheckEvent 로 완료를 본다.
-        let ce: extern "efiapi" fn(u32, usize, *const c_void, *const c_void, *mut Event) -> Status =
-            unsafe { core::mem::transmute(bs_fn(t, super::BS_CREATE_EVENT)) };
-        req.token = Token { event: core::ptr::null_mut(), status: SUCCESS };
-        let s = ce(0, 8, core::ptr::null(), core::ptr::null(), &mut req.token.event);
-        if s != SUCCESS {
-            return Some(s);
-        }
-        // SAFETY: 호출자 약속(버퍼·토큰 수명), 펌웨어가 준 BlockIo2.
-        Some(unsafe { ((*self.bio2).read_blocks_ex)(self.bio2, self.info.media_id, lba, &mut req.token, len, buf as *mut c_void) })
-    }
-}
-
-impl AsyncRead {
-    /// 끝났으면 `Some(결과)`, 아직이면 `None`. 끝나면 이벤트를 닫는다.
-    pub fn poll(&mut self, t: &BspToken) -> Option<Status> {
-        if self.token.event.is_null() {
-            return Some(self.token.status);
-        }
-        // SAFETY: CheckEvent 함수 모양은 규격대로.
-        let check: extern "efiapi" fn(Event) -> Status = unsafe { core::mem::transmute(bs_fn(t, BS_CHECK_EVENT)) };
-        if check(self.token.event) == NOT_READY {
-            return None;
-        }
-        // SAFETY: CloseEvent 함수 모양은 규격대로.
-        let close: extern "efiapi" fn(Event) -> Status = unsafe { core::mem::transmute(bs_fn(t, BS_CLOSE_EVENT)) };
-        close(self.token.event);
-        self.token.event = core::ptr::null_mut();
-        Some(self.token.status)
-    }
 }
