@@ -1,7 +1,7 @@
 //! [DIAG] 개발자용 오류 기록 — feature `diag` 일 때만 컴파일된다(제품판에는 없음). 지우는 법: docs/18_진단기록.md
 //!
 //! - 줄마다 켠 뒤 지난 시간을 붙인다
-//! - 오류 줄이 생기면 바로, 그 밖에는 60초마다 `X86SPC.LOG` 를 다시 쓴다
+//! - 오류 줄이 생기면 바로, 그 밖에는 10초마다 `X86SPC.LOG` 를 다시 쓴다
 //! - USB 쪽 기록 줄도 같이 담는다
 //! - 부팅 중에 멈추면 마지막 단계를, 패닉이면 그 글을 UEFI 변수에 남겨 다음 부팅 기록에 옮긴다
 
@@ -17,7 +17,7 @@ const NV_STAGE: &str = "X86SPCSTAGE";
 const NV_PANIC: &str = "X86SPCPANIC";
 /// 이 글이 새 줄에 있으면 바로 저장
 const ERRORS: [&str; 8] = ["FAILED", "PANIC", "usb err", "cannot", "not readable", "nothing usable", "not recognised", "refused"];
-const EVERY_S: u64 = 60;
+const EVERY_S: u64 = 10;
 
 static T0: AtomicU64 = AtomicU64::new(0);
 static HZ: AtomicU64 = AtomicU64::new(0);

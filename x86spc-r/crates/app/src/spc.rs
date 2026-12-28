@@ -775,6 +775,8 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                 }
             }
             let Some(a) = action else { continue };
+            #[cfg(feature = "diag")] // [DIAG]
+            bootlog::serial(format_args!("menu: {a:?}")); // [DIAG]
             redraw = true;
             // 체크·음량·화면 설정은 메뉴를 열어 둔 채, 나머지는 닫음
             if !matches!(a, ui::Action::Pause | ui::Action::VdpUnit | ui::Action::Volume(_) | ui::Action::Speed(_) | ui::Action::TapeFast | ui::Action::DiskFast | ui::Action::Monitor(_) | ui::Action::Scanlines(_) | ui::Action::Aspect(_) | ui::Action::ShotFull) {
@@ -1340,6 +1342,8 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
         }
     }
     capture.stop(t, &mut fs, host.storage(), 0);
+    #[cfg(feature = "diag")] // [DIAG]
+    bootlog::serial(format_args!("quit (power off or PC reboot)")); // [DIAG]
     fs.save(t, host.storage(), LOG_PATH, bootlog::text());
     media.flush(t, &mut fs, host.storage(), m);
     sound.finish()
