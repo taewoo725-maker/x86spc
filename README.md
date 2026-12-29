@@ -50,6 +50,75 @@ X86MSX(Rust)의 USB·소리·드라이버 구조를 옮기고 SPC 계열 기계�
 
 테이프(`.tap`·`.cas`·`.wav`)와 디스크는 메뉴 > 파일에서 고릅니다. USB 에는 기록(`X86SPC.LOG`), 설정, 상태, 디스크·하드 디스크에 쓴 내용, `SAVE` 한 테이프, 화면·소리 저장만 씁니다. 내장 디스크에는 쓰지 않습니다.
 
+### 사용 드라이버
+
+**본체에 들어 있는 것** — 파일을 따로 넣지 않아도 됩니다.
+
+| 종류 | 드라이버 |
+|---|---|
+| USB | xHCI 컨트롤러, 허브, USB 저장 장치 |
+| 입력 | USB 키보드, USB 게임패드, PS/2 키보드 |
+| 소리 | 내장 HD Audio, USB 오디오 (UAC 1·2) |
+| 화면 | UEFI 그래픽 출력(GOP) |
+
+**`DRV\` 폴더에서 읽는 블록** — PC 에 맞는 것만 켜집니다. X86MSX 에서 만든 드라이버를 함께 씁니다. 배포 파일에 들어 있습니다.
+
+| 폴더 | 대상 PC · 장치 | 하는 일 |
+|---|---|---|
+| `DRV\BOARD\LENOVO_V14` | Lenovo V14-ARE (82DQ) | 전원 끄기 |
+| `DRV\BOARD\LENOVO_IDEAPAD` | Lenovo IdeaPad 310-15IKB (80TV) | 전원 끄기 |
+| `DRV\BOARD\LG_GRAM` | LG gram | 전원 끄기, 열 막기 |
+| `DRV\SOUND\ALC298` | Realtek ALC298 (10EC:0298) | 노트북 스피커 앰프 켜기 |
+| `DRV\SOUND\USBAUDIO` | USB 오디오 장치 | 재생 준비 |
+
+X86SPC 를 실기에서 부팅까지 확인한 PC 는 Lenovo V14 하나입니다. AC97·virtio 소리 장치는 지원하지 않습니다.
+
+### 사용 폴더
+
+USB 의 맨 위(루트) 모습입니다.
+
+```
+USB
+├─ EFI/BOOT/BOOTX64.EFI     본체 — 업데이트할 때 바꾸는 파일
+├─ DRV/                     장치 드라이버 블록
+│  ├─ BOARD/                PC 보드별
+│  └─ SOUND/                소리 장치
+├─ Machines/                기종별 ROM
+│  ├─ SPC-1000/
+│  ├─ SPC-1500/
+│  ├─ X1/
+│  └─ X1turbo/
+├─ Storage Device/          넣어서 쓰는 저장 매체
+│  ├─ CAS/                  카세트 테이프
+│  ├─ DISK/                 디스크 이미지
+│  ├─ HARDDISK/             하드 디스크 이미지 (X1 turbo)
+│  └─ ROMS/                 ROM 카드
+├─ States/                  상태 저장
+├─ Screenshots/             화면 저장
+├─ Audio/                   소리 저장
+├─ fonts/                   메뉴 글꼴
+├─ X86SPC.INI               설정 (자동으로 생김)
+└─ X86SPC.LOG               실행 기록 (자동으로 생김)
+```
+
+| 폴더 · 파일 | 넣는 것 · 생기는 것 |
+|---|---|
+| `EFI\BOOT` | 부팅 파일. PC 가 여기서 X86SPC 를 시작합니다. |
+| `DRV` | PC 장치에 맞춰 읽는 드라이버. 지우지 마세요. 블록 안의 `PCMEM.INI` 는 이 PC 에서 된 결과를 적어 둔 것입니다. |
+| `Machines\기종이름` | 그 기종의 ROM 을 넣습니다 (배포물에 없습니다). |
+| `Storage Device\CAS` | `.tap` `.cas` `.wav` 테이프. `SAVE` 하면 새 테이프 파일(`SAVE_001.cas` 등)이 여기에 생깁니다. |
+| `Storage Device\DISK` | `.dsk` `.d88` 등 디스크. 하위 폴더로 나눠 담을 수 있습니다. |
+| `Storage Device\HARDDISK` | X1 turbo 하드 이미지 |
+| `Storage Device\ROMS` | X1 ROM 카드 파일 |
+| `States` | `F8` 빠른 저장과 여러 칸의 상태 저장 |
+| `Screenshots` | `PrtSc` 로 저장한 그림 (`.png`) |
+| `Audio` | 소리 저장 (`.wav`) |
+| `fonts` | 메뉴 화면 글꼴과 라이선스. 지우지 마세요. |
+| `X86SPC.INI` | 고른 기종·음량·화면 설정, 테이프·디스크 폴더 |
+| `X86SPC.LOG` | 문제를 알릴 때 보내 주면 원인을 찾는 데 도움이 됩니다. |
+
+테이프·디스크는 `.zip` `.7z` `.lzh` 로 묶은 채 고를 수 있습니다.
+
 ### 빌드와 시험
 
 ```
