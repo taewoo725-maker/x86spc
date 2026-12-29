@@ -24,7 +24,6 @@ parts copied from it; most components listed there are not in X86SPC.
 ================================================================================
 
 ; 만든이: KimTaeWoo
-; 도와준이: Lee.J.H
 x86MSX - THIRD-PARTY NOTICES
 ================================================================================
 
