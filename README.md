@@ -28,15 +28,16 @@ X86MSX(Rust)의 USB·소리·드라이버 구조를 옮기고 SPC 계열 기계�
 ### 쓰는 법
 
 1. [Releases](https://github.com/taewoo725-maker/x86spc/releases) 에서 `X86SPC-R_…_usb.zip` 을 받아 **FAT32 USB 메모리 맨 위에** 풉니다.
-2. ROM 을 넣습니다 (배포물에 없습니다. 가지고 있는 것을 쓰세요).
+2. ROM 을 `Machines\기종이름\` 폴더에 넣습니다. ROM 은 배포물에 없으니 가지고 있는 것을 쓰세요.
 
-   | 파일 | 필요 |
-   |---|---|
-   | `Machines\SPC-1000\spcall.rom` (32 KB) | 꼭 |
-   | `Machines\SPC-1000\MC6847.ROM` | 글자 모양 (선택) |
-   | `Machines\SPC-1000\sd725a.bin` | 디스크를 쓸 때 |
+   | 기종 (폴더) | 꼭 필요한 파일 | 있으면 쓰는 파일 |
+   |---|---|---|
+   | `SPC-1000` | `spcall.rom` (32 KB) | `MC6847.ROM` (글자 모양)<br>`sd725a.bin` (디스크) |
+   | `SPC-1500` | `ipl.rom`<br>`basic.rom`<br>`ss150fnt.bin` `ss151fnt.bin`<br>`ss152fnt.bin` `ss153fnt.bin` | |
+   | `X1` | `ipl.rom`<br>`ank8.rom` `ank16.rom` | |
+   | `X1turbo` | `ipl.rom`<br>`ank8.rom` `ank16.rom` | `kanji1.rom` ~ `kanji4.rom` (한자) |
 
-   다른 기종을 쓰려면: `Machines\SPC-1500\`(`ipl.rom`, `basic.rom`, `ss150fnt.bin`~`ss153fnt.bin`), `Machines\X1\`(`ipl.rom`, `ank8.rom`, `ank16.rom`), `Machines\X1turbo\`(앞의 셋과 `kanji1.rom`~`kanji4.rom`).
+   **`SPC-1000\spcall.rom` 은 다른 기종만 쓰더라도 있어야 켜집니다.** 나머지는 쓰려는 기종의 것만 넣으면 되고, 파일이 갖춰진 기종만 메뉴에서 고를 수 있습니다.
 
 3. PC 펌웨어에서 **Secure Boot 를 끄고** USB 로 부팅합니다. BitLocker 를 쓰는 PC 는 복구 키를 먼저 챙기세요.
 
