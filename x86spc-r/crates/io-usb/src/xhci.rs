@@ -1240,9 +1240,10 @@ impl Xhci {
                     f.unsupported += 1;
                 }
             }
-        } else if f.kbd.is_none() && desc::find_hid_keyboard(cfg).is_some() {
+        } else if (f.kbd.is_none() || f.kbd2.is_none()) && desc::find_hid_keyboard(cfg).is_some() {
             match self.setup_kbd(t, d) {
-                Ok(k) => f.kbd = Some(k),
+                Ok(k) if f.kbd.is_none() => f.kbd = Some(k),
+                Ok(k) => f.kbd2 = Some(k),
                 Err(e) => {
                     f.last_error = Some(e);
                     f.unsupported += 1;
@@ -2303,6 +2304,8 @@ pub struct Found {
     /// `msc_more` 에 담긴 수(= `unsupported` 에도 센다 — 기존 시험이 그대로 SKIP 하도록. 부팅 장치를 고르는 쪽은 이만큼 뺀다)
     pub extra_msc: u8,
     pub kbd: Option<Kbd>,
+    /// 둘째 키보드 — 무선 마우스 수신기처럼 키보드로도 보이는 장치가 있어, 하나만 잡으면 진짜 키보드가 안 될 수 있음
+    pub kbd2: Option<Kbd>,
     pub pad: Option<Pad>,
     /// 같은 컨트롤러의 둘째 게임패드 (MSX 조이스틱 포트 B 용)
     pub pad2: Option<Pad>,

@@ -336,7 +336,7 @@ fn store_pad_mask(a: &Option<Pad>, b: &Option<Pad>) {
 }
 
 /// 키보드 손잡이 수 (넘겨받을 때 붙어 있던 것 + 켠 뒤 꽂을 것을 위한 빈 손잡이)
-const INPUTS: usize = 2;
+const INPUTS: usize = 3;
 
 /// 시험판 IO 코어 기록: `io_usb` 가 IO 코어에서 낸 단계 줄(켠 뒤 꽂은 장치의 열거 진단)을 메인이 가져가는 통에 넣는다
 #[cfg(feature = "diag")]
@@ -1097,6 +1097,7 @@ impl Storage {
             second = x.spare_msc(t);
         }
         let (kbd, pad) = (found.kbd.take(), found.pad.take());
+        let kbd2 = found.kbd2.take();
         let pad2 = found.pad2.take();
         let audio_dev = found.audio.take();
         // 모르는 장치(카드 리더·게임기 아닌 제조사 고유 장치 …)는 그냥 지나친다: 키보드·패드·USB 메모리(와 지원하는 소리)만 쓴다 (2026-12-03 마스터님 결정).
@@ -1104,6 +1105,9 @@ impl Storage {
         // 쓰지 않고 둔 USB3 허브 뒤에 부팅 장치가 있으면 돌려준다 (키보드는 USB2 쪽 허브로 보이므로 그 뒤에 있을 수 없음)
         let lost = usb_host::devpath::boot_behind_ignored_hub(found.usb3_hubs, n_ports, pick_idx.is_some());
         if mode == Mode::Boot && lost {
+            if let Some(k) = kbd2 {
+                k.free(t);
+            }
             if let Some(k) = kbd {
                 k.free(t);
             }
@@ -1134,6 +1138,14 @@ impl Storage {
             }
             (None, None)
         };
+        let kbd2 = if mode == Mode::Boot {
+            kbd2
+        } else {
+            if let Some(k) = kbd2 {
+                k.free(t);
+            }
+            None
+        };
         let pad2 = if mode == Mode::Boot {
             pad2
         } else {
@@ -1161,11 +1173,14 @@ impl Storage {
             None => None,
         };
         let has_audio = audio.is_some();
-        let has_kbd = kbd.is_some();
+        let has_kbd = kbd.is_some() || kbd2.is_some();
         // 먼저 빌려서 열어 본다 — 못 열면 컨트롤러를 돌려줄 수 있게(열어 둔 채 넘기면 실패 때 잃는다)
         let exfat = match Volume::mount(UsbDisk { x: &mut x, m: &mut m }) {
             Ok(v) => v.is_exfat(),
             Err(e) => {
+                if let Some(k) = kbd2 {
+                    k.free(t);
+                }
                 if let Some(k) = kbd {
                     k.free(t);
                 }
@@ -1197,7 +1212,7 @@ impl Storage {
         // 켠 뒤에 꽂을 패드·키보드(무선 수신기를 뺐다 다시 꽂기 포함)를 위한 빈 손잡이도 지금 잡아 둔다(부팅 방식만).
         // 넘겨받을 때 붙어 있던 것 말고도 키보드 하나는 늘 빈 것이 있다. IO 코어는 메모리를 새로 잡지 못하므로 여기서.
         let (mut pad, mut pad2) = (pad, pad2);
-        let mut kbds: [Option<Kbd>; INPUTS] = [kbd, None];
+        let mut kbds: [Option<Kbd>; INPUTS] = [kbd, kbd2, None];
         let mut holder = None;
         if mode == Mode::Boot {
             let x = &mut vol.disk_mut().x;

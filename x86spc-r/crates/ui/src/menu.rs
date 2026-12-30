@@ -300,6 +300,7 @@ pub(crate) fn items(m: MenuId) -> &'static [Item] {
             A("정수배", X::Aspect(crate::ASPECT_INT)),
             A("4:3", X::Aspect(crate::ASPECT_43)),
             A("화면 가득", X::Aspect(crate::ASPECT_FULL)),
+            A("테두리 없이 크게", X::Aspect(crate::ASPECT_CROP)),
         ],
         MenuId::Volume => &[
             A("0%", X::Volume(0)),

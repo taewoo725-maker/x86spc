@@ -735,6 +735,26 @@ def kbd_both(vm, name):
 
 scenario("kbd_both", {}, body=kbd_both)
 
+def big_screen(vm, name):
+    vm.key("b 2000", 4)
+    vm.type("print 123\n")
+    time.sleep(1)
+    vm.shot(name)
+
+for a in (3, 4):
+    scenario("big_screen_%d" % a, {"res": (1920, 1080)}, {"X86SPC.INI": b"Aspect=%d\r\n" % a}, body=big_screen)
+
+def two_kbd(drop):
+    # USB 키보드가 2개(무선 마우스 수신기가 키보드로 보이는 경우 포함)면 어느 쪽으로 쳐도 들어가야 함: 한 쪽을 뽑고 남은 쪽으로 침
+    def body(vm, name):
+        vm.mon("device_del " + drop, 3)
+        basic(vm, name, False)
+        check(name, "F12 로 꺼짐", vm.off())
+    return body
+
+for drop in ("kbd", "kbd2"):
+    scenario("two_kbd_drop_" + drop, {"extra": ["-device", "usb-kbd,bus=xhci.0,id=kbd2"]}, body=two_kbd(drop))
+
 title_shots("title_usb", {})
 title_shots("title_sata", {"boot": "sata", "kbd": "ps2"})
 title_shots("title_1024", {"res": (1024, 768)})

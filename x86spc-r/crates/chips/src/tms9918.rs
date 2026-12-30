@@ -232,3 +232,133 @@ impl Tms9918 {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chip() -> Box<Tms9918> {
+        // SAFETY: 모든 칸이 0 이 올바른 값
+        let mut v = unsafe { Box::<Tms9918>::new_zeroed().assume_init() };
+        v.reset();
+        v
+    }
+    fn reg(v: &mut Tms9918, r: u8, d: u8) {
+        v.write_ctrl(d);
+        v.write_ctrl(0x80 | r);
+    }
+    fn poke(v: &mut Tms9918, a: u16, d: &[u8]) {
+        v.write_ctrl(a as u8);
+        v.write_ctrl(0x40 | (a >> 8) as u8);
+        for &b in d {
+            v.write_data(b);
+        }
+    }
+    fn px(v: &Tms9918, x: usize, y: usize) -> u8 {
+        v.fb[y * W + x]
+    }
+    fn frame(v: &mut Tms9918) {
+        for y in 0..H {
+            v.render_line(y);
+        }
+        v.frame_end();
+    }
+    /// 그래픽 I: 이름표 1800, 무늬 0000, 색 2000, 속성 1B00, 스프라이트 무늬 3800
+    fn gfx1() -> Box<Tms9918> {
+        let mut v = chip();
+        for (r, d) in [(1, 0xC0), (2, 0x06), (3, 0x80), (4, 0x00), (5, 0x36), (6, 0x07), (7, 0x04)] {
+            reg(&mut v, r, d);
+        }
+        poke(&mut v, 0x1B00, &[208]);
+        v
+    }
+
+    #[test]
+    fn vram_read_ahead_and_latch_reset() {
+        let mut v = chip();
+        poke(&mut v, 0x0100, &[1, 2, 3]);
+        v.write_ctrl(0x00);
+        v.write_ctrl(0x01); // 읽기 주소 0100
+        assert_eq!((v.read_data(), v.read_data(), v.read_data()), (1, 2, 3));
+        v.write_ctrl(0x55); // 반만 쓴 것은 상태 읽기가 버림
+        v.read_status();
+        reg(&mut v, 7, 0x09);
+        assert_eq!(v.backdrop(), 9);
+    }
+
+    #[test]
+    fn graphics1_colors_transparency_and_blank() {
+        let mut v = gfx1();
+        poke(&mut v, 0x0008, &[0x80]); // 글자 1: 왼쪽 끝 점
+        poke(&mut v, 0x2000, &[0x60]); // 앞 6, 뒤 0(투명)
+        poke(&mut v, 0x1800, &[1]);
+        frame(&mut v);
+        assert_eq!((px(&v, 0, 0), px(&v, 1, 0)), (6, 4));
+        assert_eq!(v.read_status() & 0x80, 0x80);
+        assert_eq!(v.read_status() & 0x80, 0);
+        reg(&mut v, 1, 0x80); // 표시 끔
+        frame(&mut v);
+        assert_eq!(px(&v, 0, 0), 4);
+    }
+
+    #[test]
+    fn text_and_multicolor() {
+        let mut v = gfx1();
+        reg(&mut v, 7, 0xF4);
+        reg(&mut v, 1, 0xD0); // 글자 40x24
+        poke(&mut v, 0x0008, &[0x80]);
+        poke(&mut v, 0x1800, &[1]);
+        frame(&mut v);
+        assert_eq!((px(&v, 0, 0), px(&v, 8, 0), px(&v, 9, 0)), (4, 15, 4));
+        reg(&mut v, 1, 0xC8); // 멀티컬러
+        poke(&mut v, 0x0008, &[0x23, 0x45]);
+        frame(&mut v);
+        assert_eq!((px(&v, 0, 0), px(&v, 4, 0), px(&v, 0, 4), px(&v, 4, 4)), (2, 3, 4, 5));
+    }
+
+    #[test]
+    fn graphics2_thirds_use_their_own_patterns() {
+        let mut v = chip();
+        // R0=02, 무늬 0000, 색 2000, 이름 3800
+        for (r, d) in [(0, 0x02), (1, 0xC0), (2, 0x0E), (3, 0xFF), (4, 0x03), (7, 0x01), (5, 0x36)] {
+            reg(&mut v, r, d);
+        }
+        poke(&mut v, 0x1B00, &[208]);
+        for third in 0..3u16 {
+            poke(&mut v, third * 0x800, &[0x80]);
+            poke(&mut v, 0x2000 + third * 0x800, &[((third as u8 + 2) << 4) | 1]);
+        }
+        frame(&mut v);
+        assert_eq!((px(&v, 0, 0), px(&v, 0, 64), px(&v, 0, 128)), (2, 3, 4));
+    }
+
+    #[test]
+    fn sprites_position_size_early_clock_priority() {
+        let mut v = gfx1();
+        poke(&mut v, 0x3800, &[0x80; 32]);
+        poke(&mut v, 0x1B00, &[9, 100, 0, 15, 9, 100, 0, 8, 255, 40, 0, 0x8A, 208]);
+        frame(&mut v);
+        assert_eq!((px(&v, 100, 10), px(&v, 100, 9)), (15, 4)); // Y+1 줄부터, 앞 번호가 위
+        assert_eq!(px(&v, 8, 0), 10); // early clock: 32 왼쪽, Y=255 → 첫 줄
+        assert_eq!(v.read_status() & 0x20, 0x20); // 겹침
+        reg(&mut v, 1, 0xC3); // 16x16 + 확대
+        frame(&mut v);
+        assert_eq!((px(&v, 101, 41), px(&v, 116, 10)), (15, 15));
+    }
+
+    #[test]
+    fn fifth_sprite_is_flagged_and_not_drawn() {
+        let mut v = gfx1();
+        poke(&mut v, 0x3800, &[0xFF; 8]);
+        let mut sat = Vec::new();
+        for i in 0..5u8 {
+            sat.extend([50, i * 20, 0, 15]);
+        }
+        sat.push(208);
+        poke(&mut v, 0x1B00, &sat);
+        frame(&mut v);
+        assert_eq!((px(&v, 60, 51), px(&v, 80, 51)), (15, 4));
+        assert_eq!(v.read_status() & 0x5F, 0x40 | 4);
+        assert_eq!(v.read_status() & 0x60, 0);
+    }
+}

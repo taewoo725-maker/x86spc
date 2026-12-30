@@ -22,7 +22,7 @@ fn prefs_ini_roundtrip() {
 
 #[test]
 fn tint_place_scanlines() {
-    let mut v = VideoPrefs::new();
+    let mut v = VideoPrefs { aspect: ui::ASPECT_INT, ..VideoPrefs::new() };
     assert_eq!(v.place(1280, 800, 320, 240), (160, 40, 960, 720));
     v.aspect = ui::ASPECT_43;
     assert_eq!(v.place(1920, 1080, 640, 400), (240, 0, 1440, 1080));

@@ -10,6 +10,8 @@ use crate::font::{Face, Fonts};
 pub const ASPECT_43: u8 = 0;
 pub const ASPECT_FULL: u8 = 2;
 pub const ASPECT_INT: u8 = 3;
+/// 테두리를 잘라 내고 글자·그림 자리만 정수배로 크게 (처음 값, 이 판에만)
+pub const ASPECT_CROP: u8 = 4;
 
 /// 화면 설정
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,7 +33,7 @@ impl Default for VideoPrefs {
 
 impl VideoPrefs {
     pub const fn new() -> Self {
-        Self { monitor: 0, scanlines: 0, aspect: ASPECT_INT, shot_full: true }
+        Self { monitor: 0, scanlines: 0, aspect: ASPECT_CROP, shot_full: true }
     }
 
     /// INI 한 줄. 이 설정의 것이면 참
@@ -41,7 +43,7 @@ impl VideoPrefs {
             "Monitor" => self.monitor = n.filter(|&n| n <= 3).unwrap_or(self.monitor),
             "Scanlines" => self.scanlines = n.map_or(self.scanlines, |n| n.min(100)),
             // 1 은 C 판의 옛 "TV" (지금은 4:3 과 같음)
-            "Aspect" => self.aspect = n.filter(|&n| n <= 3).map_or(self.aspect, |n| if n == 1 { ASPECT_43 } else { n }),
+            "Aspect" => self.aspect = n.filter(|&n| n <= 4).map_or(self.aspect, |n| if n == 1 { ASPECT_43 } else { n }),
             "ShotFull" => self.shot_full = v != "0",
             _ => return false,
         }
@@ -65,15 +67,22 @@ impl VideoPrefs {
         }
     }
 
+    /// 그림 `sw`×`sh` 에서 보여 줄 부분 (x, y, 폭, 높이). 320×240(SPC-1000·VDP-UNIT)만 테두리가 있어 자름
+    pub fn view(&self, sw: usize, sh: usize) -> (usize, usize, usize, usize) {
+        if self.aspect == ASPECT_CROP && (sw, sh) == (320, 240) { (32, 24, 256, 192) } else { (0, 0, sw, sh) }
+    }
+
     /// `mw`×`mh` 화면에서 `sw`×`sh` 그림이 놓일 자리 (x, y, 폭, 높이)
     pub fn place(&self, mw: usize, mh: usize, sw: usize, sh: usize) -> (usize, usize, usize, usize) {
         let (w, h) = match self.aspect {
             ASPECT_FULL => (mw, mh),
             ASPECT_43 if mh * 4 / 3 <= mw => (mh * 4 / 3, mh),
             ASPECT_43 => (mw, mw * 3 / 4),
+            // 정수배. "테두리 없이" 는 잘라 낸 크기로 배수를 정함 (1920x1080: 256x192 의 5배 = 1280x960)
             _ => {
-                let s = (mw / sw).min(mh / sh);
-                (sw * s, sh * s)
+                let (_, _, cw, ch) = self.view(sw, sh);
+                let s = (mw / cw).min(mh / ch);
+                (cw * s, ch * s)
             }
         };
         ((mw - w) / 2, (mh - h) / 2, w, h)
@@ -83,15 +92,16 @@ impl VideoPrefs {
     pub fn blit(&self, back: &mut [u32], stride: usize, r: (usize, usize, usize, usize), fb: &[u32], sw: usize, sh: usize) {
         let (x, y, w, h) = r;
         let keep = u32::from(100 - self.scanlines.min(100)) * 256 / 100;
-        for sy in 0..sh {
-            let (top, end) = (y + sy * h / sh, y + (sy + 1) * h / sh);
+        let (cx, cy, cw, ch) = self.view(sw, sh);
+        for sy in 0..ch {
+            let (top, end) = (y + sy * h / ch, y + (sy + 1) * h / ch);
             if end == top {
                 continue;
             }
             let first = top * stride + x;
             let mut left = 0;
-            for (sx, &px) in fb[sy * sw..][..sw].iter().enumerate() {
-                let right = (sx + 1) * w / sw;
+            for (sx, &px) in fb[(cy + sy) * sw + cx..][..cw].iter().enumerate() {
+                let right = (sx + 1) * w / cw;
                 back[first + left..first + right].fill(self.tint(px));
                 left = right;
             }
@@ -277,4 +287,20 @@ pub fn wav_header(data: u32) -> [u8; 44] {
     h[4..8].copy_from_slice(&(data + 36).to_le_bytes());
     h[40..44].copy_from_slice(&data.to_le_bytes());
     h
+}
+
+#[cfg(test)]
+mod crop_tests {
+    use super::*;
+
+    #[test]
+    fn borderless_uses_whole_multiples_of_the_picture_area() {
+        let v = VideoPrefs { aspect: ASPECT_CROP, ..VideoPrefs::new() };
+        assert_eq!(v.view(320, 240), (32, 24, 256, 192));
+        assert_eq!(v.place(1920, 1080, 320, 240), (320, 60, 1280, 960));
+        assert_eq!(v.place(1366, 768, 320, 240), (171, 0, 1024, 768));
+        // 테두리가 없는 그림(SPC-1500·X1)은 정수배 그대로
+        assert_eq!(v.view(640, 400), (0, 0, 640, 400));
+        assert_eq!(v.place(1920, 1080, 640, 400), (320, 140, 1280, 800));
+    }
 }
