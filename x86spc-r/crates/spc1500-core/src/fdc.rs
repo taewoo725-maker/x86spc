@@ -506,11 +506,12 @@ impl Fdd {
         drive.tracks > 0
     }
 
-    /// D88 파일 그대로 (읽기 전용)
+    /// D88 파일 그대로. 쓰면 그 버퍼가 바뀐다. 머리의 보호 표시(0x1A)가 있으면 쓰기 보호
     pub fn insert_d88(&mut self, d: usize, data: &'static mut [u8]) -> bool {
         let Some(max) = d88_check(data) else { return false };
+        let wp = data[0x1A] != 0;
         let Some(drive) = self.drive.get_mut(d) else { return false };
-        *drive = Drive { pcn: drive.pcn, d88: true, wp: true, heads: 2, tracks: max / 2 + 1, data: Some(data), ..Drive::default() };
+        *drive = Drive { pcn: drive.pcn, d88: true, wp, heads: 2, tracks: max / 2 + 1, data: Some(data), ..Drive::default() };
         true
     }
 

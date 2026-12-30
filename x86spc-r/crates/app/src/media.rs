@@ -374,8 +374,7 @@ impl Media {
             if zipped || converted || twin {
                 m.set_disk_wp(d, true);
             }
-            // SPC 의 D88 은 읽기만
-            let keep = !zipped && !converted && !twin && (!d88 || matches!(m.kind(), Sys::X1 | Sys::X1Turbo));
+            let keep = !zipped && !converted && !twin;
             if twin {
                 self.alert = Some(TWIN);
             }
@@ -533,12 +532,12 @@ impl Media {
     }
 
     /// `Storage Device\CAS` 에 아직 없는 `SAVE_nnn.확장자`
-    fn free_name(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, ext: &str) -> Option<Path> {
+    fn free_name(&mut self, t: &BspToken, fs: &mut Fs, st: Option<&mut io_boot::Storage>, dir: &str, stem: &[u8; 5], ext: &str) -> Option<Path> {
         let mut used = [false; 1000];
         // 못 읽었는데 1 번부터 쓰면 있는 파일을 덮음
-        let listed = fs.list_or_make(t, st, TAPE_HOME, &mut |name, _, _| {
+        let listed = fs.list_or_make(t, st, dir, &mut |name, _, _| {
             let b = name.as_bytes();
-            if b.len() > 8 && b[..5].eq_ignore_ascii_case(b"SAVE_") {
+            if b.len() > 8 && b[..5].eq_ignore_ascii_case(stem) {
                 if let Some(n) = name.get(5..8).and_then(|s| s.parse::<usize>().ok()) {
                     used[n] = true;
                 }
@@ -549,15 +548,16 @@ impl Media {
         }
         let n = (1..1000).find(|&n| !used[n])?;
         let mut name = *b"SAVE_000.cas";
+        name[..5].copy_from_slice(stem);
         name[5..8].copy_from_slice(&[b'0' + (n / 100) as u8, b'0' + (n / 10 % 10) as u8, b'0' + (n % 10) as u8]);
         name[9..12].copy_from_slice(ext.as_bytes().get(..3)?);
-        Path::join(TAPE_HOME, core::str::from_utf8(&name).ok()?)
+        Path::join(dir, core::str::from_utf8(&name).ok()?)
     }
 
     /// X1: 빈 테이프를 새 파일로 꽂음 (SAVE 하면 그 파일에 남음)
     pub fn new_tape(&mut self, t: &BspToken, fs: &mut Fs, mut st: Option<&mut io_boot::Storage>, m: &mut Machine) -> bool {
         self.save_tape(t, fs, st.as_deref_mut(), m);
-        let Some(p) = self.free_name(t, fs, st.as_deref_mut(), "tap") else {
+        let Some(p) = self.free_name(t, fs, st.as_deref_mut(), TAPE_HOME, b"SAVE_", "tap") else {
             self.alert = Some(FAILED);
             return false;
         };
@@ -575,6 +575,37 @@ impl Media {
         self.tape_label = ui::Txt::new();
         self.tape_label.push(p.name());
         true
+    }
+
+    /// 빈 320KB 디스크를 새 파일(`DISK_nnn`)로 만들어 드라이브 `d` 에 넣음. SPC 는 0xE5 로 채운 `.dsk`(CP/M 의 빈 디렉터리), X1 은 `.d88`
+    pub fn new_disk(&mut self, t: &BspToken, fs: &mut Fs, mut st: Option<&mut io_boot::Storage>, m: &mut Machine, d: usize) -> bool {
+        const RAW: usize = 40 * 2 * 16 * 256;
+        if !m.has_disk_unit() || RAW > self.zip.len() {
+            return false;
+        }
+        let x1 = matches!(m.kind(), Sys::X1 | Sys::X1Turbo);
+        let Some(p) = self.free_name(t, fs, st.as_deref_mut(), DISK_HOME, b"DISK_", if x1 { "d88" } else { "dsk" }) else {
+            self.alert = Some(FAILED);
+            return false;
+        };
+        // 버퍼를 다시 쓰므로 먼저 뺌 (안 쓴 것이 있으면 저장)
+        if !self.eject_disk(t, fs, st.as_deref_mut(), m, d) {
+            return false;
+        }
+        self.zip[..RAW].fill(0xE5);
+        let data = if x1 {
+            let Some(n) = x1_core::raw2d_to_d88(&self.zip[..RAW], self.disk[d]) else { return false };
+            &self.disk[d][..n]
+        } else {
+            &self.zip[..RAW]
+        };
+        let ok = fs.save(t, st.as_deref_mut(), p.as_str(), data);
+        serial(format_args!("new disk {}: {}", if ok { "saved" } else { "FAILED" }, p.name()));
+        if !ok {
+            self.alert = Some(FAILED);
+            return false;
+        }
+        self.insert_disk(t, fs, st, m, d, p.as_str(), 0)
     }
 
     /// 프레임마다: SAVE 를 모으고 멎으면 파일로
@@ -616,7 +647,7 @@ impl Media {
         let n = self.rec_n;
         // 몇 바이트는 잡음
         if n >= 64 {
-            let Some(p) = self.free_name(t, fs, st.as_deref_mut(), "cas") else {
+            let Some(p) = self.free_name(t, fs, st.as_deref_mut(), TAPE_HOME, b"SAVE_", "cas") else {
                 serial(format_args!("tape record: no free name"));
                 self.alert = Some(FAILED);
                 return false;
@@ -903,14 +934,14 @@ impl Media {
         st.shortcuts = &[(ui::Action::StateSave, "F8"), (ui::Action::StateLoad, "F9"), (ui::Action::Reset, "F11"), (ui::Action::PowerOff, "F12"), (ui::Action::Screenshot, "PrtSc"), (ui::Action::AudioRec, "LShift+F7")];
         st.disabled = match (m.kind(), m.has_disk_unit()) {
             (Sys::Spc1000, true) => &[ui::Action::HardDisk, ui::Action::HardEject, ui::Action::NewTape],
-            (Sys::Spc1000, false) => &[ui::Action::Disk, ui::Action::HardDisk, ui::Action::HardEject, ui::Action::NewTape],
+            (Sys::Spc1000, false) => &[ui::Action::Disk, ui::Action::NewDiskA, ui::Action::NewDiskB, ui::Action::HardDisk, ui::Action::HardEject, ui::Action::NewTape],
             // VDP-UNIT 은 SPC-1000 만
             (Sys::X1Turbo, _) if self.hd_path.n > 0 => &[ui::Action::VdpUnit],
             (Sys::X1Turbo, _) => &[ui::Action::VdpUnit, ui::Action::HardEject],
             (Sys::Spc1500, true) => &[ui::Action::VdpUnit, ui::Action::HardDisk, ui::Action::HardEject, ui::Action::NewTape],
-            (Sys::Spc1500, false) => &[ui::Action::VdpUnit, ui::Action::Disk, ui::Action::HardDisk, ui::Action::HardEject, ui::Action::NewTape],
+            (Sys::Spc1500, false) => &[ui::Action::VdpUnit, ui::Action::Disk, ui::Action::NewDiskA, ui::Action::NewDiskB, ui::Action::HardDisk, ui::Action::HardEject, ui::Action::NewTape],
             (_, true) => &[ui::Action::VdpUnit, ui::Action::HardDisk, ui::Action::HardEject],
-            (_, false) => &[ui::Action::VdpUnit, ui::Action::Disk, ui::Action::HardDisk, ui::Action::HardEject],
+            (_, false) => &[ui::Action::VdpUnit, ui::Action::Disk, ui::Action::NewDiskA, ui::Action::NewDiskB, ui::Action::HardDisk, ui::Action::HardEject],
         };
         st.board = ui::BoardState { set: self.board, cart: self.cart_in, tape_cmd: m.tape_cmd() };
         st.video = self.video;

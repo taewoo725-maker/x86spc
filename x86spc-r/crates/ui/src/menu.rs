@@ -19,6 +19,8 @@ pub enum Action {
     /// X1 turbo 하드디스크 넣기·빼기
     HardDisk,
     HardEject,
+    NewDiskA,
+    NewDiskB,
     /// X1: 저장용 빈 테이프
     NewTape,
     PowerOff,
@@ -208,6 +210,8 @@ pub(crate) fn items(m: MenuId) -> &'static [Item] {
             A("카세트...", X::Tape),
             A("새 테이프 (X1 저장용)", X::NewTape),
             A("디스크...", X::Disk),
+            A("새 디스크 (A 드라이브)", X::NewDiskA),
+            A("새 디스크 (B 드라이브)", X::NewDiskB),
             A("하드 디스크 넣기...", X::HardDisk),
             A("하드 디스크 빼기", X::HardEject),
             Sep,
@@ -974,7 +978,7 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         };
-        assert_eq!(labels(MenuId::File), ["카세트...", "새 테이프 (X1 저장용)", "디스크...", "하드 디스크 넣기...", "하드 디스크 빼기", "빠른 저장", "빠른 불러오기", "상태 저장", "상태 불러오기...", "화면 저장", "소리 저장 (시작/멈춤)", "SPC 리부팅", "PC 리부팅", "전원 끄기"]);
+        assert_eq!(labels(MenuId::File), ["카세트...", "새 테이프 (X1 저장용)", "디스크...", "새 디스크 (A 드라이브)", "새 디스크 (B 드라이브)", "하드 디스크 넣기...", "하드 디스크 빼기", "빠른 저장", "빠른 불러오기", "상태 저장", "상태 불러오기...", "화면 저장", "소리 저장 (시작/멈춤)", "SPC 리부팅", "PC 리부팅", "전원 끄기"]);
         assert_eq!(labels(MenuId::Run), ["리셋", "일시정지", "X1 앞면 단추"]);
         assert_eq!(labels(MenuId::Options), ["기종", "VDP-UNIT 꽂기", "음량", "속도", "테이프 빠르게 읽기", "디스크 빠르게 읽기", "모니터 색", "스캔라인", "화면 비율", "전체화면 스크린샷", "믹서...", "조이스틱...", "키 편집...", "시스템 보기 (CPU)...", "본체 스위치"]);
         assert_eq!(labels(MenuId::Help), ["도움말...", "X86SPC 정보"]);
@@ -1022,12 +1026,12 @@ mod tests {
         assert_eq!((mb.bar, mb.depth, mb.sel[0]), (1, 0, 0));
         // 파일의 맨 위에서 ↑ → 마지막 줄(전원 끄기)
         run(&mut mb, &st, &[Left, Up, Enter, Up]);
-        assert_eq!(mb.sel[0], 18 - 1);
+        assert_eq!(mb.sel[0], 20 - 1);
     }
 
     #[test]
     fn disabled_rows_are_skipped() {
-        let dis = [Action::NewTape, Action::Disk, Action::HardDisk, Action::HardEject];
+        let dis = [Action::NewTape, Action::Disk, Action::NewDiskA, Action::NewDiskB, Action::HardDisk, Action::HardEject];
         let st = MenuState {
             disabled: &dis,
             ..MenuState::default()

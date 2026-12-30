@@ -603,11 +603,12 @@ impl Fdd {
         drive.tracks > 0
     }
 
-    /// D88 파일 그대로 (읽기 전용)
+    /// D88 파일 그대로. 쓰면 그 버퍼가 바뀐다. 머리의 보호 표시(0x1A)가 있으면 쓰기 보호
     pub fn insert_d88(&mut self, d: usize, data: &'static mut [u8]) -> bool {
         let Some(max) = d88_check(data) else { return false };
+        let wp = data[0x1A] != 0;
         let Some(drive) = self.card.drive.get_mut(d) else { return false };
-        *drive = Drive { pcn: drive.pcn, d88: true, wp: true, heads: 2, tracks: max / 2 + 1, data: Some(data), ..Drive::default() };
+        *drive = Drive { pcn: drive.pcn, d88: true, wp, heads: 2, tracks: max / 2 + 1, data: Some(data), ..Drive::default() };
         true
     }
 
@@ -643,6 +644,27 @@ impl Fdd {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 트랙 0 에 256B 섹터 하나(R=1)뿐인 D88
+    fn tiny_d88(protect: u8) -> Vec<u8> {
+        let mut d = vec![0u8; 0x2B0 + 16 + 256];
+        d[0x1A] = protect;
+        d[0x20..0x24].copy_from_slice(&0x2B0u32.to_le_bytes());
+        d[0x2B0 + 2] = 1; // R
+        d[0x2B0 + 3] = 1; // N
+        d[0x2B0 + 4] = 1; // 섹터 수
+        d[0x2B0 + 14..0x2B0 + 16].copy_from_slice(&256u16.to_le_bytes());
+        d
+    }
+
+    #[test]
+    fn d88_is_writable_unless_its_header_protects_it() {
+        let f = Fdd::init_in(Box::leak(Box::new_uninit()));
+        assert!(f.insert_d88(0, tiny_d88(0).leak()));
+        assert!(!f.card.drive[0].wp);
+        assert!(f.insert_d88(0, tiny_d88(0x10).leak()));
+        assert!(f.card.drive[0].wp);
+    }
 
     #[test]
     fn format_on_a_protected_disk_is_not_writable() {

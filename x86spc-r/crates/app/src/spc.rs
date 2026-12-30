@@ -1026,6 +1026,12 @@ pub fn run(t: &BspToken, tsc_hz: u64, f: &mut Files, audio: Option<hal::hda::Hda
                         media.hd_dir = settings::Text::EMPTY;
                     }
                 }
+                ui::Action::NewDiskA => {
+                    media.new_disk(t, &mut fs, host.storage(), m, 0);
+                }
+                ui::Action::NewDiskB => {
+                    media.new_disk(t, &mut fs, host.storage(), m, 1);
+                }
                 ui::Action::Disk => {
                     if f.ui.is_some() {
                         disk_win = media.disk_window(m);

@@ -95,7 +95,9 @@ fn main() {
     let image: &'static mut [u8] = original.clone().leak();
     let ptr = image.as_ptr();
     let len = image.len();
-    assert!(s.hw.fdd.as_deref_mut().unwrap().insert(0, Some(image), false), "디스크 크기");
+    let fdd = s.hw.fdd.as_deref_mut().unwrap();
+    let ok = if a[2].ends_with(".d88") { fdd.insert_d88(0, image) } else { fdd.insert(0, Some(image), false) };
+    assert!(ok, "디스크 크기·형식");
 
     if let Ok(b) = std::env::var("CPMBOOT_B") {
         let b: &'static mut [u8] = std::fs::read(b).unwrap().leak();

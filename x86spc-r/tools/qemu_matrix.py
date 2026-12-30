@@ -689,6 +689,44 @@ def title_shots(name, hw):
     finally:
         vm.stop()
 
+def to_d88(raw):
+    out, p = bytearray(0x2B0), 0x2B0
+    for t in range(len(raw) // 4096):
+        out[0x20 + 4 * t:0x24 + 4 * t] = p.to_bytes(4, "little")
+        for k in range(16):
+            out += bytes([t >> 1, t & 1, k + 1, 1, 16, 0]) + bytes(8) + (256).to_bytes(2, "little") + raw[t * 4096 + k * 256:t * 4096 + (k + 1) * 256]
+            p += 272
+    out[0x1C:0x20] = len(out).to_bytes(4, "little")
+    return bytes(out)
+
+def disk_new_d88(vm, name):
+    # 파일 메뉴: 카세트 → 디스크... → 새 디스크 A → 새 디스크 B (SPC-1000 에서 새 테이프는 건너뜀)
+    vm.keys("f10", "ret", "down", "down", "ret", pause=1)
+    time.sleep(3)
+    blank = bytes([0xE5]) * 327680
+    check(name, "새 디스크 A: 320KB E5 파일", get("Storage Device/DISK/DISK_001.dsk") == blank)
+    check(name, "새 디스크를 A 에 넣음", "disk A: DISK_001.dsk" in vm.log())
+    vm.keys("f10", "down", "ret", pause=1)
+    time.sleep(3)
+    check(name, "새 디스크 B", get("Storage Device/DISK/DISK_002.dsk") == blank and "disk B: DISK_002.dsk" in vm.log())
+    vm.shot(name + "_new")
+    # D88 을 A 에 넣고 (목록 마지막), 부트 프로그램이 디스크에 쓰게 함
+    vm.keys("f10", "up", "up", "ret", pause=1)
+    vm.keys("ret", pause=1.5)
+    vm.shot(name + "_picker")
+    vm.keys("end", "ret", pause=2)
+    vm.keys("esc", "esc", "esc", pause=1)
+    check(name, "D88 을 A 에 넣음", "disk A: w.d88" in vm.log())
+    vm.key("c", 1)
+    time.sleep(20)
+    vm.shot(name + "_fddtest")
+    got = get("Storage Device/DISK/w.d88")
+    check(name, "D88 에 쓴 것이 파일에 남음", got is not None and len(got) == len(to_d88(FDDTEST)) and got != to_d88(FDDTEST),
+          "바뀐 바이트 %d" % sum(a != b for a, b in zip(got or b"", to_d88(FDDTEST))))
+    check(name, "D88 저장 성공 기록", "disk A save ok: w.d88" in vm.log())
+
+scenario("disk_new_d88", {}, {"Storage Device/DISK/w.d88": to_d88(FDDTEST)}, body=disk_new_d88)
+
 title_shots("title_usb", {})
 title_shots("title_sata", {"boot": "sata", "kbd": "ps2"})
 title_shots("title_1024", {"res": (1024, 768)})
