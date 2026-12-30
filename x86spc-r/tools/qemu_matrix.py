@@ -727,6 +727,14 @@ def disk_new_d88(vm, name):
 
 scenario("disk_new_d88", {}, {"Storage Device/DISK/w.d88": to_d88(FDDTEST)}, body=disk_new_d88)
 
+def kbd_both(vm, name):
+    # USB 키보드가 잡혀도 PS/2(노트북 내장)가 살아 있어야 함. USB 를 뽑으면 sendkey 는 PS/2 로 간다
+    vm.mon("device_del kbd", 3)
+    basic(vm, name, False)
+    check(name, "F12 로 꺼짐 (PS/2)", vm.off())
+
+scenario("kbd_both", {}, body=kbd_both)
+
 title_shots("title_usb", {})
 title_shots("title_sata", {"boot": "sata", "kbd": "ps2"})
 title_shots("title_1024", {"res": (1024, 768)})

@@ -147,8 +147,6 @@ mod app {
                 None
             }
         };
-        // 안 넘겨받았거나 USB 키보드가 없으면 펌웨어 쪽 입력도 켠다
-        let firmware_input = usbio.as_ref().is_none_or(|s| !s.has_keyboard());
         if usbio.is_none() {
             titleboot::hold(); // 화면 장치가 바뀔 수 있는 구간 — 그동안 타이틀을 그리지 않는다
             hal::uefi::connect_all(t);
@@ -157,14 +155,10 @@ mod app {
                 None => titleboot::stop(t),
             }
         }
-        let (mut ps2, mut fw_usb) = (false, 0);
-        if firmware_input {
-            ps2 = hal::uefi::ps2::start(t).present;
-            if usbio.is_none() {
-                fw_usb = hal::uefi::usbkbd::scan(t);
-            }
-            say(t, format_args!("input: PS/2 {ps2}, firmware USB keyboards {fw_usb}"));
-        }
+        // PS/2 는 USB 키보드가 있어도 늘 켠다: 노트북 내장 키보드가 PS/2 인데, USB 무선 수신기가 키보드로 잡히면 죽었다
+        let ps2 = hal::uefi::ps2::start(t).present;
+        let fw_usb = if usbio.is_none() { hal::uefi::usbkbd::scan(t) } else { 0 };
+        say(t, format_args!("input: PS/2 {ps2}, firmware USB keyboards {fw_usb}"));
         let pool = rt_sched::uefi::start(t, &POOL, rt_sched::uefi::StartConfig { reserve: usize::from(usbio.is_some()), ..Default::default() });
         say(t, format_args!("workers: {} (cores {})", pool.workers, pool.cpus_enabled));
         CPUS.store(pool.cpus_enabled as u32, core::sync::atomic::Ordering::Relaxed);
