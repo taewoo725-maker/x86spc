@@ -1,7 +1,8 @@
 //! CP/M 부팅 시험: 디스크를 꽂고 부팅 메뉴에서 `C`, 뜨면 명령을 차례로 쳐서 화면 글자를 찍는다.
 //!
 //! `cargo run --release -p spc-core --example cpmboot -- spcall.rom sd725a.bin 디스크.dsk [명령 ...]`
-//! 디스크 이미지는 메모리에서만 쓴다 (파일은 그대로, 끝에 바뀐 바이트 수만 알림).
+//! 디스크 이미지는 메모리에서만 쓴다 (원본 파일은 그대로, 끝에 바뀐 바이트 수를 알림).
+//! 환경 변수: `CPMBOOT_B=이미지` 드라이브 B, `CPMBOOT_OUT=파일` 끝난 뒤 드라이브 A 내용, `CPMBOOT_RAM=파일` 본체 RAM 64KB 저장.
 use chips::mc6847::{self, Font};
 use spc_core::{Fdd, Spc1000};
 
@@ -11,7 +12,7 @@ const KEYS: &[(char, usize, u32)] = &[
     ('J', 7, 5), ('K', 8, 5), ('L', 9, 5), ('M', 5, 4), ('N', 4, 4), ('O', 9, 6), ('P', 7, 3), ('Q', 1, 6), ('R', 4, 6),
     ('S', 2, 5), ('T', 5, 6), ('U', 7, 6), ('V', 2, 4), ('W', 2, 6), ('X', 6, 3), ('Y', 6, 6), ('Z', 2, 2),
     ('1', 1, 7), ('2', 2, 7), ('3', 3, 7), ('4', 4, 7), ('5', 5, 7), ('6', 6, 7), ('7', 7, 7), ('8', 8, 7), ('9', 9, 7), ('0', 9, 3),
-    (':', 8, 3), ('.', 7, 4), (' ', 1, 2), ('\r', 1, 3),
+    (':', 8, 3), ('.', 7, 4), ('-', 9, 2), (' ', 1, 2), ('\r', 1, 3),
 ];
 
 fn screen(s: &Spc1000) -> Vec<String> {
@@ -38,10 +39,15 @@ fn run(s: &mut Spc1000, frames: u32) {
 }
 
 fn press(s: &mut Spc1000, ch: char) {
-    let &(_, row, bit) = KEYS.iter().find(|k| k.0 == ch.to_ascii_uppercase()).expect("없는 키");
+    // '=' 는 SHIFT(0행 1) + '-'
+    let (ch, shift) = if ch == '=' { ('-', true) } else { (ch.to_ascii_uppercase(), false) };
+    let &(_, row, bit) = KEYS.iter().find(|k| k.0 == ch).expect("없는 키");
+    s.key(0, 1, shift);
+    run(s, 4);
     s.key(row, bit, true);
     run(s, 8);
     s.key(row, bit, false);
+    s.key(0, 1, false);
     run(s, 8);
 }
 
@@ -91,21 +97,32 @@ fn main() {
     let len = image.len();
     assert!(s.hw.fdd.as_deref_mut().unwrap().insert(0, Some(image), false), "디스크 크기");
 
+    if let Ok(b) = std::env::var("CPMBOOT_B") {
+        let b: &'static mut [u8] = std::fs::read(b).unwrap().leak();
+        assert!(s.hw.fdd.as_deref_mut().unwrap().insert(1, Some(b), false), "디스크 B 크기");
+    }
+
     run(s, 180);
     show("부팅 메뉴", s);
     press(s, 'C');
-    settle(s, 180, 3000);
+    settle(s, 600, 6000);
     show("C 를 누른 뒤", s);
     for cmd in &a[3..] {
         for ch in cmd.chars() {
             press(s, ch);
         }
         press(s, '\r');
-        settle(s, 180, 3000);
+        settle(s, 600, 6000);
         show(cmd, s);
+    }
+    if let Ok(out) = std::env::var("CPMBOOT_RAM") {
+        std::fs::write(out, s.hw.ram).unwrap();
     }
     // SAFETY: 카드가 쥔 조각과 같은 영역이며, 이 뒤로 기계를 돌리지 않는다
     let now = unsafe { core::slice::from_raw_parts(ptr, len) };
     let changed = original.iter().zip(now).filter(|(x, y)| x != y).count();
     println!("--- 디스크에서 바뀐 바이트: {changed}");
+    if let Ok(out) = std::env::var("CPMBOOT_OUT") {
+        std::fs::write(out, now).unwrap();
+    }
 }

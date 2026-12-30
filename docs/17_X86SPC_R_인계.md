@@ -144,6 +144,7 @@ C 판 소스 `x86spc1000\`, `x86spc\`, 옛 판 폴더들은 H: 와 D: 모두 **`
 
 - meesokim/spc1000 과 대조해 CP/M·FDD 중심 미비점을 [20](20_SPC1000_미비점.md) 에 정리 (코드 대조)
 - Rust 판에서 meesokim CP/M 2.2 부팅·`DIR`·`STAT` 확인, `ERA`·웜부트는 BIOS 차이로 멈춤 ([20](20_SPC1000_미비점.md) §5). 시험기 `spc-core/examples/cpmboot.rs`
+- 원본 BIOS 결함 5개를 고치는 `tools/patch_cpm_bios.py`, `tools/mkcpmdisk.py` 추가. 고친 디스크에서 지우기·복사·웜부트·B 드라이브 확인 (Rust 코어, 앱·실기는 아직)
 
 ### 2026-12-28 (집) — 입력 장치 창·믹서, 1.1.0
 
