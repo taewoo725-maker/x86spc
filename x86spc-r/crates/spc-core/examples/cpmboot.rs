@@ -2,7 +2,7 @@
 //!
 //! `cargo run --release -p spc-core --example cpmboot -- spcall.rom sd725a.bin 디스크.dsk [명령 ...]`
 //! 디스크 이미지는 메모리에서만 쓴다 (원본 파일은 그대로, 끝에 바뀐 바이트 수를 알림).
-//! 환경 변수: `CPMBOOT_B=이미지` 드라이브 B, `CPMBOOT_OUT=파일` 끝난 뒤 드라이브 A 내용, `CPMBOOT_RAM=파일` 본체 RAM 64KB 저장.
+//! 환경 변수: `CPMBOOT_KEY=B` 부팅 메뉴에서 C 대신 누를 키, `CPMBOOT_B=이미지` 드라이브 B, `CPMBOOT_OUT=파일` 끝난 뒤 드라이브 A 내용, `CPMBOOT_RAM=파일` 본체 RAM 64KB 저장.
 use chips::mc6847::{self, Font};
 use spc_core::{Fdd, Spc1000};
 
@@ -106,9 +106,10 @@ fn main() {
 
     run(s, 180);
     show("부팅 메뉴", s);
-    press(s, 'C');
+    let key = std::env::var("CPMBOOT_KEY").ok().and_then(|k| k.chars().next()).unwrap_or('C');
+    press(s, key);
     settle(s, 600, 6000);
-    show("C 를 누른 뒤", s);
+    show("메뉴 키를 누른 뒤", s);
     for cmd in &a[3..] {
         for ch in cmd.chars() {
             press(s, ch);
